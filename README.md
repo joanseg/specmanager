@@ -1,5 +1,7 @@
 # SpecManager
 
+> **Live workshop on Maven:** take one idea from a one-line brief to a built, tested feature in 3 hours. $200, or **$10 with code `spec-launch10`**. [Save your seat →](https://maven.com/joan-senent/specmanager-workshop)
+
 [![Listed on ClaudePluginHub](https://www.claudepluginhub.com/badge/joanseg-specmanager-plugins-specmanager)](https://www.claudepluginhub.com/plugins/joanseg-specmanager-plugins-specmanager?ref=badge)
 
 **Your AI product team, as a Claude Code plugin.**
