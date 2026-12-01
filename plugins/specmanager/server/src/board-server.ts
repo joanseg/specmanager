@@ -18,7 +18,9 @@ import {
   writeResearchDoc,
   createTask,
   events,
+  getSpecSlice,
   getUiEvidence,
+  listPhases,
   listDocuments,
   listFeatures,
   listStale,
@@ -234,6 +236,23 @@ export async function startBoardServer(opts: {
       return { error: "feature not found" };
     }
     return getUiEvidence(req.params.id, undefined, root);
+  });
+
+  // Each phase's parsed UI check (null when the plan has none), so the board can
+  // tell "no UI check" from "no runs yet" and size the empty state.
+  app.get<{ Params: { id: string } }>("/api/features/:id/ui-checks", async (req, reply) => {
+    const features = await listFeatures(root);
+    if (!features.some((f) => f.id === req.params.id)) {
+      reply.code(404);
+      return { error: "feature not found" };
+    }
+    const phases = await listPhases(req.params.id, root);
+    return Promise.all(
+      phases.map(async (p) => ({
+        phase: p.name,
+        uiCheck: (await getSpecSlice(req.params.id, p.name, root))?.uiCheck ?? null,
+      }))
+    );
   });
 
   app.get<{ Params: { id: string; phase: string; run: string; file: string } }>(

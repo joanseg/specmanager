@@ -284,6 +284,16 @@ async function evidenceChecks(board: BoardServer, port: number, root: string): P
     const status = await rawGet(port, raw);
     assert(status === 404, `GET evidence PNG → 404 for ${why} (got ${status})`);
   }
+
+  const checks = await call<Array<{ phase: string; uiCheck: unknown }>>(
+    `${board.url}/api/features/${f.id}/ui-checks`
+  );
+  assert(
+    checks.status === 200 && checks.json.length === 1 && checks.json[0]!.phase === "ui" && checks.json[0]!.uiCheck === null,
+    "GET /api/features/:id/ui-checks lists every phase, uiCheck null with no plan block"
+  );
+  const unknownChecks = await call<{ error: string }>(`${board.url}/api/features/feat-nope/ui-checks`);
+  assert(unknownChecks.status === 404, "GET ui-checks for an unknown feature → 404");
 }
 
 /**

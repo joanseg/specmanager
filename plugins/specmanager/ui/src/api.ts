@@ -4,6 +4,8 @@ import {
   DocStatus,
   GateResult,
   HandoffResult,
+  PhaseEvidence,
+  PhaseUiCheck,
   ResearchDocFull,
   Stage,
   Study,
@@ -95,6 +97,26 @@ export async function patchTask(
   );
   if (!res.ok) throw new Error(`patch task → ${res.status}`);
   return (await res.json()) as Task;
+}
+
+/** Evidence runs per phase (only phases with runs), oldest run first. */
+export async function fetchEvidence(featureId: string): Promise<PhaseEvidence[]> {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/evidence`);
+  if (!res.ok) throw new Error(`/api/features/${featureId}/evidence → ${res.status}`);
+  return (await res.json()) as PhaseEvidence[];
+}
+
+/** Every phase's parsed UI check; `uiCheck` is null when the plan has none. */
+export async function fetchUiChecks(featureId: string): Promise<PhaseUiCheck[]> {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/ui-checks`);
+  if (!res.ok) throw new Error(`/api/features/${featureId}/ui-checks → ${res.status}`);
+  return (await res.json()) as PhaseUiCheck[];
+}
+
+/** URL of one evidence PNG (a capture or a mockup) in a run folder. */
+export function evidenceImageUrl(featureId: string, phase: string, run: string, file: string): string {
+  const e = encodeURIComponent;
+  return `/api/features/${e(featureId)}/evidence/${e(phase)}/${e(run)}/${e(file)}`;
 }
 
 export async function fetchGate(featureId: string, stage: Stage): Promise<GateResult> {

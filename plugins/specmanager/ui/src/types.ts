@@ -201,6 +201,77 @@ export interface HandoffResult {
   skipped: { itemId: string; featureId: string }[];
 }
 
+// Mirror of core/types.ts UI check + evidence shapes (GET /api/features/:id/evidence, /ui-checks).
+export interface UiCheckState {
+  id: string;
+  label: string;
+  mockupScreen: number | null;
+  reach: string | null;
+}
+
+export interface UiCheckCell {
+  state: string;
+  theme: string;
+  width: string;
+}
+
+export interface UiCheck {
+  platform: string;
+  launch: string;
+  matrix: {
+    states: UiCheckState[];
+    themes: string[];
+    widths: string[];
+    narrowed: string | null;
+  } | null;
+  cells: UiCheckCell[];
+}
+
+export interface PhaseUiCheck {
+  phase: string;
+  uiCheck: UiCheck | null;
+}
+
+export type UiSeverity = "high" | "medium" | "low";
+
+export interface UiIssue {
+  severity: UiSeverity;
+  kind: "mismatch" | "spec-conflict" | "taste";
+  text: string;
+}
+
+export interface UiEvidenceCell extends UiCheckCell {
+  screenshot: string | null;
+  mockupScreen: number | null;
+  reached: { how: "real" | "simulated"; detail: string } | null;
+  uncaptured: string | null;
+  issues: UiIssue[];
+}
+
+export type UiVerdict = "pass" | "fail" | "needs_human";
+
+export interface UiEvidenceManifest {
+  featureId: string;
+  phase: string;
+  run: string;
+  createdAt: string;
+  verdict: UiVerdict;
+  platform: string;
+  tools: string;
+  mockups: { screen: number; title: string; image: string | null }[];
+  cells: UiEvidenceCell[];
+}
+
+export interface EvidenceRun {
+  run: string;
+  manifest: UiEvidenceManifest;
+}
+
+export interface PhaseEvidence {
+  phase: string;
+  runs: EvidenceRun[];
+}
+
 export type WsEvent =
   | { type: "feature.created"; featureId: string }
   | { type: "study.created"; studyId: string }
