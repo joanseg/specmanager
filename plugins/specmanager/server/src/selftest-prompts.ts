@@ -28,12 +28,13 @@
 // `case F<n>` suffix, the research loop's `case` step and the research
 // command's two-pass `case` step),
 // and Part L's INV-88a…c for the planner's UI check block (states, the
-// default matrix and its Narrowed valve) and INV-89a…e for the build's
-// reviewer dispatch (slice verbatim, no narrowing, recording, R7).
+// default matrix and its Narrowed valve) and INV-89a…g for the build's
+// reviewer dispatch (slice verbatim, no narrowing, recording, R7, the
+// spec-conflict ruling and the fix builder's failing-cell paths).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
-// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…e, and
+// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -1735,6 +1736,22 @@ const INVARIANTS: PromptInvariant[] = [
     files: ["commands/specmanager-build.md"],
     min: 0,
     max: 0,
+  },
+  {
+    id: "INV-89f",
+    what: "a spec-conflict goes to the owner as a ruling — Mockup wins or Spec wins — never to a builder on its own (R6)",
+    pattern: /\*\*Mockup wins\*\* \(dispatch a fix builder|\*\*Spec wins\*\* \(log the issue as accepted/g,
+    files: ["commands/specmanager-build.md"],
+    min: 2,
+    max: 2,
+  },
+  {
+    id: "INV-89g",
+    what: "a UI fix builder gets each failing cell's screenshot and mockup PNG paths, so it can see what to fix (R6)",
+    pattern: "the absolute paths of its screenshot (`<evidence.dir>/<cell screenshot>`) and its mockup (`<evidence.dir>/mockup--<n>.png`)",
+    files: ["commands/specmanager-build.md"],
+    min: 1,
+    max: 1,
   },
 ];
 
