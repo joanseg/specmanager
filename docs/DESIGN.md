@@ -99,3 +99,10 @@ Define style guidance for the component atoms used in this project (Buttons, Inp
 - Don't edit content **between** the managed markers by hand — SpecManager rewrites it after every feature ships.
 - Don't move or rename the markers themselves; the merge logic searches for them literally.
 <!-- specmanager:design:end -->
+
+## Evidence view sizes
+
+Two sizes added by the reviewer's Evidence drawer (`ui/src/EvidencePanel.tsx`, `EvidenceStates.tsx`). Both are fixed, not tokens.
+
+- **34px display figure** (`.ev-big`, display font, weight 600, letter-spacing -0.02em, line-height 1): the captured-cell count in the summary band; 30px below the 639px breakpoint. Set in px because the board's root font size is 14px, so `rem` values elsewhere in `styles.css` are 14px-based.
+- **236px tile height** (`.ev-tile`, `.ev-gap`, `.ev-missing`, `.ev-skel--tile`): every capture, mockup and gap tile. Width follows the image's true aspect ratio; before a PNG loads, and for gaps, it assumes an 844px-tall viewport (1280+ widths: 16:10). Below 639px the mockup shrinks to a 96px-tall thumbnail; captures keep 236px and wrap two to a row.

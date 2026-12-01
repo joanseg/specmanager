@@ -190,6 +190,10 @@ function StateBlock({
             ) : (
               <div className="ev-gap"><b>No mockup image</b>The reviewer saved no picture of this screen.</div>
             )}
+            <p className="ev-col-mock__note">
+              Mockup {view.mockupScreen}
+              {mockup ? `, ${mockup.title}` : ""}.{mockup?.image ? " Tap to see it full size." : ""}
+            </p>
           </div>
         )}
         <div className="ev-col-caps">
@@ -283,6 +287,7 @@ function IssueList({ issues, view }: { issues: NumberedIssue[]; view: StateView 
             <span className={`ev-iss__sev${tone === "high" ? " t-err" : tone === "medium" ? " t-warn" : ""}`}>{tone}</span>
             <span className="ev-iss__n">{n ?? "·"}</span>
             <span className="ev-iss__text">
+              {n !== null && <span className="ev-iss__pre">{n} · </span>}
               {issue.text}
               <span className="ev-iss__cells">
                 {cells.length === view.cells.length ? "all" : cells.map(cellName).join(" · ")}
