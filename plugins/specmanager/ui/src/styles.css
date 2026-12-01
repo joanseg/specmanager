@@ -2220,3 +2220,129 @@ label.handoff-item { cursor: pointer; }
   margin-top: 0.5rem;
 }
 .ev-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+/* Evidence state blocks (design screens 2-3): mockup tile beside the capture grid.
+ * Tiles are 236px tall at each image's true aspect ratio. */
+.ev-states { padding: 0.5rem 1.25rem 1.5rem; }
+.ev-state {
+  border-bottom: 1px solid var(--outline-variant);
+  padding: 1.1rem 0;
+  min-width: 0;
+}
+.ev-state:last-child { border-bottom: 0; }
+.ev-state__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+.ev-state--folded {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0;
+}
+.ev-state__toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--on-surface);
+  cursor: pointer;
+}
+.ev-state__toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ev-state__caret { color: var(--on-surface-variant); width: 0.75rem; font-size: 0.75rem; }
+.ev-state__name { font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+.ev-state--folded .ev-state__name { font-size: 0.875rem; }
+.ev-state__mock { font-size: 0.75rem; color: var(--on-surface-variant); }
+.ev-state__sum {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.ev-state__sum.t-ok { color: var(--success); }
+.ev-reach {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  font-size: 0.72rem;
+  color: var(--on-surface-variant);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 0.05rem 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ev-reach b { font-family: var(--font-mono); font-weight: 500; font-size: 0.69rem; }
+.ev-reach--real b { color: var(--success); }
+.ev-reach--simulated b { color: var(--secondary); }
+.ev-state__row {
+  display: flex;
+  gap: 1.1rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.ev-col-mock { flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.4rem; }
+.ev-col-caps {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  padding-left: 1.1rem;
+  border-left: 1px dashed var(--outline-variant);
+}
+.ev-cap { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.ev-cap__lbl {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--on-surface-variant);
+}
+.ev-tile {
+  display: block;
+  height: 236px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  background: var(--surface-container);
+  box-shadow: 0 0 0 1px var(--outline-variant);
+}
+/* The mockup's secondary ring keeps it from reading as a capture. */
+.ev-tile--mock {
+  background: var(--design-preview-bg);
+  box-shadow: 0 0 0 1px var(--outline), 0 0 0 4px color-mix(in srgb, var(--secondary) 25%, transparent);
+}
+.ev-tile--h { box-shadow: 0 0 0 2px var(--error); }
+.ev-tile--m { box-shadow: 0 0 0 2px var(--tertiary); }
+.ev-tile--x { box-shadow: 0 0 0 2px var(--secondary); }
+.ev-gap {
+  height: 236px;
+  width: auto;
+  min-width: 6.5rem;
+  border-radius: 6px;
+  border: 1px dashed var(--outline);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.6rem;
+  font-size: 0.66rem;
+  color: var(--on-surface-variant);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 8px,
+    color-mix(in srgb, var(--outline-variant) 30%, transparent) 8px 9px
+  );
+}
+.ev-gap b { color: var(--on-surface); font-weight: 500; font-size: 0.69rem; }

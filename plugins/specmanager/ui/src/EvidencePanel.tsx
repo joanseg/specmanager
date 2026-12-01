@@ -12,6 +12,7 @@ import {
   previousRun,
   runCounts,
 } from "./evidenceParts";
+import { StateBlocks, stateViews } from "./EvidenceStates";
 import { EvidenceRun, FeatureRow, PhaseEvidence, PhaseUiCheck, UiCheck, UiVerdict } from "./types";
 
 interface EvidencePanelProps {
@@ -87,7 +88,12 @@ export default function EvidencePanel({ featureId, phase, feature, onClose }: Ev
           ) : (
             <>
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
-              {/* State blocks, issue lists and gaps render here (tasks 030-032). */}
+              <StateBlocks
+                featureId={featureId}
+                phase={phase}
+                run={current}
+                views={stateViews(check, matrixFor(check, current.manifest), cellsByKey(current.manifest))}
+              />
             </>
           )}
         </div>
