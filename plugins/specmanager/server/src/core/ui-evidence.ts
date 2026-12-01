@@ -9,7 +9,13 @@ import { kebabSlug } from "./spec-slice.js";
 import { evidenceDir, projectRoot } from "./paths.js";
 import { findFeatureById } from "./features.js";
 import { UiEvidenceManifestSchema } from "./types.js";
-import type { UiCheck, UiCheckState, UiEvidenceManifest } from "./types.js";
+import type {
+  UiCheck,
+  UiCheckState,
+  UiEvidenceCell,
+  UiEvidenceManifest,
+  UiIssue,
+} from "./types.js";
 
 export const RUN_RE = /^r([1-9]\d*)$/;
 export const PNG_RE = /^[a-z0-9][a-z0-9._-]*\.png$/;
@@ -174,4 +180,41 @@ export function validateManifest(raw: unknown, runDir: string): UiEvidenceManife
   }
   if (problems.length) throw new Error(`Invalid UI evidence manifest: ${problems.join("; ")}`);
   return m;
+}
+
+export interface UiCoverage {
+  complete: boolean;
+  missingCells: UiCheck["cells"];
+  uncaptured: UiEvidenceCell[];
+  blocking: UiIssue[];
+  conflicts: UiIssue[];
+}
+
+/**
+ * Hold a manifest to the parsed UI check (R7, R8).
+ *
+ * `missingCells`: expected cells absent from the manifest. `uncaptured`: manifest
+ * cells with no screenshot. `complete`: every expected cell has a screenshot — or,
+ * for a legacy check with no cells, at least one screenshot exists. `blocking`:
+ * high/medium `mismatch` issues; `conflicts`: `spec-conflict` issues. Low and taste never block.
+ */
+export function coverage(check: UiCheck, m: UiEvidenceManifest): UiCoverage {
+  const key = (c: { state: string; theme: string; width: string }) =>
+    `${c.state}\u0000${c.theme}\u0000${c.width}`;
+  const byKey = new Map(m.cells.map((c) => [key(c), c]));
+  const missingCells = check.cells.filter((c) => !byKey.has(key(c)));
+  const uncaptured = m.cells.filter((c) => c.screenshot === null);
+  const captured = (c: UiCheck["cells"][number]) => (byKey.get(key(c))?.screenshot ?? null) !== null;
+  const complete =
+    check.cells.length > 0
+      ? check.cells.every(captured)
+      : m.cells.some((c) => c.screenshot !== null);
+  const issues = m.cells.flatMap((c) => c.issues);
+  return {
+    complete,
+    missingCells,
+    uncaptured,
+    blocking: issues.filter((i) => i.kind === "mismatch" && i.severity !== "low"),
+    conflicts: issues.filter((i) => i.kind === "spec-conflict"),
+  };
 }
