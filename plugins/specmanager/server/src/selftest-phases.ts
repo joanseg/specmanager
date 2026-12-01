@@ -16,7 +16,35 @@ import {
   getNextPhase,
   listTasks,
   setPhaseMeta,
+  createDocument,
+  getSpecSlice,
+  matchPhaseHeading,
 } from "./core/index.js";
+
+// A plan whose first phase carries a full UI check block between its exit test
+// and the next phase heading.
+const UI_BLOCK_PLAN = [
+  "# Plan",
+  "",
+  "## Phase screens — Pay screens",
+  "",
+  "| # | Task | Pts |",
+  "|---|---|---|",
+  "| 1.1 | Build the pay screen | 2 |",
+  "",
+  "**Exit test:** npm test",
+  "",
+  "**UI check:** web — npm run dev, open http://localhost:5173",
+  "- **States:** `ready` (mockup 1) · `expired` (mockup 2; simulated: ?fixture=expired)",
+  "- **Themes:** light, dark",
+  "- **Widths:** 390, 320",
+  "- **Narrowed:** no dark mockup — dark judged against DESIGN.md tokens",
+  "",
+  "## Phase api — Server",
+  "",
+  "**Exit test:** npm test",
+  "",
+].join("\n");
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`FAIL: ${message}`);
@@ -178,6 +206,24 @@ async function main(): Promise<void> {
     root
   );
   assert((await getNextPhase(spk.id, root)) === null, "getNextPhase skips the empty placeholder");
+
+  // 11. A UI check block's bullets never read as phase headings, and never cut
+  //     or leak a phase's plan section.
+  const headings = UI_BLOCK_PLAN.split("\n").map(matchPhaseHeading).filter((h) => h !== null);
+  assert(headings.join(",") === "screens,api", "a UI check block adds no phase headings");
+  const uiPlan = await createFeature("UI check block", root);
+  await createDocument({ featureId: uiPlan.id, stage: "plan", title: "UI plan", body: UI_BLOCK_PLAN }, root);
+  await createTask({ featureId: uiPlan.id, title: "Pay screen", phase: "screens", complexity: 2 }, root);
+  await createTask({ featureId: uiPlan.id, title: "Pay API", phase: "api", complexity: 1 }, root);
+  const uiPhases = await listPhases(uiPlan.id, root);
+  assert(uiPhases.map((p) => `${p.name}:${p.taskCount}`).join(",") === "screens:1,api:1", "phases and task counts are unchanged by the block");
+  const screensSlice = (await getSpecSlice(uiPlan.id, "screens", root))!;
+  assert(screensSlice.planSection!.includes("**Exit test:** npm test"), "the phase section keeps its exit test");
+  assert(screensSlice.planSection!.endsWith("- **Narrowed:** no dark mockup — dark judged against DESIGN.md tokens"), "the phase section runs through the block's last bullet");
+  assert(!screensSlice.planSection!.includes("Phase api"), "the block does not leak into the next phase");
+  assert(screensSlice.uiCheck!.cells.length === 8, "the block parses to its full matrix");
+  const apiSlice = (await getSpecSlice(uiPlan.id, "api", root))!;
+  assert(apiSlice.planSection!.startsWith("## Phase api") && apiSlice.uiCheck === null, "the next phase parses on its own, with no UI check");
 
   console.log("\nAll Phase 7.A assertions passed.");
   console.log(`Inspect the tmp project at: ${root}`);

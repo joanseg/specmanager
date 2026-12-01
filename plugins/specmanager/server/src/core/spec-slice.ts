@@ -238,7 +238,8 @@ export interface SpecSliceDesign {
 }
 
 const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
-const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-note\b[^"']*["'][^>]*>/i;
+// An `sm-note` section, but never the trailing `sm-open-questions` note.
+const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'](?![^"']*\bsm-open-questions\b)[^"']*\bsm-note\b[^"']*["'][^>]*>/i;
 const H2_RE = /<h2\b[^>]*>([\s\S]*?)<\/h2>/i;
 
 /** Inner HTML to plain text: tags dropped, common entities decoded, whitespace collapsed. */
@@ -258,7 +259,8 @@ function plainText(html: string): string {
 /**
  * Index a mockups.html: the Nth `<section class="sm-screen">` is screen N, titled
  * by the `<h2>` of the first `sm-note` section after it and before the next
- * screen (`Screen N` when there is none). Regex only, no DOM. No screens ⇒ `[]`.
+ * screen (`Screen N` when there is none; the `sm-open-questions` note never
+ * counts). Regex only, no DOM. No screens ⇒ `[]`.
  */
 export function indexDesignScreens(html: string): { n: number; title: string }[] {
   const starts = [...html.matchAll(SCREEN_RE)].map((m) => m.index! + m[0].length);
