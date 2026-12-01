@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { evidenceImageUrl } from "./api";
 import { CellTone, Matrix, cellKey, cellTone } from "./evidenceParts";
-import { EvidenceRun, UiCheck, UiCheckCell, UiEvidenceCell } from "./types";
+import { EvidenceRun, UiCheck, UiCheckCell, UiEvidenceCell, UiIssue } from "./types";
 
 /** Tile height for captures and mockups; widths follow each image's true aspect. */
 export const TILE_PX = 236;
@@ -53,6 +53,45 @@ function guessAspect(width: string): string {
   return `auto ${w} / ${w >= 1000 ? Math.round(w * 0.625) : 844}`;
 }
 
+export interface NumberedIssue {
+  issue: UiIssue;
+  cells: UiCheckCell[];
+  /** Run-wide number for a blocking mismatch; null for low and taste notes. */
+  n: number | null;
+}
+
+const SEV_RANK = { high: 0, medium: 1, low: 2 } as const;
+
+/** A state's mismatch and taste issues once each, worst first, with the cells each affects. */
+function stateIssues(view: StateView): { issue: UiIssue; cells: UiCheckCell[] }[] {
+  const byText = new Map<string, { issue: UiIssue; cells: UiCheckCell[] }>();
+  for (const { cell, ev } of view.cells) {
+    for (const issue of ev?.issues ?? []) {
+      if (issue.kind === "spec-conflict") continue;
+      const k = `${issue.severity}|${issue.kind}|${issue.text}`;
+      const entry = byText.get(k) ?? { issue, cells: [] };
+      entry.cells.push(cell);
+      byText.set(k, entry);
+    }
+  }
+  const rank = (i: UiIssue): number => (i.kind === "taste" ? 3 : SEV_RANK[i.severity]);
+  return Array.from(byText.values()).sort((a, b) => rank(a.issue) - rank(b.issue));
+}
+
+/** Issues per state, numbered across the run in display order (blocking mismatches only). */
+export function numberIssues(views: StateView[]): Map<string, NumberedIssue[]> {
+  let n = 0;
+  return new Map(
+    views.map((v) => [
+      v.id,
+      stateIssues(v).map((e) => ({
+        ...e,
+        n: e.issue.kind === "mismatch" && e.issue.severity !== "low" ? ++n : null,
+      })),
+    ])
+  );
+}
+
 /** Every state block of one run. */
 export function StateBlocks({
   featureId,
@@ -65,10 +104,18 @@ export function StateBlocks({
   run: EvidenceRun;
   views: StateView[];
 }) {
+  const issues = numberIssues(views);
   return (
     <div className="ev-states">
       {views.map((s) => (
-        <StateBlock key={`${run.run}/${s.id}`} featureId={featureId} phase={phase} run={run} view={s} />
+        <StateBlock
+          key={`${run.run}/${s.id}`}
+          featureId={featureId}
+          phase={phase}
+          run={run}
+          view={s}
+          issues={issues.get(s.id) ?? []}
+        />
       ))}
     </div>
   );
@@ -79,11 +126,13 @@ function StateBlock({
   phase,
   run,
   view,
+  issues,
 }: {
   featureId: string;
   phase: string;
   run: EvidenceRun;
   view: StateView;
+  issues: NumberedIssue[];
 }) {
   const [open, setOpen] = useState(() => opensByDefault(view));
   const m = run.manifest;
@@ -122,12 +171,11 @@ function StateBlock({
           <div className="ev-col-mock">
             <div className="ev-cap__lbl"><span>mockup {view.mockupScreen}</span></div>
             {mockup?.image ? (
-              <img
-                className="ev-tile ev-tile--mock"
+              <Tile
                 src={url(mockup.image)}
+                tone="mock"
                 alt={`Mockup ${view.mockupScreen}, ${mockup.title}`}
-                loading="lazy"
-                style={{ aspectRatio: guessAspect("390") }}
+                width="390"
               />
             ) : (
               <div className="ev-gap"><b>No mockup image</b>The reviewer saved no picture of this screen.</div>
@@ -142,12 +190,11 @@ function StateBlock({
                 <CellNote ev={ev} />
               </div>
               {ev?.screenshot ? (
-                <img
-                  className={`ev-tile ev-tile--${cellTone(ev)}`}
+                <Tile
                   src={url(ev.screenshot)}
+                  tone={cellTone(ev)}
                   alt={`${view.label}, ${cell.theme}, ${cell.width}`}
-                  loading="lazy"
-                  style={{ aspectRatio: guessAspect(cell.width) }}
+                  width={cell.width}
                 />
               ) : (
                 <div className="ev-gap" style={{ aspectRatio: guessAspect(cell.width) }}>
@@ -159,7 +206,43 @@ function StateBlock({
           ))}
         </div>
       </div>
+      <IssueList issues={issues} view={view} />
     </div>
+  );
+}
+
+const cellName = (c: UiCheckCell): string => `${c.theme} ${c.width}`;
+
+/** Severity, run-wide number ("·" for low and taste), text, then the affected cells in mono. */
+function IssueList({ issues, view }: { issues: NumberedIssue[]; view: StateView }) {
+  if (issues.length === 0) return null;
+  return (
+    <ul className="ev-issues">
+      {issues.map(({ issue, cells, n }) => {
+        const tone = issue.kind === "taste" || issue.severity === "low" ? "low" : issue.severity;
+        return (
+          <li key={`${issue.severity}|${issue.kind}|${issue.text}`} className={`ev-iss ev-iss--${tone}`}>
+            <span className={`ev-iss__sev${tone === "high" ? " t-err" : tone === "medium" ? " t-warn" : ""}`}>{tone}</span>
+            <span className="ev-iss__n">{n ?? "·"}</span>
+            <span className="ev-iss__text">
+              {issue.text}
+              <span className="ev-iss__cells">
+                {cells.length === view.cells.length ? "all" : cells.map(cellName).join(" · ")}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** A lazy 236px-tall image at its true aspect; clicking opens it full size in a new tab. */
+function Tile({ src, tone, alt, width }: { src: string; tone: CellTone | "mock"; alt: string; width: string }) {
+  return (
+    <a className="ev-tile-link" href={src} target="_blank" rel="noreferrer" title="Open full size">
+      <img className={`ev-tile ev-tile--${tone}`} src={src} alt={alt} loading="lazy" style={{ aspectRatio: guessAspect(width) }} />
+    </a>
   );
 }
 
