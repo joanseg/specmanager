@@ -11,7 +11,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { initProject, createFeature, createDocument, createTask, setPhaseMeta, readTasksMeta, getSpecSlice, resolveArchitectureRefs, matchHeadingsByPhaseName, matchPhaseHeading, indexHeadings, } from "./core/index.js";
+import { initProject, createFeature, createDocument, createTask, setPhaseMeta, readTasksMeta, getSpecSlice, resolveArchitectureRefs, matchHeadingsByPhaseName, matchPhaseHeading, indexHeadings, indexDesignScreens, } from "./core/index.js";
 function assert(cond, msg) {
     if (!cond)
         throw new Error(`FAIL: ${msg}`);
@@ -100,6 +100,45 @@ const ARCH_SINGLE_LETTER = [
     "",
     "Unverified body.",
     "",
+].join("\n");
+// Plan fixture for the UI check cases — one phase with the block, one with a
+// legacy one-line check, one with none.
+const UI_PLAN = [
+    "# Plan",
+    "",
+    "## Phase ui — Screens",
+    "",
+    "**Exit test:** npm test",
+    "",
+    "**UI check:** web — npm run dev, open http://localhost:5173",
+    "- **States:** `ready` (mockup 1) · `expired` (mockup 2; simulated: ?fixture=expired)",
+    "- **Themes:** light, dark",
+    "- **Widths:** 390, 320",
+    "",
+    "## Phase legacy — One line",
+    "",
+    "**UI check:** web — open the page and click Pay",
+    "",
+    "## Phase server — No UI",
+    "",
+    "**Exit test:** npm test",
+    "",
+].join("\n");
+// Mockups fixture shaped like the designer's output: a note per screen (one
+// with inline markup and entities), a screen with no note, and a trailing
+// open-questions note that must not title any screen.
+const MOCKUPS = [
+    "<!doctype html><html><body>",
+    '<section class="sm-screen"><div class="frame"><h2>Inside the frame</h2></div></section>',
+    '<section class="sm-note">',
+    "  <h2>Ready to <em>pay</em> &amp; go</h2>",
+    "  <p>Body.</p>",
+    "</section>",
+    '<section class="sm-screen wide" data-n="2"><p>Expired.</p></section>',
+    '<section class="sm-note"><h2>Link expired</h2></section>',
+    '<section class="sm-screen"><p>No note follows.</p></section>',
+    '<section class="sm-note sm-open-questions"><h2>Open questions</h2></section>',
+    "</body></html>",
 ].join("\n");
 async function main() {
     // ── Anchor resolution (pure, in-memory) ─────────────────────────────────────
@@ -259,6 +298,64 @@ async function main() {
     assert(bareSlice.fallbackUsed === false, "a missing Architecture doc does not set fallbackUsed (nothing to name-match)");
     assert(bareSlice.planSection === null, "a missing plan doc yields planSection: null");
     assert(bareSlice.tasks.length === 1, "tasks[] survives a missing Architecture doc");
+    // ── UI check fields ─────────────────────────────────────────────────────────
+    // Screen index (pure): Nth sm-screen ⇒ screen N, titled by the next sm-note's <h2>.
+    const screens = indexDesignScreens(MOCKUPS);
+    assert(screens.length === 3, "every sm-screen section is indexed");
+    assert(screens[0].n === 1 && screens[0].title === "Ready to pay & go", "a screen takes the following note's <h2>, tags stripped and entities decoded");
+    assert(screens[1].title === "Link expired", "a screen section with extra classes and attributes still counts");
+    assert(screens[2].title === "Screen 3", "a screen with no note of its own gets `Screen N`, never the open-questions note");
+    assert(indexDesignScreens("<html><body><h2>No screens</h2></body></html>").length === 0, "HTML with no sm-screen sections ⇒ screens: []");
+    const ui = await createFeature("UI feature", root);
+    await createDocument({ featureId: ui.id, stage: "plan", title: "UI plan", body: UI_PLAN }, root);
+    await createDocument({ featureId: ui.id, stage: "design", title: "UI design", body: MOCKUPS }, root);
+    for (const phase of ["ui", "legacy", "server"]) {
+        await createTask({ featureId: ui.id, title: `${phase} work`, phase, complexity: 1 }, root);
+    }
+    // Block phase: parsed check, design with screens (draft passed through), next run.
+    const uiSlice = (await getSpecSlice(ui.id, "ui", root));
+    assert(uiSlice.uiCheck !== null && uiSlice.uiCheck.platform === "web", "a UI check block reaches the slice parsed");
+    assert(uiSlice.uiCheck.matrix.states.map((s) => s.id).join(",") === "ready,expired", "the slice carries the block's states");
+    assert(uiSlice.uiCheck.cells.length === 8, "the slice carries the full states × themes × widths product");
+    assert(uiSlice.design !== null && uiSlice.design.status === "draft", "a draft Design doc is returned with its status");
+    assert(uiSlice.design.filePath.endsWith(path.join("design", "mockups.html")), "design.filePath points at the mockups HTML");
+    assert(uiSlice.design.docId.length > 0, "design.docId names the Design doc");
+    assert(uiSlice.design.screens.map((s) => s.title).join("|") === "Ready to pay & go|Link expired|Screen 3", "design.screens is the mockups' screen index");
+    // initProject generates ./docs/DESIGN.md, so it starts present.
+    assert(uiSlice.designMd.path === path.join(root, "docs", "DESIGN.md") && uiSlice.designMd.exists === true, "designMd names ./docs/DESIGN.md and reports it present");
+    assert(uiSlice.evidence !== null && uiSlice.evidence.run === "r1", "the first evidence run is r1");
+    assert(uiSlice.evidence.dir.endsWith(path.join("walkthroughs", "evidence", "ui", "r1")), "evidence.dir is walkthroughs/evidence/<phase>/r1");
+    await fs.mkdir(uiSlice.evidence.dir, { recursive: true });
+    const designMd = await fs.readFile(uiSlice.designMd.path, "utf8");
+    await fs.rm(uiSlice.designMd.path);
+    const uiAgain = (await getSpecSlice(ui.id, "ui", root));
+    assert(uiAgain.evidence.run === "r2", "an existing r1 folder moves the next run to r2");
+    assert(uiAgain.designMd.exists === false, "designMd.exists is false once DESIGN.md is gone");
+    await fs.writeFile(uiSlice.designMd.path, designMd, "utf8");
+    // Legacy one-line check: matrix null, no cells, design and run still named.
+    const legacyUi = (await getSpecSlice(ui.id, "legacy", root));
+    assert(legacyUi.uiCheck !== null && legacyUi.uiCheck.matrix === null, "a one-line UI check parses as matrix: null");
+    assert(legacyUi.uiCheck.cells.length === 0, "a one-line UI check expects no cells");
+    assert(legacyUi.design !== null && legacyUi.evidence !== null, "a one-line UI check still gets the design and a run folder");
+    // No UI check: design and evidence are null; designMd is always reported.
+    const serverUi = (await getSpecSlice(ui.id, "server", root));
+    assert(serverUi.uiCheck === null, "a phase without a UI check has uiCheck: null");
+    assert(serverUi.design === null && serverUi.evidence === null, "no UI check ⇒ design and evidence are null");
+    assert(serverUi.designMd.exists === true, "designMd is reported even without a UI check");
+    // UI check but no Design doc ⇒ design: null; no plan doc at all ⇒ uiCheck: null.
+    const noDesign = await createFeature("UI without design", root);
+    await createDocument({ featureId: noDesign.id, stage: "plan", title: "UI plan", body: UI_PLAN }, root);
+    await createTask({ featureId: noDesign.id, title: "ui work", phase: "ui", complexity: 1 }, root);
+    const noDesignSlice = (await getSpecSlice(noDesign.id, "ui", root));
+    assert(noDesignSlice.uiCheck !== null && noDesignSlice.design === null, "a UI check with no Design doc ⇒ design: null");
+    assert(bareSlice.uiCheck === null && bareSlice.evidence === null, "no plan doc ⇒ uiCheck and evidence null, no throw");
+    // A Design doc with no sm-screen sections ⇒ screens: [].
+    const plainDesign = await createFeature("Plain design", root);
+    await createDocument({ featureId: plainDesign.id, stage: "plan", title: "UI plan", body: UI_PLAN }, root);
+    await createDocument({ featureId: plainDesign.id, stage: "design", title: "Brief", body: "<p>A prose brief.</p>" }, root);
+    await createTask({ featureId: plainDesign.id, title: "ui work", phase: "ui", complexity: 1 }, root);
+    const plainSlice = (await getSpecSlice(plainDesign.id, "ui", root));
+    assert(plainSlice.design !== null && plainSlice.design.screens.length === 0, "a Design doc with no sm-screen sections ⇒ screens: []");
     console.log("\nAll R6 spec-slice assertions passed.");
     console.log(`Inspect the tmp project at: ${root}`);
 }

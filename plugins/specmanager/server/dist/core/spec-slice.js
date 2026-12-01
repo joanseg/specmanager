@@ -5,10 +5,11 @@
 // from here rather than keeping a second copy — one parser, one place, so a fix
 // to the heading grammar can never apply to only half the callers.
 import fs from "node:fs/promises";
-import { projectRoot } from "./paths.js";
+import { designMdPath, projectRoot } from "./paths.js";
 import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
+import { nextEvidenceRun, parseUiCheck } from "./ui-evidence.js";
 /**
  * Match a plan.md phase heading and return the phase name it declares.
  *
@@ -155,13 +156,72 @@ function planSectionFor(planBody, phase) {
         return null;
     return lines.slice(start, end).join("\n").trimEnd();
 }
+const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
+// An `sm-note` section, but never the trailing `sm-open-questions` note.
+const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'](?![^"']*\bsm-open-questions\b)[^"']*\bsm-note\b[^"']*["'][^>]*>/i;
+const H2_RE = /<h2\b[^>]*>([\s\S]*?)<\/h2>/i;
+/** Inner HTML to plain text: tags dropped, common entities decoded, whitespace collapsed. */
+function plainText(html) {
+    return html
+        .replace(/<[^>]*>/g, "")
+        .replace(/&nbsp;/g, " ")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&amp;/g, "&")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+/**
+ * Index a mockups.html: the Nth `<section class="sm-screen">` is screen N, titled
+ * by the `<h2>` of the first `sm-note` section after it and before the next
+ * screen (`Screen N` when there is none; the `sm-open-questions` note never
+ * counts). Regex only, no DOM. No screens ⇒ `[]`.
+ */
+export function indexDesignScreens(html) {
+    const starts = [...html.matchAll(SCREEN_RE)].map((m) => m.index + m[0].length);
+    return starts.map((start, i) => {
+        const span = html.slice(start, starts[i + 1] ?? html.length);
+        const note = span.match(NOTE_RE);
+        const h2 = note ? span.slice(note.index + note[0].length).match(H2_RE) : null;
+        const title = h2 ? plainText(h2[1]) : "";
+        return { n: i + 1, title: title || `Screen ${i + 1}` };
+    });
+}
+/** The feature's Design doc with its screen index, or null (no UI check, no doc). Never throws. */
+async function designFor(uiCheck, featureId, root) {
+    if (uiCheck === null)
+        return null;
+    const [doc] = await listDocuments({ featureId, stage: "design" }, root);
+    if (!doc)
+        return null;
+    return {
+        docId: doc.frontmatter.id,
+        filePath: doc.filePath,
+        status: doc.frontmatter.status,
+        screens: indexDesignScreens(doc.body),
+    };
+}
+/** True when `p` exists on disk. */
+async function exists(p) {
+    return fs.access(p).then(() => true, () => false);
+}
+/** The next evidence run, or null when there is no UI check (or the feature is unknown). */
+async function evidenceFor(uiCheck, featureId, phase, root) {
+    if (uiCheck === null)
+        return null;
+    return nextEvidenceRun(featureId, phase, root).catch(() => null);
+}
 /**
  * Assemble the reviewer's spec slice for one phase: its plan.md section, its
  * task titles/notes, and the Architecture sections its `meta.architectureRefs`
  * resolve to. Returns null for an unknown phase — mirroring
  * `getPhaseCompletion`, so the build command's existing phase-not-found branch
  * is reused unchanged. Never throws: a missing Architecture doc or plan doc
- * degrades the corresponding field rather than erroring.
+ * degrades the corresponding field rather than erroring. When the plan section
+ * carries a `**UI check:**` block, the slice also names the Design doc (draft
+ * status passed through), its screen index and the next evidence run folder.
  */
 export async function getSpecSlice(featureId, phase, root = projectRoot()) {
     const phases = await listPhases(featureId, root);
@@ -214,6 +274,8 @@ export async function getSpecSlice(featureId, phase, root = projectRoot()) {
             // Plan doc unreadable ⇒ no plan section.
         }
     }
+    const uiCheck = parseUiCheck(planSection);
+    const designMd = { path: designMdPath(root), exists: await exists(designMdPath(root)) };
     return {
         featureId,
         phase,
@@ -222,5 +284,9 @@ export async function getSpecSlice(featureId, phase, root = projectRoot()) {
         architecture,
         unresolvedRefs,
         fallbackUsed,
+        uiCheck,
+        design: await designFor(uiCheck, featureId, root),
+        designMd,
+        evidence: await evidenceFor(uiCheck, featureId, phase, root),
     };
 }

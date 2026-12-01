@@ -26,11 +26,16 @@
 // the six-trap self-check and the snippet's placement-independence) plus
 // INV-84…INV-87 for its wiring (the case job's headings, the strategy's
 // `case F<n>` suffix, the research loop's `case` step and the research
-// command's two-pass `case` step).
+// command's two-pass `case` step),
+// and Part L's INV-88a…c for the planner's UI check block (states, the
+// default matrix and its Narrowed valve) and INV-89a…g for the build's
+// reviewer dispatch (slice verbatim, no narrowing, recording, R7, the
+// spec-conflict ruling and the fix builder's failing-cell paths), and
+// INV-90a…c for the walkthrough's `## UI evidence` section.
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
-// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-48a…c, INV-49a/b,
+// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
-// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, and
+// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, INV-90a…c, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -346,11 +351,11 @@ const INVARIANTS = [
     },
     {
         id: "INV-22",
-        what: "the reviewer's stated read-only claim survives in its description. Residual, recorded not fixed: a `disallowedTools` denylist removes Write/Edit/NotebookEdit/Agent and all SpecManager tools; Bash can still write — no regex closes that gap",
-        pattern: "Never writes.",
+        what: "the reviewer's write boundary survives in its description and its body: its only writes are PNG screenshots (and `mkdir -p`) inside the evidence run folder it is handed (R9). Residual, recorded not fixed: a `disallowedTools` denylist removes Write/Edit/NotebookEdit/Agent and all SpecManager tools; Bash can still write — no regex closes that gap",
+        pattern: /only writes are[^.\n]*PNG[^.\n]*run folder/gi,
         files: ["agents/reviewer.md"],
-        min: 1,
-        max: 1,
+        min: 2,
+        max: 2,
     },
     {
         id: "INV-23",
@@ -362,11 +367,43 @@ const INVARIANTS = [
     },
     {
         id: "INV-24",
-        what: "the reviewer judges spec compliance only, never style or taste — a taste-grading reviewer never returns `pass` and silently escalates every phase to blocked",
-        pattern: /^.*(style|taste).*$/gim,
+        what: "taste never blocks: a `low`/`taste` issue is listed but never changes the verdict — a taste-grading reviewer never returns `pass` and silently escalates every phase to blocked (R6)",
+        pattern: "Taste issues are listed but never block and never change the verdict.",
         files: ["agents/reviewer.md"],
         min: 1,
         max: 1,
+    },
+    {
+        id: "INV-24b",
+        what: "verdict order step 1: a high or medium mismatch with the mockup or DESIGN.md is a spec miss ⇒ `fail` (R6)",
+        pattern: "any `high` or `medium` `mismatch` ⇒ `fail`",
+        files: ["agents/reviewer.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-24c",
+        what: "verdict order step 2: a spec-conflict ⇒ `needs_human`, its text quoting both sides as \"Architecture … / Mockup …\" so the build command and board can show them",
+        pattern: /`spec-conflict` ⇒ `needs_human`|`Architecture <section>: "<quote>" \/ Mockup <n>: <what it shows>`/g,
+        files: ["agents/reviewer.md"],
+        min: 2,
+        max: 2,
+    },
+    {
+        id: "INV-24d",
+        what: "verdict order step 3: an uncaptured or missing cell ⇒ `needs_human`, never dropped or passed (R8)",
+        pattern: "any cell of `uiCheck.cells` missing from your manifest ⇒ `needs_human`",
+        files: ["agents/reviewer.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-24e",
+        what: "the R13 capture-tool table names the theme switch and screenshot command for iOS and Android",
+        pattern: /`xcrun simctl ui booted appearance light`|`xcrun simctl io booted screenshot <path>`|`adb shell cmd uimode night yes`|`adb exec-out screencap -p > <path>`/g,
+        files: ["agents/reviewer.md"],
+        min: 4,
+        max: 4,
     },
     {
         id: "INV-25",
@@ -661,11 +698,27 @@ const INVARIANTS = [
     },
     {
         id: "INV-49a",
-        what: "the reviewer drives the changed UI's happy path, signing in with the test account the parent names",
-        pattern: /drive the happy path[^.\n]*signing in with the test account/g,
+        what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path",
+        pattern: /reach it, then screenshot every theme × width/g,
         files: ["agents/reviewer.md"],
         min: 1,
         max: 1,
+    },
+    {
+        id: "INV-49e",
+        what: "the reviewer signs in with the test account the parent names (split out of the old INV-49a when the happy-path wording went)",
+        pattern: /signing in with the test account the parent names/g,
+        files: ["agents/reviewer.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-49f",
+        what: "the reviewer is never told to drive only the happy path, nor is init's Playwright row — the wording that let a script run pass a UI phase (R4, R7)",
+        pattern: "drive the happy path",
+        files: ["agents/reviewer.md", "commands/specmanager-init.md"],
+        min: 0,
+        max: 0,
     },
     {
         id: "INV-49b",
@@ -1569,6 +1622,111 @@ const INVARIANTS = [
         what: "research command case step: one rewrite job takes the answers and rewrites the case in place",
         pattern: "Dispatch **one** `researcher` `case` job with the study id, the case id and the answers; it rewrites the case in place.",
         files: ["commands/specmanager-research.md"],
+        min: 1,
+        max: 1,
+    },
+    // ---- Part L — INV-88…: the UI check matrix (reviewer UI check sees every screen) ----
+    {
+        id: "INV-88a",
+        what: "the planner's UI check block lists every state the screens can show, hard states included (R2)",
+        pattern: "each mockup screen plus the error, expired, revoked, empty and loading states the flows reach",
+        files: ["agents/planner.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-88b",
+        what: "the matrix defaults to every shipped theme × design and narrowest width; a smaller one needs a stated reason (R3)",
+        pattern: "A matrix smaller than this default needs a **Narrowed:** bullet with the reason",
+        files: ["agents/planner.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-88c",
+        what: "the planner never reverts to the one-line `<platform> — <how to launch>` UI check, which gave the reviewer no states, themes or widths",
+        pattern: "`**UI check:** <platform> — <how to launch>` on the line under the exit test",
+        files: ["agents/planner.md"],
+        min: 0,
+        max: 0,
+    },
+    {
+        id: "INV-89a",
+        what: "the build passes the reviewer the spec slice verbatim — uiCheck, design, designMd and evidence included (R1, R12)",
+        pattern: "<the returned slice verbatim — uiCheck, design, designMd and evidence included",
+        files: ["commands/specmanager-build.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-89b",
+        what: "the build never narrows the UI check in a dispatch — as the dispatch rule and as a Don't (R12)",
+        pattern: /never narrow, summarise or substitute the UI check|^- Don't narrow or replace the UI check in a reviewer dispatch; a script run is never the UI check\.$/gm,
+        files: ["commands/specmanager-build.md"],
+        min: 2,
+        max: 2,
+    },
+    {
+        id: "INV-89c",
+        what: "the build records the reviewer's manifest with `record_ui_evidence` after every reviewer return and branches on its result (R9, R7)",
+        pattern: "**Record the evidence after every reviewer return.**",
+        files: ["commands/specmanager-build.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-89d",
+        what: "a `pass` whose evidence is incomplete or absent is a `needs_human` — a script run alone never passes a UI phase (R7)",
+        pattern: "A `pass` with `complete: false`, or with no `evidence` at all, is a `needs_human`",
+        files: ["commands/specmanager-build.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-89e",
+        what: "the build never reverts to \"a pass must cite the UI check it ran\", which any script run satisfied (R7)",
+        pattern: "must cite the UI check it ran",
+        files: ["commands/specmanager-build.md"],
+        min: 0,
+        max: 0,
+    },
+    {
+        id: "INV-89f",
+        what: "a spec-conflict goes to the owner as a ruling — Mockup wins or Spec wins — never to a builder on its own (R6)",
+        pattern: /\*\*Mockup wins\*\* \(dispatch a fix builder|\*\*Spec wins\*\* \(log the issue as accepted/g,
+        files: ["commands/specmanager-build.md"],
+        min: 2,
+        max: 2,
+    },
+    {
+        id: "INV-89g",
+        what: "a UI fix builder gets each failing cell's screenshot and mockup PNG paths, so it can see what to fix (R6)",
+        pattern: "the absolute paths of its screenshot (`<evidence.dir>/<cell screenshot>`) and its mockup (`<evidence.dir>/mockup--<n>.png`)",
+        files: ["commands/specmanager-build.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-90a",
+        what: "a UI phase's walkthrough carries a `## UI evidence` section right after the exit checks (R11)",
+        pattern: "**`## UI evidence`** — only on a UI phase",
+        files: ["agents/walkthrough-writer.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-90b",
+        what: "the UI evidence section links the board's evidence deep link, built from `board_url` (R10, R11)",
+        pattern: "`<board url>/#/evidence/<featureId>/<phase>`",
+        files: ["agents/walkthrough-writer.md"],
+        min: 1,
+        max: 1,
+    },
+    {
+        id: "INV-90c",
+        what: "the UI evidence section summarises issues per run by severity and those fixed by the next run (R11)",
+        pattern: /issues found by severity[^\n]*no longer shows, as fixed by that run/g,
+        files: ["agents/walkthrough-writer.md"],
         min: 1,
         max: 1,
     },

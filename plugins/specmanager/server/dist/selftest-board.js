@@ -2,10 +2,11 @@
 // hits REST endpoints, opens a WS, and asserts file-change → event.
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { createFeature, createDocument, createResearchDoc, initProject, pidFilePath, studyNotesDir, writeResearchDoc, } from "./core/index.js";
+import { createFeature, createDocument, createResearchDoc, createTask, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeResearchDoc, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 function assert(cond, msg) {
     if (!cond)
@@ -121,6 +122,89 @@ async function researchChecks(board, root) {
     assert(changed.endsWith("2026-10-02-P2.md"), "WS file.changed fires for a note dropped in notes/");
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Raw GET that sends `rawPath` byte-for-byte (fetch would normalise `..`). */
+function rawGet(port, rawPath) {
+    return new Promise((resolve, reject) => {
+        const req = http.request({ host: "127.0.0.1", port, path: rawPath, method: "GET" }, (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+        });
+        req.on("error", reject);
+        req.end();
+    });
+}
+/** Evidence routes: JSON list, PNG serve, and 404 on unknown or traversal input. */
+async function evidenceChecks(board, port, root) {
+    const f = await createFeature("Evidence board", root);
+    await createTask({ featureId: f.id, title: "UI work", phase: "ui", complexity: 1 }, root);
+    const { run, dir } = await nextEvidenceRun(f.id, "ui", root);
+    await fs.mkdir(dir, { recursive: true });
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await fs.writeFile(path.join(dir, "ready--light--390.png"), png);
+    await fs.writeFile(path.join(dir, "stray.png"), png);
+    await recordUiEvidence({
+        featureId: f.id,
+        phase: "ui",
+        run,
+        manifest: {
+            featureId: f.id,
+            phase: "ui",
+            run,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            verdict: "pass",
+            platform: "web",
+            tools: "chrome-devtools",
+            mockups: [],
+            cells: [
+                {
+                    state: "ready",
+                    theme: "light",
+                    width: "390",
+                    screenshot: "ready--light--390.png",
+                    mockupScreen: null,
+                    reached: { how: "real", detail: "opened the app" },
+                    uncaptured: null,
+                    issues: [],
+                },
+            ],
+        },
+    }, root);
+    const base = `${board.url}/api/features/${f.id}/evidence`;
+    const list = await call(base);
+    assert(list.status === 200, "GET /api/features/:id/evidence → 200");
+    assert(list.json.length === 1 && list.json[0].phase === "ui" && list.json[0].runs[0].run === "r1", "evidence list names phase ui with run r1");
+    const unknownFeature = await call(`${board.url}/api/features/feat-nope/evidence`);
+    assert(unknownFeature.status === 404, "GET evidence for an unknown feature → 404");
+    const img = await fetch(`${base}/ui/r1/ready--light--390.png`);
+    assert(img.status === 200, "GET evidence PNG → 200");
+    assert(img.headers.get("content-type") === "image/png", "evidence PNG served as image/png");
+    assert(Buffer.from(await img.arrayBuffer()).equals(png), "evidence PNG bytes round-trip");
+    const p = `/api/features/${f.id}/evidence`;
+    const misses = [
+        [`/api/features/feat-nope/evidence/ui/r1/ready--light--390.png`, "an unknown feature"],
+        [`${p}/nope/r1/ready--light--390.png`, "an unknown phase"],
+        [`${p}/ui/r0/ready--light--390.png`, "a malformed run id"],
+        [`${p}/ui/rx/ready--light--390.png`, "a non-numeric run id"],
+        [`${p}/ui/r2/ready--light--390.png`, "a run that does not exist"],
+        [`${p}/ui/r1/stray.png`, "a PNG the manifest does not name"],
+        [`${p}/ui/r1/manifest.json`, "the manifest itself"],
+        [`${p}/../r1/ready--light--390.png`, "a raw .. phase segment"],
+        [`${p}/ui/../ready--light--390.png`, "a raw .. run segment"],
+        [`${p}/ui/r1/..`, "a raw .. file segment"],
+        [`${p}/ui/r1/%2e%2e%2fr1%2fready--light--390.png`, "an encoded ../ file"],
+        [`${p}/ui/r1/..%2F..%2F..%2Fplan%2Ftasks.json`, "an encoded traversal to tasks.json"],
+        [`${p}/%2e%2e/r1/ready--light--390.png`, "an encoded .. phase"],
+        [`${p}/ui/%2e%2e%2fr1/ready--light--390.png`, "an encoded ../ run"],
+    ];
+    for (const [raw, why] of misses) {
+        const status = await rawGet(port, raw);
+        assert(status === 404, `GET evidence PNG → 404 for ${why} (got ${status})`);
+    }
+    const checks = await call(`${board.url}/api/features/${f.id}/ui-checks`);
+    assert(checks.status === 200 && checks.json.length === 1 && checks.json[0].phase === "ui" && checks.json[0].uiCheck === null, "GET /api/features/:id/ui-checks lists every phase, uiCheck null with no plan block");
+    const unknownChecks = await call(`${board.url}/api/features/feat-nope/ui-checks`);
+    assert(unknownChecks.status === 404, "GET ui-checks for an unknown feature → 404");
+}
 /**
  * Phase B reap/rebind assertion.
  *
@@ -398,6 +482,7 @@ async function main() {
             });
         });
         await researchChecks(board, root);
+        await evidenceChecks(board, port, root);
         console.log("\nPhase 2 board-server assertions passed.");
         console.log(`Inspect the tmp project at: ${root}`);
     }

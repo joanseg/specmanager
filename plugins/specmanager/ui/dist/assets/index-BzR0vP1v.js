@@ -180,6 +180,22 @@ async function patchTask(featureId, taskId, patch) {
     throw new Error(`patch task → ${res.status}`);
   return await res.json();
 }
+async function fetchEvidence(featureId) {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/evidence`);
+  if (!res.ok)
+    throw new Error(`/api/features/${featureId}/evidence → ${res.status}`);
+  return await res.json();
+}
+async function fetchUiChecks(featureId) {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/ui-checks`);
+  if (!res.ok)
+    throw new Error(`/api/features/${featureId}/ui-checks → ${res.status}`);
+  return await res.json();
+}
+function evidenceImageUrl(featureId, phase, run, file) {
+  const e = encodeURIComponent;
+  return `/api/features/${e(featureId)}/evidence/${e(phase)}/${e(run)}/${e(file)}`;
+}
 async function fetchGate(featureId, stage) {
   const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/gate?stage=${stage}`);
   if (!res.ok)
@@ -758,12 +774,12 @@ function kindStep(kind) {
 function stepOf(study, step) {
   return study.steps.find((s) => s.step === step);
 }
-function plural$2(n, one, many) {
+function plural$3(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 function railSummary(study) {
   if (study.newNotes.length > 0)
-    return plural$2(study.newNotes.length, "new note", "new notes");
+    return plural$3(study.newNotes.length, "new note", "new notes");
   if (study.steps.some((s) => s.state === "flag"))
     return "outdated";
   const done = study.steps.filter((s) => s.state === "done").length;
@@ -835,7 +851,7 @@ function DocCell({ doc, study, onOpen }) {
       createVNode("span", { className: "card__badges", children: [
         notes > 0 && createVNode("span", { className: "badge badge--notes", children: [
           "● ",
-          plural$2(notes, "new note", "new notes")
+          plural$3(notes, "new note", "new notes")
         ] }),
         noFindings && createVNode("span", { className: "badge", children: "0 findings" }),
         outdated && createVNode("span", { className: "badge badge--outdated", children: "⚠ outdated" }),
@@ -942,7 +958,7 @@ function HandoffStrips({ result, study }) {
   return createVNode(Fragment, { children: [
     result.created.length > 0 && createVNode("div", { className: "handoff__result", role: "status", children: [
       "Created ",
-      plural$2(result.created.length, "Builder feature", "Builder features"),
+      plural$3(result.created.length, "Builder feature", "Builder features"),
       ".",
       " ",
       createVNode("button", { type: "button", className: "link handoff__open", onClick: openBuilder, children: "Open in Builder" })
@@ -1051,7 +1067,7 @@ function HandoffCell({ study, onShowFeature }) {
         n,
         " selected"
       ] }),
-      createVNode("button", { type: "button", className: "btn btn--sm btn--primary", disabled: n === 0 || busy, onClick: create, children: n === 0 ? "Create" : `Create ${plural$2(n, "feature", "features")}` })
+      createVNode("button", { type: "button", className: "btn btn--sm btn--primary", disabled: n === 0 || busy, onClick: create, children: n === 0 ? "Create" : `Create ${plural$3(n, "feature", "features")}` })
     ] })
   ] });
 }
@@ -1086,7 +1102,7 @@ function docLabels(doc) {
   }
   return { crumb: label.charAt(0).toUpperCase() + label.slice(1), meta: "Custom", docType: label };
 }
-function plural$1(n, one, many) {
+function plural$2(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 function Cmd({ text, className }) {
@@ -1104,7 +1120,7 @@ function Cmd({ text, className }) {
 function NewNotesBanner({ study }) {
   return createVNode("div", { className: "banner banner--warn banner--notes", children: [
     createVNode("span", { children: [
-      createVNode("strong", { children: plural$1(study.newNotes.length, "new note", "new notes") }),
+      createVNode("strong", { children: plural$2(study.newNotes.length, "new note", "new notes") }),
       " ",
       study.newNotes.length === 1 ? "is" : "are",
       " not in Findings yet:"
@@ -1229,16 +1245,16 @@ function ResearchDocPanel({ docId, onClose, onJumpTo }) {
           outdated.length > 0 && createVNode("span", { className: "badge badge--outdated", children: "⚠ outdated" }),
           newNotes.length > 0 && createVNode("span", { className: "badge badge--notes", children: [
             "● ",
-            plural$1(newNotes.length, "new note", "new notes")
+            plural$2(newNotes.length, "new note", "new notes")
           ] }),
           createVNode("span", { className: "badge badge--meta", title: doc.id, children: doc.id }),
           createVNode("span", { className: "badge badge--meta", children: doc.generatedBy }),
           doc.kind === "user-research" && createVNode("span", { className: "badge badge--meta", children: [
-            plural$1(((_b = doc.findings) == null ? void 0 : _b.length) ?? 0, "note", "notes"),
+            plural$2(((_b = doc.findings) == null ? void 0 : _b.length) ?? 0, "note", "notes"),
             " ingested"
           ] }),
           doc.kind === "strategy" && study && study.handedOff.length > 0 && createVNode("span", { className: "badge badge--meta", children: [
-            plural$1(study.handedOff.length, "feature", "features"),
+            plural$2(study.handedOff.length, "feature", "features"),
             " handed off"
           ] })
         ] })
@@ -1456,6 +1472,107 @@ function FeatureDocPanel({ docId, onClose, onJumpTo }) {
     createVNode("footer", { className: "panel__footer", children: createVNode("span", { children: doc.filePath }) })
   ] }) });
 }
+const MAX_STRIP_STATES = 8;
+const cellKey = (c) => `${c.state}\0${c.theme}\0${c.width}`;
+const unique = (xs) => Array.from(new Set(xs));
+function matrixFor(check, m) {
+  if (check == null ? void 0 : check.matrix) {
+    return {
+      states: check.matrix.states.map((s) => s.id),
+      themes: check.matrix.themes,
+      widths: check.matrix.widths,
+      cells: check.cells
+    };
+  }
+  return {
+    states: unique(m.cells.map((c) => c.state)),
+    themes: unique(m.cells.map((c) => c.theme)),
+    widths: unique(m.cells.map((c) => c.width)),
+    cells: m.cells.map(({ state, theme, width }) => ({ state, theme, width }))
+  };
+}
+function cellsByKey(m) {
+  return new Map(m.cells.map((c) => [cellKey(c), c]));
+}
+const isBlocking = (i) => i.kind === "mismatch" && i.severity !== "low";
+function cellTone(cell) {
+  if (!cell || cell.screenshot === null)
+    return "u";
+  if (cell.issues.some((i) => i.kind === "mismatch" && i.severity === "high"))
+    return "h";
+  if (cell.issues.some((i) => i.kind === "mismatch" && i.severity === "medium"))
+    return "m";
+  if (cell.issues.some((i) => i.kind === "spec-conflict"))
+    return "x";
+  return "ok";
+}
+function uniqueIssues(m) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const c of m.cells) {
+    for (const issue of c.issues) {
+      const k = `${issue.severity}|${issue.kind}|${issue.text}`;
+      const entry = byKey.get(k) ?? { issue, cells: [] };
+      entry.cells.push({ state: c.state, theme: c.theme, width: c.width });
+      byKey.set(k, entry);
+    }
+  }
+  return Array.from(byKey.values());
+}
+function runCounts(check, m) {
+  const matrix = matrixFor(check, m);
+  const byKey = cellsByKey(m);
+  const captured = matrix.cells.filter((c) => {
+    var _a;
+    return (((_a = byKey.get(cellKey(c))) == null ? void 0 : _a.screenshot) ?? null) !== null;
+  }).length;
+  const issues = uniqueIssues(m).map((e) => e.issue);
+  const count = (f) => issues.filter(f).length;
+  return {
+    total: matrix.cells.length,
+    captured,
+    high: count((i) => i.kind === "mismatch" && i.severity === "high"),
+    medium: count((i) => i.kind === "mismatch" && i.severity === "medium"),
+    low: count((i) => i.kind === "mismatch" && i.severity === "low"),
+    taste: count((i) => i.kind === "taste"),
+    conflicts: count((i) => i.kind === "spec-conflict")
+  };
+}
+function fixedSince(prev, cur) {
+  const now = cellsByKey(cur);
+  const clean = (c) => {
+    const cell = now.get(cellKey(c));
+    return !!cell && cell.screenshot !== null && !cell.issues.some(isBlocking);
+  };
+  const fixed = uniqueIssues(prev).filter((e) => isBlocking(e.issue) && e.cells.every(clean));
+  return {
+    high: fixed.filter((e) => e.issue.severity === "high").length,
+    medium: fixed.filter((e) => e.issue.severity === "medium").length
+  };
+}
+function previousRun(runs, run) {
+  const at = runs.findIndex((r) => r.run === run);
+  return at > 0 ? runs[at - 1] : void 0;
+}
+const VERDICT_LABEL = { pass: "pass", fail: "fail", needs_human: "needs you" };
+function VerdictChip({ verdict }) {
+  return createVNode("span", { className: `verdict verdict--${verdict}`, children: VERDICT_LABEL[verdict] });
+}
+function CoverageStrip({ check, manifest, large = false, maxStates = MAX_STRIP_STATES }) {
+  const matrix = matrixFor(check, manifest);
+  const byKey = cellsByKey(manifest);
+  const shown = matrix.states.slice(0, maxStates);
+  const more = matrix.states.length - shown.length;
+  return createVNode("span", { className: `cov${large ? " cov--lg" : ""}`, "aria-label": "coverage", children: [
+    shown.map((state) => createVNode("span", { className: "cov__item", title: state, children: [
+      createVNode("span", { className: "cov__col", style: { gridTemplateColumns: `repeat(${matrix.themes.length}, auto)` }, children: matrix.widths.flatMap((width) => matrix.themes.map((theme) => createVNode("i", { className: `cov__cell cov__cell--${cellTone(byKey.get(cellKey({ state, theme, width })))}` }, `${theme}/${width}`))) }),
+      large && createVNode("span", { className: "cov__lbl", children: state })
+    ] }, state)),
+    more > 0 && createVNode("span", { className: "cov__more", children: [
+      "+",
+      more
+    ] })
+  ] });
+}
 const DEFAULT_PHASE$1 = "default";
 const STATUS_LABEL = {
   todo: "Todo",
@@ -1470,19 +1587,31 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
   const [error, setError] = useState(null);
   const [newTitle, setNewTitle] = useState("");
   const [busy, setBusy] = useState(null);
+  const [uiChecks, setUiChecks] = useState([]);
+  const [evidence, setEvidence] = useState([]);
   const reload = () => {
     fetchTasks(featureId).then((t) => {
       setTasks(t);
       setError(null);
     }).catch((e) => setError(e.message));
   };
+  const reloadEvidence = () => {
+    fetchUiChecks(featureId).then(setUiChecks).catch(() => setUiChecks([]));
+    fetchEvidence(featureId).then(setEvidence).catch(() => setEvidence([]));
+  };
   useEffect(() => {
     reload();
+    reloadEvidence();
     let pending = 0;
+    let pendingEvidence = 0;
     const close = openWebSocket((event) => {
       if (event.type === "task.updated" && event.featureId === featureId) {
         window.clearTimeout(pending);
         pending = window.setTimeout(reload, 80);
+      }
+      if (event.type === "file.changed" || event.type === "document.updated") {
+        window.clearTimeout(pendingEvidence);
+        pendingEvidence = window.setTimeout(reloadEvidence, 200);
       }
     });
     const onKey = (e) => {
@@ -1492,6 +1621,7 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(pending);
+      window.clearTimeout(pendingEvidence);
       close();
       window.removeEventListener("keydown", onKey);
     };
@@ -1619,6 +1749,7 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
       createVNode("code", { children: "/specmanager-plan" }),
       ". You can also add ad-hoc tasks below."
     ] }) : multiPhase ? createVNode("div", { className: "phase-groups", children: phaseGroups.map((g) => {
+      var _a2, _b;
       const phaseDonePct = g.total === 0 ? 0 : Math.round(g.counts.done / g.total * 100);
       const phaseProgPct = g.total === 0 ? 0 : Math.round(g.counts.in_progress / g.total * 100);
       const allDone = g.total > 0 && g.counts.done === g.total;
@@ -1626,10 +1757,12 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
       const isCollapsed = collapsed[g.name] ?? false;
       const slash = `/specmanager-build ${featureId} ${g.name}`;
       const copySlash = (e) => {
-        var _a2;
+        var _a3;
         e.stopPropagation();
-        void ((_a2 = navigator.clipboard) == null ? void 0 : _a2.writeText(slash));
+        void ((_a3 = navigator.clipboard) == null ? void 0 : _a3.writeText(slash));
       };
+      const check = ((_a2 = uiChecks.find((u) => u.phase === g.name)) == null ? void 0 : _a2.uiCheck) ?? null;
+      const runs = ((_b = evidence.find((p) => p.phase === g.name)) == null ? void 0 : _b.runs) ?? [];
       return createVNode("section", {
         className: `phase-group${allDone ? " phase-group--done" : ""}${hasBlocked ? " phase-group--blocked" : ""}`,
         children: [
@@ -1655,18 +1788,22 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
                 ] })
               ]
             }),
-            createVNode("button", {
-              type: "button",
-              className: "phase-group__cmd",
-              title: "copy /specmanager-build slash command",
-              onClick: copySlash,
-              children: slash
-            })
+            createVNode("div", { className: "phase-group__right", children: [
+              createVNode(EvidenceEntry, { featureId, phase: g.name, check, runs }),
+              createVNode("button", {
+                type: "button",
+                className: "phase-group__cmd",
+                title: "copy /specmanager-build slash command",
+                onClick: copySlash,
+                children: slash
+              })
+            ] })
           ] }),
           createVNode("div", { className: "bar phase-group__bar", children: [
             createVNode("div", { className: "bar__seg bar__seg--done", style: { width: `${phaseDonePct}%` } }),
             createVNode("div", { className: "bar__seg bar__seg--prog", style: { width: `${phaseProgPct}%` } })
           ] }),
+          check && runs.length > 0 && createVNode(EvidenceHint, { check, runs }),
           !isCollapsed && createVNode("ul", { className: "task-list task-list--in-phase", children: g.tasks.map((t) => createVNode(TaskRow, {
             task: t,
             busy: busy === t.id,
@@ -1705,6 +1842,90 @@ function BuildPanel({ featureId, featureTitle: featureTitle2, onClose }) {
       })
     ] })
   ] }) });
+}
+function EvidenceEntry({ featureId, phase, check, runs }) {
+  if (!check)
+    return null;
+  const latest = runs[runs.length - 1];
+  if (!latest)
+    return createVNode("span", { className: "ev-entry__none", children: "No evidence yet" });
+  const { verdict } = latest.manifest;
+  return createVNode("a", {
+    className: `ev-entry ev-entry--${verdict}`,
+    href: `#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(phase)}`,
+    title: `Open the evidence for phase ${phase}`,
+    children: [
+      createVNode(CoverageStrip, { check, manifest: latest.manifest }),
+      "Evidence ",
+      createVNode("span", { className: "ev-entry__run", children: latest.run }),
+      createVNode(VerdictChip, { verdict })
+    ]
+  });
+}
+const plural$1 = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function EvidenceHint({ check, runs }) {
+  var _a;
+  const latest = runs[runs.length - 1];
+  const c = runCounts(check, latest.manifest);
+  const blocking = createVNode(Fragment, { children: [
+    c.high > 0 && createVNode("span", { className: "t-err", children: [
+      c.high,
+      " high"
+    ] }),
+    c.high > 0 && c.medium > 0 && " · ",
+    c.medium > 0 && createVNode("span", { className: "t-warn", children: [
+      c.medium,
+      " medium"
+    ] })
+  ] });
+  const firstConflict = latest.manifest.cells.flatMap((cell) => cell.issues).find((i) => i.kind === "spec-conflict");
+  let body;
+  if (c.high + c.medium > 0) {
+    body = createVNode(Fragment, { children: [
+      blocking,
+      " ",
+      c.high + c.medium === 1 ? "blocks" : "block",
+      " the phase."
+    ] });
+  } else if (c.captured < c.total) {
+    const reason = (_a = latest.manifest.cells.find((cell) => cell.uncaptured)) == null ? void 0 : _a.uncaptured;
+    body = createVNode(Fragment, { children: [
+      createVNode("b", { children: [
+        c.total - c.captured,
+        " of ",
+        plural$1(c.total, "cell")
+      ] }),
+      " not captured",
+      reason ? `: ${reason}` : "."
+    ] });
+  } else if (firstConflict) {
+    body = createVNode(Fragment, { children: [
+      createVNode("span", { className: "t-x", children: "Spec conflict" }),
+      ": ",
+      firstConflict.text
+    ] });
+  } else {
+    const prev = previousRun(runs, latest.run);
+    const fixed = prev ? fixedSince(prev.manifest, latest.manifest) : null;
+    const parts = [
+      c.taste > 0 ? plural$1(c.taste, "taste note") : null,
+      c.low > 0 ? `${c.low} low` : null,
+      fixed && fixed.high + fixed.medium > 0 ? `fixed since ${prev.run}: ${[
+        fixed.high > 0 ? `${fixed.high} high` : null,
+        fixed.medium > 0 ? `${fixed.medium} medium` : null
+      ].filter(Boolean).join(", ")}` : null
+    ].filter(Boolean);
+    body = createVNode(Fragment, { children: [
+      createVNode("b", { children: [
+        c.captured,
+        " of ",
+        plural$1(c.total, "cell")
+      ] }),
+      " captured",
+      parts.map((p) => ` · ${p}`).join("")
+    ] });
+  }
+  return createVNode("p", { className: "phase-group__hint", children: body });
 }
 function TaskRow({ task, busy, onStatus, onAddArtifact, onRemoveArtifact, onSetPr }) {
   const [showArtifacts, setShowArtifacts] = useState(task.artifacts.commits.length + task.artifacts.files.length > 0 || task.artifacts.pr !== null);
@@ -1792,6 +2013,520 @@ function TaskRow({ task, busy, onStatus, onAddArtifact, onRemoveArtifact, onSetP
     ] })
   ] });
 }
+function listed(xs) {
+  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+}
+function EmptyEvidence({ featureId, phase, check }) {
+  const slash = `/specmanager-build ${featureId} ${phase}`;
+  if (!check) {
+    return createVNode("div", { className: "ev-notice", children: [
+      createVNode("h3", { children: [
+        "Phase ",
+        phase,
+        " has no UI check"
+      ] }),
+      createVNode("p", { children: "The plan lists no screens for this phase, so the reviewer saves no screenshots for it." })
+    ] });
+  }
+  const m = check.matrix;
+  return createVNode("div", { className: "ev-notice", children: [
+    createVNode("h3", { children: [
+      "No evidence for phase ",
+      phase,
+      " yet"
+    ] }),
+    createVNode("p", { children: "The reviewer saves a screenshot of every state, theme and width here when it checks this phase. Build the phase to start." }),
+    createVNode("button", {
+      type: "button",
+      className: "ev-cmdline",
+      title: "copy /specmanager-build slash command",
+      onClick: () => {
+        var _a;
+        return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(slash));
+      },
+      children: slash
+    }),
+    m ? createVNode("p", { className: "ev-notice__small", children: [
+      "This phase checks ",
+      m.states.length,
+      " ",
+      m.states.length === 1 ? "state" : "states",
+      " in ",
+      listed(m.themes),
+      " at",
+      " ",
+      listed(m.widths),
+      "."
+    ] }) : createVNode(LegacyNote, {})
+  ] });
+}
+function LoadingEvidence() {
+  return createVNode("div", { className: "ev-notice", "aria-busy": "true", children: [
+    createVNode("div", { className: "ev-skel", style: { height: 14, width: "60%" } }),
+    createVNode("div", { className: "ev-skel", style: { height: 34, width: "40%" } }),
+    createVNode("div", { className: "ev-skel-row", children: [
+      createVNode("div", { className: "ev-skel ev-skel--tile", style: { aspectRatio: "390 / 844" } }),
+      createVNode("div", { className: "ev-skel ev-skel--tile", style: { aspectRatio: "390 / 844" } }),
+      createVNode("div", { className: "ev-skel ev-skel--tile", style: { aspectRatio: "320 / 844" } })
+    ] }),
+    createVNode("p", { className: "ev-notice__small", children: "Loading the review runs…" })
+  ] });
+}
+function UnknownTarget({ phase, phases, onBack }) {
+  return createVNode("div", { className: "ev-notice", children: [
+    createVNode("h3", { children: phases ? `No phase "${phase}"` : "No feature with this id" }),
+    createVNode("p", { children: phases ? phases.length > 0 ? `This feature's phases are ${phases.join(", ")}.` : "This feature's plan has no phases yet." : "The link names a feature that is not on this board." }),
+    createVNode("button", { type: "button", className: "btn ev-notice__btn", onClick: onBack, children: phases ? "Open the build panel" : "Back to the board" })
+  ] });
+}
+function LegacyNote() {
+  return createVNode("p", { className: "ev-notice__small ev-legacy", children: "This plan's UI check lists no states, so coverage can't be counted." });
+}
+const TONE_RANK = ["h", "m", "x", "u", "ok"];
+function stateViews(check, matrix, byKey) {
+  const views = matrix.states.map((id) => {
+    var _a, _b;
+    const meta = (_a = check == null ? void 0 : check.matrix) == null ? void 0 : _a.states.find((s) => s.id === id);
+    const cells = matrix.themes.flatMap((theme) => matrix.widths.map((width) => {
+      const cell = { state: id, theme, width };
+      return { cell, ev: byKey.get(cellKey(cell)) };
+    }));
+    const firstEv = (_b = cells.find((c) => c.ev)) == null ? void 0 : _b.ev;
+    const rank = Math.min(...cells.map((c) => TONE_RANK.indexOf(cellTone(c.ev))));
+    return { id, label: (meta == null ? void 0 : meta.label) ?? id, mockupScreen: (meta == null ? void 0 : meta.mockupScreen) ?? (firstEv == null ? void 0 : firstEv.mockupScreen) ?? null, cells, rank };
+  });
+  return views.map((v, i) => ({ v, i })).sort((a, b) => a.v.rank - b.v.rank || a.i - b.i).map(({ v }) => v);
+}
+const allUncaptured = (s) => s.cells.every((c) => cellTone(c.ev) === "u");
+const opensByDefault = (s) => s.rank < TONE_RANK.indexOf("u") || allUncaptured(s);
+function guessAspect(width) {
+  const w = Number(width);
+  if (!Number.isFinite(w) || w <= 0)
+    return "9 / 19.5";
+  return `${w} / ${w >= 1e3 ? Math.round(w * 0.625) : 844}`;
+}
+const SEV_RANK = { high: 0, medium: 1, low: 2 };
+function stateIssues(view) {
+  const byText = /* @__PURE__ */ new Map();
+  for (const { cell, ev } of view.cells) {
+    for (const issue of (ev == null ? void 0 : ev.issues) ?? []) {
+      if (issue.kind === "spec-conflict")
+        continue;
+      const k = `${issue.severity}|${issue.kind}|${issue.text}`;
+      const entry = byText.get(k) ?? { issue, cells: [] };
+      entry.cells.push(cell);
+      byText.set(k, entry);
+    }
+  }
+  const rank = (i) => i.kind === "taste" ? 3 : SEV_RANK[i.severity];
+  return Array.from(byText.values()).sort((a, b) => rank(a.issue) - rank(b.issue));
+}
+function numberIssues(views) {
+  let n = 0;
+  return new Map(views.map((v) => [
+    v.id,
+    stateIssues(v).map((e) => ({
+      ...e,
+      n: e.issue.kind === "mismatch" && e.issue.severity !== "low" ? ++n : null
+    }))
+  ]));
+}
+function StateBlocks({ featureId, phase, run, views }) {
+  const issues = numberIssues(views);
+  const openFirst = !views.some(opensByDefault);
+  return createVNode("div", { className: "ev-states", children: views.map((s, i) => createVNode(StateBlock, {
+    featureId,
+    phase,
+    run,
+    view: s,
+    issues: issues.get(s.id) ?? [],
+    startOpen: opensByDefault(s) || openFirst && i === 0
+  }, `${run.run}/${s.id}`)) });
+}
+function StateBlock({ featureId, phase, run, view, issues, startOpen }) {
+  const [open, setOpen] = useState(startOpen);
+  const m = run.manifest;
+  const mockup = m.mockups.find((x) => x.screen === view.mockupScreen);
+  const url = (file) => evidenceImageUrl(featureId, phase, run.run, file);
+  const reasons = gapReasons(view);
+  const conflicts = Array.from(new Set(view.cells.flatMap((c) => {
+    var _a;
+    return (((_a = c.ev) == null ? void 0 : _a.issues) ?? []).filter((i) => i.kind === "spec-conflict").map((i) => i.text);
+  })));
+  const head = createVNode(Fragment, { children: [
+    createVNode("button", { type: "button", className: "ev-state__toggle", "aria-expanded": open, onClick: () => setOpen(!open), children: [
+      createVNode("span", { className: "ev-state__caret", children: open ? "▾" : "▸" }),
+      createVNode("span", { className: "ev-state__name", children: view.label })
+    ] }),
+    view.mockupScreen !== null && createVNode("span", { className: "ev-state__mock", children: open ? `against mockup ${view.mockupScreen}${mockup ? `, ${mockup.title}` : ""}` : `mockup ${view.mockupScreen}` }),
+    createVNode(ReachChip, { view })
+  ] });
+  if (!open) {
+    return createVNode("div", { className: "ev-state ev-state--folded", children: [
+      head,
+      createVNode(FoldedSummary, { view })
+    ] });
+  }
+  return createVNode("div", { className: "ev-state", children: [
+    createVNode("div", { className: "ev-state__head", children: head }),
+    createVNode("div", { className: "ev-state__row", children: [
+      view.mockupScreen !== null && createVNode("div", { className: "ev-col-mock", children: [
+        createVNode("div", { className: "ev-cap__lbl", children: createVNode("span", { children: [
+          "mockup ",
+          view.mockupScreen
+        ] }) }),
+        (mockup == null ? void 0 : mockup.image) ? createVNode(Tile, {
+          src: url(mockup.image),
+          file: mockup.image,
+          tone: "mock",
+          alt: `Mockup ${view.mockupScreen}, ${mockup.title}`,
+          width: "390"
+        }) : createVNode("div", { className: "ev-gap", children: [
+          createVNode("b", { children: "No mockup image" }),
+          "The reviewer saved no picture of this screen."
+        ] }),
+        createVNode("p", { className: "ev-col-mock__note", children: [
+          "Mockup ",
+          view.mockupScreen,
+          mockup ? `, ${mockup.title}` : "",
+          ".",
+          (mockup == null ? void 0 : mockup.image) ? " Tap to see it full size." : ""
+        ] })
+      ] }),
+      createVNode("div", { className: "ev-col-caps", children: view.cells.map(({ cell, ev }, i) => createVNode("div", { className: "ev-cap", children: [
+        createVNode("div", { className: "ev-cap__lbl", children: [
+          createVNode("span", { children: [
+            cell.theme,
+            " · ",
+            cell.width
+          ] }),
+          createVNode(CellNote, { ev })
+        ] }),
+        (ev == null ? void 0 : ev.screenshot) ? createVNode(Tile, {
+          src: url(ev.screenshot),
+          file: ev.screenshot,
+          tone: cellTone(ev),
+          alt: `${view.label}, ${cell.theme}, ${cell.width}`,
+          width: cell.width
+        }) : createVNode("div", { className: "ev-gap", style: { aspectRatio: guessAspect(cell.width) }, children: [
+          createVNode("b", { children: "Not captured" }),
+          reasons[i]
+        ] })
+      ] }, cellKey(cell))) })
+    ] }),
+    createVNode(IssueList, { issues, view }),
+    conflicts.map((text) => createVNode(ConflictCard, { text }, text))
+  ] });
+}
+function gapReasons(view) {
+  const seen = /* @__PURE__ */ new Set();
+  return view.cells.map(({ ev }) => {
+    const reason = ev ? ev.uncaptured ?? "" : MISSING;
+    if (seen.has(reason))
+      return "Same reason.";
+    seen.add(reason);
+    return reason;
+  });
+}
+const MISSING = "Missing from the reviewer's report";
+function conflictSides(text) {
+  const at = text.indexOf(" / ");
+  const halves = at < 0 ? [text] : [text.slice(0, at), text.slice(at + 3)];
+  return halves.map((h) => {
+    const colon = h.indexOf(": ");
+    return colon < 0 ? { label: null, quote: h.trim() } : { label: h.slice(0, colon).trim(), quote: h.slice(colon + 2).trim() };
+  });
+}
+function ConflictCard({ text }) {
+  return createVNode("div", { className: "ev-conflict", children: [
+    createVNode("h4", { children: "The spec and the mockup disagree" }),
+    createVNode("div", { className: "ev-conflict__sides", children: conflictSides(text).map((side, i) => createVNode("div", { className: "ev-conflict__side", children: [
+      side.label && createVNode("b", { children: side.label }),
+      createVNode("q", { children: side.quote })
+    ] }, i)) }),
+    createVNode("p", { children: "A builder can't fix this alone. Rule which one wins in the build chat." })
+  ] });
+}
+const cellName = (c) => `${c.theme} ${c.width}`;
+function IssueList({ issues, view }) {
+  if (issues.length === 0)
+    return null;
+  return createVNode("ul", { className: "ev-issues", children: issues.map(({ issue, cells, n }) => {
+    const tone = issue.kind === "taste" || issue.severity === "low" ? "low" : issue.severity;
+    return createVNode("li", { className: `ev-iss ev-iss--${tone}`, children: [
+      createVNode("span", { className: `ev-iss__sev${tone === "high" ? " t-err" : tone === "medium" ? " t-warn" : ""}`, children: tone }),
+      createVNode("span", { className: "ev-iss__n", children: n ?? "·" }),
+      createVNode("span", { className: "ev-iss__text", children: [
+        n !== null && createVNode("span", { className: "ev-iss__pre", children: [
+          n,
+          " · "
+        ] }),
+        issue.text,
+        createVNode("span", { className: "ev-iss__cells", children: cells.length === view.cells.length ? "all" : cells.map(cellName).join(" · ") })
+      ] })
+    ] }, `${issue.severity}|${issue.kind}|${issue.text}`);
+  }) });
+}
+function Tile({ src, file, tone, alt, width }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) {
+    return createVNode("div", { className: "ev-missing", style: { aspectRatio: guessAspect(width) }, children: [
+      createVNode("b", { children: "Image not on disk" }),
+      createVNode("code", { children: file })
+    ] });
+  }
+  return createVNode("a", { className: "ev-tile-link", href: src, target: "_blank", rel: "noreferrer", title: "Open full size", children: createVNode("img", {
+    className: `ev-tile ev-tile--${tone}`,
+    src,
+    alt,
+    loading: "lazy",
+    style: { aspectRatio: `auto ${guessAspect(width)}` },
+    onError: () => setMissing(true)
+  }) });
+}
+function ReachChip({ view }) {
+  var _a, _b;
+  const reached = (_b = (_a = view.cells.find((c) => {
+    var _a2;
+    return (_a2 = c.ev) == null ? void 0 : _a2.reached;
+  })) == null ? void 0 : _a.ev) == null ? void 0 : _b.reached;
+  if (!reached) {
+    return allUncaptured(view) ? createVNode("span", { className: "ev-reach", children: createVNode("b", { children: "not reached" }) }) : null;
+  }
+  return createVNode("span", { className: `ev-reach ev-reach--${reached.how}`, children: [
+    createVNode("b", { children: reached.how }),
+    " ",
+    reached.detail
+  ] });
+}
+function CellNote({ ev }) {
+  const tone = cellTone(ev);
+  if (tone === "u")
+    return null;
+  if (tone === "ok")
+    return createVNode("span", { className: "t-ok", children: "clean" });
+  if (tone === "x")
+    return createVNode("span", { className: "t-x", children: "conflict" });
+  const sev = tone === "h" ? "high" : "medium";
+  const n = ev.issues.filter((i) => i.kind === "mismatch" && i.severity === sev).length;
+  return createVNode("span", { className: tone === "h" ? "t-err" : "t-warn", children: [
+    n,
+    " ",
+    sev
+  ] });
+}
+function FoldedSummary({ view }) {
+  var _a;
+  const clean = view.cells.filter((c) => cellTone(c.ev) === "ok").length;
+  const missing = view.cells.filter((c) => cellTone(c.ev) === "u");
+  const lows = new Set(view.cells.flatMap((c) => {
+    var _a2;
+    return (((_a2 = c.ev) == null ? void 0 : _a2.issues) ?? []).filter((i) => i.kind === "taste" || i.severity === "low").map((i) => i.text);
+  })).size;
+  const flagged = view.cells.length - clean - missing.length;
+  const allClean = clean === view.cells.length;
+  const parts = allClean ? [`${clean} ${clean === 1 ? "cell" : "cells"} clean`] : [`${clean} clean`];
+  if (flagged > 0)
+    parts.push(`${flagged} flagged`);
+  if (missing.length > 0) {
+    parts.push(`${missing.length} not captured (${((_a = missing[0].ev) == null ? void 0 : _a.uncaptured) ?? MISSING})`);
+  }
+  if (lows > 0)
+    parts.push(`${lows} low`);
+  return createVNode("span", { className: `ev-state__sum${allClean ? " t-ok" : ""}`, children: parts.join(" · ") });
+}
+const VERDICT_DOT = {
+  pass: "var(--success)",
+  fail: "var(--error)",
+  needs_human: "var(--tertiary)"
+};
+function EvidencePanel({ featureId, phase, feature, onClose, onOpenBuild }) {
+  var _a;
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [picked, setPicked] = useState(null);
+  useEffect(() => {
+    Promise.all([fetchUiChecks(featureId), fetchEvidence(featureId)]).then(([checks, evidence]) => setData({ checks, evidence })).catch((e) => setError(e.message));
+  }, [featureId]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape")
+        onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const phaseCheck = data == null ? void 0 : data.checks.find((c) => c.phase === phase);
+  const check = (phaseCheck == null ? void 0 : phaseCheck.uiCheck) ?? null;
+  const runs = ((_a = data == null ? void 0 : data.evidence.find((p) => p.phase === phase)) == null ? void 0 : _a.runs) ?? [];
+  const latest = runs[runs.length - 1];
+  const current = runs.find((r) => r.run === picked) ?? latest;
+  return createVNode("div", { className: "panel-backdrop", onClick: onClose, children: createVNode("aside", { className: "panel panel--evidence", onClick: (e) => e.stopPropagation(), children: [
+    createVNode("header", { className: "panel__header", children: [
+      createVNode("div", { className: "panel__header-main", children: [
+        createVNode("div", { className: "panel__crumb", children: [
+          (feature == null ? void 0 : feature.slug) ?? featureId,
+          " / Build / Phase ",
+          phase
+        ] }),
+        createVNode("h2", { className: "panel__title", children: [
+          "Evidence for phase ",
+          phase
+        ] })
+      ] }),
+      createVNode("div", { className: "panel__header-actions", children: [
+        runs.length > 0 && current && createVNode(RunPicker, { runs, current: current.run, onPick: setPicked }),
+        createVNode("button", { type: "button", className: "panel__close", onClick: onClose, "aria-label": "Close", children: "×" })
+      ] })
+    ] }),
+    createVNode("div", { className: "evp__body", children: !feature ? createVNode(UnknownTarget, { phase, phases: null, onBack: onClose }) : error ? createVNode("p", { className: "panel__error", children: [
+      "Could not load the evidence: ",
+      error
+    ] }) : data === null ? createVNode(LoadingEvidence, {}) : !phaseCheck ? createVNode(UnknownTarget, { phase, phases: data.checks.map((c) => c.phase), onBack: onOpenBuild }) : !current ? createVNode(EmptyEvidence, { featureId, phase, check }) : createVNode(Fragment, { children: [
+      current.manifest.verdict === "needs_human" && createVNode("div", { className: "banner banner--warn ev-banner", children: needsYouLine(check, current) }),
+      createVNode(SummaryBand, { feature, phase, check, runs, run: current }),
+      check && !check.matrix && createVNode(LegacyNote, {}),
+      createVNode(StateBlocks, {
+        featureId,
+        phase,
+        run: current,
+        views: stateViews(check, matrixFor(check, current.manifest), cellsByKey(current.manifest))
+      })
+    ] }) })
+  ] }) });
+}
+function needsYouLine(check, run) {
+  const c = runCounts(check, run.manifest);
+  if (c.captured < c.total) {
+    return "The reviewer could not check everything. Decide in the build chat: capture the missing cells yourself, or accept them.";
+  }
+  return "The spec and the mockup disagree. Rule which one wins in the build chat.";
+}
+function RunPicker({ runs, current, onPick }) {
+  const latest = runs[runs.length - 1].run;
+  return createVNode("span", { className: "runs", role: "group", "aria-label": "Review runs", children: runs.map((r) => createVNode("button", {
+    type: "button",
+    className: `runs__seg${r.run === current ? " runs__seg--on" : ""}`,
+    "aria-pressed": r.run === current,
+    onClick: () => onPick(r.run),
+    children: [
+      createVNode("i", { className: "runs__dot", style: { background: VERDICT_DOT[r.manifest.verdict] } }),
+      r.run,
+      r.run === latest && " · latest"
+    ]
+  }, r.run)) });
+}
+function reviewedAt(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()))
+    return iso;
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `${day}, ${time}`;
+}
+const kebab = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const LEGEND = [
+  { tone: "ok", label: "clean" },
+  { tone: "h", label: "high" },
+  { tone: "m", label: "medium" },
+  { tone: "x", label: "spec conflict" },
+  { tone: "u", label: "not captured" }
+];
+function SummaryBand({ feature, phase, check, runs, run }) {
+  const m = run.manifest;
+  const c = runCounts(check, m);
+  const blocking = c.high + c.medium;
+  const prev = previousRun(runs, run.run);
+  const fixed = prev ? fixedSince(prev.manifest, m) : null;
+  const nonBlocking = c.low + c.taste;
+  const matrix = matrixFor(check, m);
+  const byKey = cellsByKey(m);
+  const tones = new Set(matrix.cells.map((cell) => cellTone(byKey.get(cellKey(cell)))));
+  return createVNode("section", { className: "ev-summary", children: [
+    createVNode("div", { className: "ev-summary__main", children: [
+      createVNode("div", { className: "ev-summary__line", children: [
+        createVNode(VerdictChip, { verdict: m.verdict }),
+        createVNode("span", { className: "ev-meta", children: [
+          "Reviewed ",
+          reviewedAt(m.createdAt),
+          " · ",
+          m.tools,
+          " · ",
+          m.platform
+        ] })
+      ] }),
+      createVNode("div", { className: "ev-big", children: [
+        c.captured,
+        createVNode("small", { children: [
+          "of ",
+          c.total,
+          " ",
+          c.total === 1 ? "cell" : "cells",
+          " captured"
+        ] })
+      ] }),
+      createVNode("div", { className: "ev-sevs", children: [
+        blocking > 0 && createVNode(Fragment, { children: [
+          createVNode("span", { children: [
+            createVNode("b", { className: "t-err", children: c.high }),
+            "high"
+          ] }),
+          createVNode("span", { children: [
+            createVNode("b", { className: "t-warn", children: c.medium }),
+            "medium"
+          ] })
+        ] }),
+        c.conflicts > 0 && createVNode("span", { children: [
+          createVNode("b", { className: "t-x", children: c.conflicts }),
+          c.conflicts === 1 ? "spec conflict" : "spec conflicts"
+        ] }),
+        c.total - c.captured > 0 && createVNode("span", { children: [
+          createVNode("b", { children: c.total - c.captured }),
+          "not captured"
+        ] }),
+        nonBlocking > 0 && createVNode("span", { children: [
+          createVNode("b", { children: nonBlocking }),
+          "low, not blocking"
+        ] }),
+        blocking === 0 && createVNode("span", { children: [
+          createVNode("b", { children: "0" }),
+          "blocking"
+        ] }),
+        prev && fixed && createVNode("span", { children: [
+          createVNode("b", { className: "t-ok", children: fixed.high + fixed.medium }),
+          "fixed since ",
+          prev.run
+        ] })
+      ] }),
+      createVNode("div", { className: "ev-meta", children: [
+        "Saved in",
+        " ",
+        createVNode("code", { children: [
+          "features/",
+          feature.slug,
+          "/walkthroughs/evidence/",
+          kebab(phase),
+          "/",
+          run.run,
+          "/"
+        ] })
+      ] })
+    ] }),
+    createVNode("div", { className: "ev-summary__side", children: [
+      createVNode(CoverageStrip, { check, manifest: m, large: true, maxStates: matrix.states.length }),
+      createVNode("div", { className: "ev-legend", children: LEGEND.filter((l) => tones.has(l.tone)).map((l) => createVNode("span", { children: [
+        createVNode("i", { className: `cov__cell cov__cell--${l.tone}` }),
+        l.label
+      ] }, l.tone)) }),
+      createVNode("div", { className: "ev-meta ev-summary__axes", children: [
+        "Columns: ",
+        matrix.themes.join(", "),
+        " · rows: ",
+        matrix.widths.join(", ")
+      ] })
+    ] })
+  ] });
+}
 const MODES = [
   { id: "builder", label: "Builder", glyph: "▦" },
   { id: "researcher", label: "Researcher", glyph: "◎" }
@@ -1813,13 +2548,18 @@ function storeMode(mode) {
   } catch {
   }
 }
+function isEvidenceHash() {
+  return window.location.hash.startsWith("#/evidence/");
+}
 function initialMode() {
+  if (isEvidenceHash())
+    return "builder";
   return parseMode(window.location.hash.slice(1)) ?? readStoredMode() ?? "builder";
 }
 function useMode() {
   const [mode, setMode] = useState(initialMode);
   useEffect(() => {
-    if (window.location.hash !== `#${mode}`) {
+    if (window.location.hash !== `#${mode}` && !(mode === "builder" && isEvidenceHash())) {
       window.history.replaceState(null, "", `#${mode}`);
     }
     storeMode(mode);
@@ -2187,6 +2927,17 @@ function Cell({ row, column, onOpenDoc, onOpenBuild }) {
     return createVNode(LockedCell, { stage });
   return createVNode(EmptyCell, { stage, ready: true });
 }
+const EVIDENCE_HASH = /^#\/evidence\/([^/]+)\/([^/]+)$/;
+function parseEvidenceHash(hash) {
+  const m = hash.match(EVIDENCE_HASH);
+  if (!m)
+    return null;
+  try {
+    return { featureId: decodeURIComponent(m[1]), phase: decodeURIComponent(m[2]) };
+  } catch {
+    return null;
+  }
+}
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -2200,6 +2951,7 @@ function App() {
   const [studies, setStudies] = useState(null);
   const [tick, setTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState(null);
+  const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
   const openFeatureDoc = useCallback((id) => setOpenDoc({ id, source: "feature" }), []);
   const openResearchDoc = useCallback((id) => setOpenDoc({ id, source: "research" }), []);
   const closeDoc = useCallback(() => setOpenDoc(null), []);
@@ -2207,6 +2959,22 @@ function App() {
     setOpenBuild({ featureId, title });
   }, []);
   const closeBuild = useCallback(() => setOpenBuild(null), []);
+  const closeEvidence = useCallback(() => {
+    setOpenEvidence(null);
+    window.history.replaceState(null, "", "#builder");
+  }, []);
+  useEffect(() => {
+    const onHash = () => {
+      const next = parseEvidenceHash(window.location.hash);
+      if (!next)
+        return;
+      setMode("builder");
+      setOpenBuild(null);
+      setOpenEvidence(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [setMode]);
   const showFeature = useCallback((featureId) => {
     setMode("builder");
     setFocusFeature(featureId);
@@ -2332,7 +3100,19 @@ function App() {
       featureId: openBuild.featureId,
       featureTitle: openBuild.title,
       onClose: closeBuild
-    })
+    }),
+    openEvidence && createVNode(EvidencePanel, {
+      featureId: openEvidence.featureId,
+      phase: openEvidence.phase,
+      feature: board.features.find((f) => f.id === openEvidence.featureId),
+      onClose: closeEvidence,
+      onOpenBuild: () => {
+        const f = board.features.find((x) => x.id === openEvidence.featureId);
+        closeEvidence();
+        if (f)
+          openBuildFor(f.id, f.title);
+      }
+    }, `${openEvidence.featureId}/${openEvidence.phase}`)
   ] });
 }
 const root = document.getElementById("root");

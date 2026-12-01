@@ -7,17 +7,21 @@ import { events } from "./events.js";
 async function ensureDir(p) {
     await fs.mkdir(p, { recursive: true });
 }
+export const EVIDENCE_IGNORE_LINE = "features/*/walkthroughs/evidence/";
 export async function ensureSpecsRoot(root = projectRoot()) {
     await ensureDir(specsDir(root));
     await ensureDir(featuresDir(root));
-    // Keep transient caches (Stop-gate iteration counters) out of git.
+    // Keep transient caches (Stop-gate iteration counters) and UI evidence PNGs out of git.
     const ignorePath = path.join(specsDir(root), ".gitignore");
-    try {
-        await fs.access(ignorePath);
+    const current = await fs.readFile(ignorePath, "utf8").catch(() => null);
+    if (current === null) {
+        await fs.writeFile(ignorePath, `.cache/\n${EVIDENCE_IGNORE_LINE}\n`, "utf8");
+        return;
     }
-    catch {
-        await fs.writeFile(ignorePath, ".cache/\n", "utf8");
-    }
+    if (current.split(/\r?\n/).some((l) => l.trim() === EVIDENCE_IGNORE_LINE))
+        return;
+    const sep = current === "" || current.endsWith("\n") ? "" : "\n";
+    await fs.appendFile(ignorePath, `${sep}${EVIDENCE_IGNORE_LINE}\n`, "utf8");
 }
 export async function listFeatures(root = projectRoot()) {
     await ensureSpecsRoot(root);

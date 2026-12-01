@@ -51,6 +51,7 @@ The team comes with established product and engineering practice baked in — an
 - **A builder gate per task** — the gate now judges each builder as it finishes, checks only the tasks that builder was given, and blocks only the one that keeps failing. It never gates your chat. [More](#the-builder-gate)
 - **A build that asks first** — build confirms a git strategy, asks for any human prerequisites, and pauses when a builder needs you. [More](#the-builder-loop)
 - **A reviewer that checks the UI** — when a phase changes a screen, the reviewer drives its happy path before passing it. [More](#the-builder-loop)
+- **Every screen as evidence (1.9.0)** — the reviewer's UI check screenshots every state, in each theme and width, against its mockup; a script run alone never counts as a UI check, and the evidence shows on the board under each phase. [More](#the-builder-loop)
 - **Research** — studies, a Researcher mode on the board, `/specmanager:specmanager-research` and `/specmanager:specmanager-research-loop`, and a handoff that turns a strategy's build list into features. [More](#research)
 - **Init helps you set up** — it offers four recommended plugins and asks which other repos your project works with. [More](#set-up-with-init)
 

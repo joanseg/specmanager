@@ -1,11 +1,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { WebSocketServer } from "ws";
 import chokidar from "chokidar";
-import { buildManifest, checkGate, createStudy, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, reapStalePid, removePidFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
+import { buildManifest, checkGate, createStudy, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/board-server.js → plugin root → ui/dist
 const UI_DIST = path.resolve(here, "..", "..", "ui", "dist");
@@ -147,6 +148,39 @@ export async function startBoardServer(opts = {}) {
         return out;
     });
     app.get("/api/features/:id/tasks", async (req) => listTasks(req.params.id, root));
+    // Evidence (read-only): the reviewer's UI check runs per phase, and their PNGs.
+    app.get("/api/features/:id/evidence", async (req, reply) => {
+        const features = await listFeatures(root);
+        if (!features.some((f) => f.id === req.params.id)) {
+            reply.code(404);
+            return { error: "feature not found" };
+        }
+        return getUiEvidence(req.params.id, undefined, root);
+    });
+    // Each phase's parsed UI check (null when the plan has none), so the board can
+    // tell "no UI check" from "no runs yet" and size the empty state.
+    app.get("/api/features/:id/ui-checks", async (req, reply) => {
+        const features = await listFeatures(root);
+        if (!features.some((f) => f.id === req.params.id)) {
+            reply.code(404);
+            return { error: "feature not found" };
+        }
+        const phases = await listPhases(req.params.id, root);
+        return Promise.all(phases.map(async (p) => ({
+            phase: p.name,
+            uiCheck: (await getSpecSlice(req.params.id, p.name, root))?.uiCheck ?? null,
+        })));
+    });
+    app.get("/api/features/:id/evidence/:phase/:run/:file", async (req, reply) => {
+        const { id, phase, run, file } = req.params;
+        const full = await resolveEvidenceFile(id, phase, run, file, root);
+        if (!full) {
+            reply.code(404);
+            return { error: "evidence file not found" };
+        }
+        reply.type("image/png");
+        return readFile(full);
+    });
     app.post("/api/features/:id/tasks", async (req, reply) => {
         if (!req.body?.title || typeof req.body.title !== "string") {
             reply.code(400);
