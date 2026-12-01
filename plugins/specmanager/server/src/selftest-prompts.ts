@@ -26,11 +26,13 @@
 // the six-trap self-check and the snippet's placement-independence) plus
 // INV-84…INV-87 for its wiring (the case job's headings, the strategy's
 // `case F<n>` suffix, the research loop's `case` step and the research
-// command's two-pass `case` step).
+// command's two-pass `case` step),
+// and Part L's INV-88a…c for the planner's UI check block (states, the
+// default matrix and its Narrowed valve).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
-// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, and
+// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -1667,6 +1669,31 @@ const INVARIANTS: PromptInvariant[] = [
     files: ["commands/specmanager-research.md"],
     min: 1,
     max: 1,
+  },
+  // ---- Part L — INV-88…: the UI check matrix (reviewer UI check sees every screen) ----
+  {
+    id: "INV-88a",
+    what: "the planner's UI check block lists every state the screens can show, hard states included (R2)",
+    pattern: "each mockup screen plus the error, expired, revoked, empty and loading states the flows reach",
+    files: ["agents/planner.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-88b",
+    what: "the matrix defaults to every shipped theme × design and narrowest width; a smaller one needs a stated reason (R3)",
+    pattern: "A matrix smaller than this default needs a **Narrowed:** bullet with the reason",
+    files: ["agents/planner.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-88c",
+    what: "the planner never reverts to the one-line `<platform> — <how to launch>` UI check, which gave the reviewer no states, themes or widths",
+    pattern: "`**UI check:** <platform> — <how to launch>` on the line under the exit test",
+    files: ["agents/planner.md"],
+    min: 0,
+    max: 0,
   },
 ];
 

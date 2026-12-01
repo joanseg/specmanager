@@ -53,7 +53,16 @@ Tasks use the **Fibonacci scale**: `1` trivial · `2` small · `3` moderate · `
 4. **For each phase:**
    - `## Phase <name> — <theme>` heading (exactly this shape — downstream tools parse it). Use a real name from the theme (`core`, `api`, `ui`…) — never `default` (reserved for legacy pre-phase features).
    - `**Exit test:** …` — a concrete, user-runnable verification on one line (the Stop-gate reads only that line), plus an optional italic caveat line; ≤3 lines total.
-   - For a phase that changes a UI, `**UI check:** <platform> — <how to launch>` on the line under the exit test (e.g. `web — npm run dev, open http://localhost:5173`); the reviewer drives it.
+   - For a phase that changes a UI, a **UI check block** right under the exit test: the header line, then its bullets with no blank line between them (no `---`, no `##`):
+
+     ```
+     **UI check:** web — npm run dev, open http://localhost:5173
+     - **States:** `ready` (mockup 1) · `expired` (mockup 4; simulated: ?fixture=expired) · `empty` (mockup 5)
+     - **Themes:** light, dark
+     - **Widths:** 390, 320
+     ```
+
+     **States** lists every state the phase's screens can show, read from the mockups: each mockup screen plus the error, expired, revoked, empty and loading states the flows reach. Write each as a lowercase kebab id in backticks with `(mockup <n>)`, adding `; <how to reach it>` when that isn't obvious; separate items with ` · `. **Themes** = every theme DESIGN.md ships; if it names none, `light`. **Widths** = the design width (DESIGN.md's, else the mockup frame width, else 390) and the narrowest supported width (320 on web unless DESIGN.md says otherwise). Native platforms replace Widths with `- **Devices:** <design device>, <smallest supported device>`. A matrix smaller than this default needs a **Narrowed:** bullet with the reason (e.g. "DESIGN.md names no themes"); leave the bullet out otherwise. The reviewer screenshots every state × theme × width cell beside its mockup, and core holds its report to this block, so a state left off is never checked.
    - Ordered task table with columns `# | Task | Pts | Notes`; the `#` column uses **dotted `<phase>.<index>` numbering** (`1.1`, `1.2`, …; `2.1`, …), restarting per phase, so rows can be cited unambiguously. Notes ≤25 words each.
    - `### Task details` (optional), inside the same phase section after the task table: a Notes cell that would run past 25 words moves here as `- **n.m** — …`. It must contain no `---` line and no `##` heading — either ends the phase section the reviewer slices.
    - A `---` rule between adjacent phases.
