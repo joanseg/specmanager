@@ -28,7 +28,13 @@ function storeMode(mode: Mode): void {
   }
 }
 
+/** An evidence deep link (`#/evidence/<featureId>/<phase>`) lives in builder mode and keeps its hash. */
+function isEvidenceHash(): boolean {
+  return window.location.hash.startsWith("#/evidence/");
+}
+
 function initialMode(): Mode {
+  if (isEvidenceHash()) return "builder";
   return parseMode(window.location.hash.slice(1)) ?? readStoredMode() ?? "builder";
 }
 
@@ -37,7 +43,7 @@ export function useMode(): [Mode, (mode: Mode) => void] {
   const [mode, setMode] = useState<Mode>(initialMode);
 
   useEffect(() => {
-    if (window.location.hash !== `#${mode}`) {
+    if (window.location.hash !== `#${mode}` && !(mode === "builder" && isEvidenceHash())) {
       window.history.replaceState(null, "", `#${mode}`);
     }
     storeMode(mode);

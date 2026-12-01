@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { fetchBoard, fetchStudies, openWebSocket } from "./api";
 import DocPanel from "./DocPanel";
 import BuildPanel from "./BuildPanel";
+import EvidencePanel from "./EvidencePanel";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
 import ResearchBoard from "./ResearchBoard";
@@ -379,6 +380,19 @@ function Cell({
   return <EmptyCell stage={stage} ready />;
 }
 
+const EVIDENCE_HASH = /^#\/evidence\/([^/]+)\/([^/]+)$/;
+
+/** Parse an evidence deep link `#/evidence/<featureId>/<phase>`, or null. */
+function parseEvidenceHash(hash: string): { featureId: string; phase: string } | null {
+  const m = hash.match(EVIDENCE_HASH);
+  if (!m) return null;
+  try {
+    return { featureId: decodeURIComponent(m[1]!), phase: decodeURIComponent(m[2]!) };
+  } catch {
+    return null;
+  }
+}
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -393,6 +407,7 @@ export default function App() {
   const [studies, setStudies] = useState<StudySummary[] | null>(null);
   const [tick, setTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
+  const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
 
   const openFeatureDoc = useCallback((id: string) => setOpenDoc({ id, source: "feature" }), []);
   const openResearchDoc = useCallback((id: string) => setOpenDoc({ id, source: "research" }), []);
@@ -401,6 +416,23 @@ export default function App() {
     setOpenBuild({ featureId, title });
   }, []);
   const closeBuild = useCallback(() => setOpenBuild(null), []);
+  const closeEvidence = useCallback(() => {
+    setOpenEvidence(null);
+    window.history.replaceState(null, "", "#builder");
+  }, []);
+
+  // The evidence deep link opens its drawer on load (initial state) and on every hashchange.
+  useEffect(() => {
+    const onHash = (): void => {
+      const next = parseEvidenceHash(window.location.hash);
+      if (!next) return;
+      setMode("builder");
+      setOpenBuild(null);
+      setOpenEvidence(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [setMode]);
   const showFeature = useCallback((featureId: string) => {
     setMode("builder");
     setFocusFeature(featureId);
@@ -567,6 +599,15 @@ export default function App() {
           featureId={openBuild.featureId}
           featureTitle={openBuild.title}
           onClose={closeBuild}
+        />
+      )}
+      {openEvidence && (
+        <EvidencePanel
+          key={`${openEvidence.featureId}/${openEvidence.phase}`}
+          featureId={openEvidence.featureId}
+          phase={openEvidence.phase}
+          feature={board.features.find((f) => f.id === openEvidence.featureId)}
+          onClose={closeEvidence}
         />
       )}
     </main>
