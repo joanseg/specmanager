@@ -34,6 +34,8 @@ import {
   getNextPhase,
   getPhaseCompletion,
   getSpecSlice,
+  recordUiEvidence,
+  getUiEvidence,
   setPhaseMeta,
   PhaseKindSchema,
   PrerequisiteSchema,
@@ -447,10 +449,53 @@ server.registerTool(
     title: "Get the reviewer spec slice",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description:
-      "Assemble the spec-compliance reviewer's slice for one phase: the phase's plan.md section, its task titles/notes, and the Architecture sections named in meta.architectureRefs (resolved by leading id-token or kebab-slug; name-matching fallback when refs are absent). Returns { planSection, tasks, architecture, unresolvedRefs, fallbackUsed }, or null for an unknown phase. Called by /specmanager-build before dispatching the reviewer.",
+      "Assemble the spec-compliance reviewer's slice for one phase: the phase's plan.md section, its task titles/notes, and the Architecture sections named in meta.architectureRefs (resolved by leading id-token or kebab-slug; name-matching fallback when refs are absent). When the phase's plan section carries a **UI check:** line it also returns uiCheck (the parsed block: platform, launch, matrix of states/themes/widths or null for a legacy one-line check, and the full cell list), design (the feature's Design doc id, filePath, status and mockup screen index, or null), designMd ({ path, exists }) and evidence (the next run folder { run, dir } the reviewer saves PNGs into); all four are null when there is no UI check. Returns { planSection, tasks, architecture, unresolvedRefs, fallbackUsed, uiCheck, design, designMd, evidence }, or null for an unknown phase. Called by /specmanager-build before dispatching the reviewer; pass it to the reviewer verbatim.",
     inputSchema: z.object({ featureId: z.string(), phase: z.string() }),
   },
   async ({ featureId, phase }) => ok(await getSpecSlice(featureId, phase, PROJECT_DIR))
+);
+
+server.registerTool(
+  "record_ui_evidence",
+  {
+    title: "Record a reviewer's UI evidence",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Persist the reviewer's UI evidence manifest as walkthroughs/evidence/<phase>/<run>/manifest.json — the only writer of manifest.json — and hold it to the phase's parsed UI check. Validates the manifest (bare PNG names present in the run folder, `reached` on every captured cell, `uncaptured` cells have no screenshot). Returns { path, complete, missingCells, uncaptured, blocking, conflicts }: complete is true only when every expected cell has a screenshot; blocking = high/medium mismatches; conflicts = spec-conflict issues. Called by /specmanager-build after every reviewer return; a `pass` with complete=false is treated as needs_human. Idempotent per run.",
+    inputSchema: z.object({
+      featureId: z.string(),
+      phase: z.string().min(1),
+      run: z.string().regex(/^r[1-9]\d*$/),
+      manifest: z.unknown(),
+    }),
+  },
+  async ({ featureId, phase, run, manifest }) => {
+    try {
+      return ok(await recordUiEvidence({ featureId, phase, run, manifest }, PROJECT_DIR));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "get_ui_evidence",
+  {
+    title: "Get UI evidence runs",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "List the recorded UI evidence runs (oldest first, each with its manifest) for one phase, or for every phase that has runs when phase is omitted. Each entry carries boardPath `/#/evidence/<featureId>/<phase>` — append it to board_url's url for the board's Evidence view. Read-only; an unknown feature or phase yields [].",
+    inputSchema: z.object({ featureId: z.string(), phase: z.string().optional() }),
+  },
+  async ({ featureId, phase }) => {
+    const phases = await getUiEvidence(featureId, phase, PROJECT_DIR);
+    return ok(
+      phases.map((p) => ({
+        ...p,
+        boardPath: `/#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(p.phase)}`,
+      }))
+    );
+  }
 );
 
 server.registerTool(
