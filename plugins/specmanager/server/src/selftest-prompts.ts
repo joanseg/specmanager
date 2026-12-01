@@ -747,9 +747,9 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-49f",
-    what: "the reviewer is never told to drive only the happy path — the wording that let a script run pass a UI phase (R4, R7)",
+    what: "the reviewer is never told to drive only the happy path, nor is init's Playwright row — the wording that let a script run pass a UI phase (R4, R7)",
     pattern: "drive the happy path",
-    files: ["agents/reviewer.md"],
+    files: ["agents/reviewer.md", "commands/specmanager-init.md"],
     min: 0,
     max: 0,
   },
