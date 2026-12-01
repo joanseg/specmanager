@@ -3,13 +3,16 @@
 // and compute coverage. Logic only — mcp.ts, board-server.ts and prompts call it.
 
 import fs from "node:fs/promises";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { kebabSlug } from "./spec-slice.js";
 import { evidenceDir, projectRoot } from "./paths.js";
 import { findFeatureById } from "./features.js";
-import type { UiCheck, UiCheckState } from "./types.js";
+import { UiEvidenceManifestSchema } from "./types.js";
+import type { UiCheck, UiCheckState, UiEvidenceManifest } from "./types.js";
 
 export const RUN_RE = /^r([1-9]\d*)$/;
+export const PNG_RE = /^[a-z0-9][a-z0-9._-]*\.png$/;
 
 const HEADER_RE = /^\s*(?:[-*]\s+)?\*\*UI check:\*\*\s*(.*)$/i;
 const BULLET_RE = /^\s*[-*]\s+\*\*(States|Themes|Widths|Devices|Narrowed):\*\*\s*(.*)$/i;
@@ -121,4 +124,54 @@ export async function nextEvidenceRun(
     .reduce((n, m) => (m ? Math.max(n, Number(m[1])) : n), 0);
   const run = `r${max + 1}`;
   return { run, dir: path.join(base, run) };
+}
+
+/** Why `name` is not a PNG present in `runDir`, or null when it is. */
+function pngProblem(name: string, runDir: string): string | null {
+  if (!PNG_RE.test(name)) return `"${name}" is not a bare lower-case .png file name`;
+  const isFile = (() => {
+    try {
+      return statSync(path.join(runDir, name)).isFile();
+    } catch {
+      return false;
+    }
+  })();
+  return isFile ? null : `"${name}" is not in the run folder`;
+}
+
+/**
+ * Validate the reviewer's manifest for the run folder `runDir`. Throws, listing
+ * every problem, on a schema error, a run name that isn't the folder's, a cell
+ * that is neither captured nor `uncaptured` (or both), a captured cell with no
+ * `reached`, or any `screenshot`/`image` that is not a bare PNG name present in `runDir`.
+ */
+export function validateManifest(raw: unknown, runDir: string): UiEvidenceManifest {
+  const parsed = UiEvidenceManifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`Invalid UI evidence manifest: ${parsed.error.message}`);
+  }
+  const m = parsed.data;
+  const problems: string[] = [];
+  if (m.run !== path.basename(runDir)) {
+    problems.push(`run "${m.run}" does not match the run folder "${path.basename(runDir)}"`);
+  }
+  for (const c of m.cells) {
+    const where = `cell ${c.state}/${c.theme}/${c.width}`;
+    if (c.screenshot !== null && c.uncaptured !== null) {
+      problems.push(`${where}: uncaptured cells must have screenshot null`);
+    } else if (c.screenshot === null && c.uncaptured === null) {
+      problems.push(`${where}: needs a screenshot or an uncaptured reason`);
+    }
+    if (c.screenshot !== null) {
+      if (c.reached === null) problems.push(`${where}: a captured cell must say how it was reached`);
+      const p = pngProblem(c.screenshot, runDir);
+      if (p) problems.push(`${where}: ${p}`);
+    }
+  }
+  for (const mk of m.mockups) {
+    const p = mk.image === null ? null : pngProblem(mk.image, runDir);
+    if (p) problems.push(`mockup ${mk.screen}: ${p}`);
+  }
+  if (problems.length) throw new Error(`Invalid UI evidence manifest: ${problems.join("; ")}`);
+  return m;
 }
