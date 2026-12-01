@@ -28,7 +28,7 @@
 // `case F<n>` suffix, the research loop's `case` step and the research
 // command's two-pass `case` step).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
-// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-48a…c, INV-49a…f,
+// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
 // INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, and
 // the pre-existing INV-15a/b)
@@ -394,11 +394,43 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-24",
-    what: "the reviewer judges spec compliance only, never style or taste — a taste-grading reviewer never returns `pass` and silently escalates every phase to blocked",
-    pattern: /^.*(style|taste).*$/gim,
+    what: "taste never blocks: a `low`/`taste` issue is listed but never changes the verdict — a taste-grading reviewer never returns `pass` and silently escalates every phase to blocked (R6)",
+    pattern: "Taste issues are listed but never block and never change the verdict.",
     files: ["agents/reviewer.md"],
     min: 1,
     max: 1,
+  },
+  {
+    id: "INV-24b",
+    what: "verdict order step 1: a high or medium mismatch with the mockup or DESIGN.md is a spec miss ⇒ `fail` (R6)",
+    pattern: "any `high` or `medium` `mismatch` ⇒ `fail`",
+    files: ["agents/reviewer.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-24c",
+    what: "verdict order step 2: a spec-conflict ⇒ `needs_human`, its text quoting both sides as \"Architecture … / Mockup …\" so the build command and board can show them",
+    pattern: /`spec-conflict` ⇒ `needs_human`|`Architecture <section>: "<quote>" \/ Mockup <n>: <what it shows>`/g,
+    files: ["agents/reviewer.md"],
+    min: 2,
+    max: 2,
+  },
+  {
+    id: "INV-24d",
+    what: "verdict order step 3: an uncaptured or missing cell ⇒ `needs_human`, never dropped or passed (R8)",
+    pattern: "any cell of `uiCheck.cells` missing from your manifest ⇒ `needs_human`",
+    files: ["agents/reviewer.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-24e",
+    what: "the R13 capture-tool table names the theme switch and screenshot command for iOS and Android",
+    pattern: /`xcrun simctl ui booted appearance light`|`xcrun simctl io booted screenshot <path>`|`adb shell cmd uimode night yes`|`adb exec-out screencap -p > <path>`/g,
+    files: ["agents/reviewer.md"],
+    min: 4,
+    max: 4,
   },
   {
     id: "INV-25",

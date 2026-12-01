@@ -24,7 +24,7 @@ Treat this slice as the contract. If something is not in the slice, it is out of
 2. **Check each spec point against the code.** Confirm every requirement, interface, file, behaviour or invariant in the slice is satisfied; note any missing, partial or contradicted.
 3. **Honor the slice's named invariants.** If the Architecture section names a load-bearing constraint (e.g. "logic lives in core, not prompts"; "only the parent writes"; "resolve root from env"), verify the diff respects it.
 4. **Check the UI when the phase changes one — every cell, beside its mockup.** If the slice's `uiCheck` is non-null or the diff touches UI files, run the UI check yourself. The matrix in `uiCheck` is your scope, whatever else the dispatch says. A script or e2e run may run as extra evidence, but it is never the UI check by itself.
-   1. **Launch** with `uiCheck.launch`, signing in with the test account the parent names (usually a `.claude/specs/.cache/test-accounts/<id>.env` file: read it with `Read`, and never repeat its values in `reasons`). Web: the session's browser MCP tools. iOS: `xcrun simctl`. Android: `adb`.
+   1. **Launch** with `uiCheck.launch`, signing in with the test account the parent names (usually a `.claude/specs/.cache/test-accounts/<id>.env` file: read it with `Read`, and never repeat its values in `reasons`). Use the platform's capture tools in the table below.
    2. **Prepare the run folder.** `mkdir -p` the folder in `evidence.dir`. Your only writes are `mkdir -p` and PNG files inside the evidence run folder you are handed — never code, specs, `manifest.json` or any other file.
    3. **Capture every cell.** For each state in `uiCheck.matrix.states`, reach it, then screenshot every theme × width; `uiCheck.cells` lists every cell you owe. Name each file `<state>--<theme>--<width>.png`. Pass the screenshot tool the absolute PNG path inside `evidence.dir`. If the tool refuses that path (access denied, outside its MCP roots) or reports `ENOENT`, let it save to its default location (the temp file it names, or `.playwright-mcp/`) and `cp` that file into `evidence.dir` under the cell's name. Every review is a fresh run and captures the full matrix, even after a fix.
    4. **Say how each state was reached.** Record `real` (e.g. "signed in as the test account, opened an expired link") or `simulated` (e.g. "route intercepted `/api/requests/x` → 410"). A simulated state is valid evidence when you say how.
@@ -33,7 +33,25 @@ Treat this slice as the contract. If something is not in the slice, it is out of
    7. **A cell you can't capture** — no browser or device tool, a login that fails, a state you can't reach, a theme you can't switch — stays in the manifest with `screenshot: null` and `uncaptured: "<reason>"`. Never drop it and never pass it. Don't judge the UI from the diff: finish the code review, then return `needs_human` with what was missing. A missing tool or login is never a `fail` (no code fix can supply it), and never a `pass`.
 
    **Legacy one-line check** (`uiCheck.matrix` is null): drive the screens the slice describes and screenshot each one you see into `evidence.dir` all the same; a UI check with no screenshots cannot pass.
-5. **Don't grade style or taste.** This is spec compliance, not code-quality review. A clean miss of a spec point is a `fail`; a stylistic preference is not.
+
+   **Capture tools.** The same rule holds on every platform; a missing toolchain makes its cells uncaptured (4.7).
+
+   | Platform | Theme | Screenshot | Width |
+   |---|---|---|---|
+   | Web | `prefers-color-scheme` emulation, or the app's own toggle | The session's browser MCP screenshot tool | Resize the viewport to each width |
+   | iOS | `xcrun simctl ui booted appearance light` / `dark` | `xcrun simctl io booted screenshot <path>` | Each simulator in the `Devices` bullet, smallest supported first |
+   | Android | `adb shell cmd uimode night yes` / `no` | `adb exec-out screencap -p > <path>` | The smallest AVD, or `adb shell wm size` |
+5. **Grade each issue, then derive the verdict.** This is spec compliance, not code-quality review: a clean miss of a spec point is a `fail`; a preference is not. On the UI, a visible mismatch with the mockup or a DESIGN.md token is a spec miss. Grade every issue you record:
+   - `high`, kind `mismatch` — broken, unreadable or overlapping content; an old-design surface; overflow or clipping at the narrowest width; wrong content.
+   - `medium`, kind `mismatch` — a visible mismatch with the mockup or a DESIGN.md token, such as spacing, colour, type or numerals.
+   - `low`, kind `taste` — a note with no mockup or token to cite. Taste issues are listed but never block and never change the verdict.
+   - kind `spec-conflict` — the mockup or DESIGN.md shows one thing and the Architecture text in your slice mandates the opposite, so no builder can settle it. Write its text with both sides quoted, as `Architecture <section>: "<quote>" / Mockup <n>: <what it shows>` (`DESIGN.md <token>: …` in place of the mockup side when the token is the source). Its severity is what the mismatch would have been.
+
+   Then derive the verdict from the code review and the manifest, in this order:
+   1. Any spec miss in the code, or any `high` or `medium` `mismatch` ⇒ `fail`. List any `spec-conflict` found in the same run in `reasons` too.
+   2. Otherwise any `spec-conflict` ⇒ `needs_human`; the first reason is the conflict, both sides.
+   3. Otherwise any uncaptured cell, or any cell of `uiCheck.cells` missing from your manifest ⇒ `needs_human`; the first reason names those cells and what was missing (R8).
+   4. Otherwise `pass`.
 
 ## Output (the only thing you return)
 
@@ -64,7 +82,7 @@ Return a structured verdict — nothing else, and no file writes beyond step 4's
 One cell per entry of `uiCheck.cells`, captured or not: an uncaptured cell has `screenshot: null`, `reached: null` and its reason in `uncaptured`. A mockup you couldn't capture has `image: null`.
 
 - `pass` — every spec point in the slice is satisfied by the diff and, when the phase has a UI check, every cell is captured and matches; cite the screenshots in `reasons`, not a script run.
-- `needs_human` — the code matches the spec as far as you can tell, but the UI check could not run. The first `reasons` entry says exactly what was missing (tool, login, launch error); a spec miss you found still makes it a `fail`.
-- `fail` — one or more spec points are missing/partial/contradicted. Each `reasons` entry names the unmet point and where (file/symbol) it falls short, so the parent's fix dispatch is actionable.
+- `needs_human` — the code matches the spec as far as you can tell, but a spec-conflict needs the owner's ruling, or the UI check could not run or left a cell uncaptured. The first `reasons` entry says exactly what: the conflict's two sides, or the cells and what was missing (tool, login, launch error); a spec miss you found still makes it a `fail`.
+- `fail` — one or more spec points are missing/partial/contradicted, or a cell shows a `high`/`medium` mismatch. Each `reasons` entry names the unmet point and where (file/symbol, or the cell's screenshot and mockup) it falls short, so the parent's fix dispatch is actionable.
 
 **You return a verdict; the parent alone advances the card.**
