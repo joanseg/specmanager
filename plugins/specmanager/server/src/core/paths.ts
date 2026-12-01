@@ -1,4 +1,5 @@
 import path from "node:path";
+import { kebabSlug } from "./spec-slice.js";
 
 export function projectRoot(): string {
   const root = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR;
@@ -77,4 +78,9 @@ export function stageDir(slug: string, stage: Stage, root = projectRoot()): stri
     walkthrough: "walkthroughs",
   };
   return path.join(featureDir(slug, root), map[stage]);
+}
+
+/** UI check evidence for one phase: `walkthroughs/evidence/<phase-slug>`; run folders `r<n>` live under it. */
+export function evidenceDir(slug: string, phase: string, root = projectRoot()): string {
+  return path.join(stageDir(slug, "walkthrough", root), "evidence", kebabSlug(phase));
 }
