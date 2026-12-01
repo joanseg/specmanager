@@ -28,7 +28,7 @@
 // `case F<n>` suffix, the research loop's `case` step and the research
 // command's two-pass `case` step).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
-// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-48a…c, INV-49a/b,
+// INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
 // INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, and
 // the pre-existing INV-15a/b)
@@ -377,11 +377,11 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-22",
-    what: "the reviewer's stated read-only claim survives in its description. Residual, recorded not fixed: a `disallowedTools` denylist removes Write/Edit/NotebookEdit/Agent and all SpecManager tools; Bash can still write — no regex closes that gap",
-    pattern: "Never writes.",
+    what: "the reviewer's write boundary survives in its description and its body: its only writes are PNG screenshots (and `mkdir -p`) inside the evidence run folder it is handed (R9). Residual, recorded not fixed: a `disallowedTools` denylist removes Write/Edit/NotebookEdit/Agent and all SpecManager tools; Bash can still write — no regex closes that gap",
+    pattern: /only writes are[^.\n]*PNG[^.\n]*run folder/gi,
     files: ["agents/reviewer.md"],
-    min: 1,
-    max: 1,
+    min: 2,
+    max: 2,
   },
   {
     id: "INV-23",
@@ -694,11 +694,27 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-49a",
-    what: "the reviewer drives the changed UI's happy path, signing in with the test account the parent names",
-    pattern: /drive the happy path[^.\n]*signing in with the test account/g,
+    what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path",
+    pattern: /reach it, then screenshot every theme × width/g,
     files: ["agents/reviewer.md"],
     min: 1,
     max: 1,
+  },
+  {
+    id: "INV-49e",
+    what: "the reviewer signs in with the test account the parent names (split out of the old INV-49a when the happy-path wording went)",
+    pattern: /signing in with the test account the parent names/g,
+    files: ["agents/reviewer.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-49f",
+    what: "the reviewer is never told to drive only the happy path — the wording that let a script run pass a UI phase (R4, R7)",
+    pattern: "drive the happy path",
+    files: ["agents/reviewer.md"],
+    min: 0,
+    max: 0,
   },
   {
     id: "INV-49b",
