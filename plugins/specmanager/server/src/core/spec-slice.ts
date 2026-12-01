@@ -6,10 +6,12 @@
 // to the heading grammar can never apply to only half the callers.
 
 import fs from "node:fs/promises";
-import { projectRoot } from "./paths.js";
+import { designMdPath, projectRoot } from "./paths.js";
 import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
+import { nextEvidenceRun, parseUiCheck } from "./ui-evidence.js";
+import type { UiCheck } from "./types.js";
 
 /**
  * Match a plan.md phase heading and return the phase name it declares.
@@ -217,6 +219,31 @@ export interface SpecSlice {
   unresolvedRefs: string[];
   /** True when architecture[] was assembled by name-matching rather than explicit refs. */
   fallbackUsed: boolean;
+  /** The phase's parsed `**UI check:**` block, or null when the section has none. */
+  uiCheck: UiCheck | null;
+  /** The repo's `./docs/DESIGN.md` and whether it is on disk. */
+  designMd: { path: string; exists: boolean };
+  /** The next evidence run folder for this phase; null when `uiCheck` is null. */
+  evidence: { run: string; dir: string } | null;
+}
+
+/** True when `p` exists on disk. */
+async function exists(p: string): Promise<boolean> {
+  return fs.access(p).then(
+    () => true,
+    () => false
+  );
+}
+
+/** The next evidence run, or null when there is no UI check (or the feature is unknown). */
+async function evidenceFor(
+  uiCheck: UiCheck | null,
+  featureId: string,
+  phase: string,
+  root: string
+): Promise<{ run: string; dir: string } | null> {
+  if (uiCheck === null) return null;
+  return nextEvidenceRun(featureId, phase, root).catch(() => null);
 }
 
 /**
@@ -283,6 +310,9 @@ export async function getSpecSlice(
     }
   }
 
+  const uiCheck = parseUiCheck(planSection);
+  const designMd = { path: designMdPath(root), exists: await exists(designMdPath(root)) };
+
   return {
     featureId,
     phase,
@@ -291,5 +321,8 @@ export async function getSpecSlice(
     architecture,
     unresolvedRefs,
     fallbackUsed,
+    uiCheck,
+    designMd,
+    evidence: await evidenceFor(uiCheck, featureId, phase, root),
   };
 }
