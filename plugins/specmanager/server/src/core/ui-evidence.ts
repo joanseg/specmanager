@@ -5,9 +5,10 @@
 import fs from "node:fs/promises";
 import { statSync } from "node:fs";
 import path from "node:path";
-import { kebabSlug } from "./spec-slice.js";
+import { getSpecSlice, kebabSlug } from "./spec-slice.js";
 import { evidenceDir, projectRoot } from "./paths.js";
 import { findFeatureById } from "./features.js";
+import { listPhases } from "./phases.js";
 import { UiEvidenceManifestSchema } from "./types.js";
 import type {
   UiCheck,
@@ -217,4 +218,104 @@ export function coverage(check: UiCheck, m: UiEvidenceManifest): UiCoverage {
     blocking: issues.filter((i) => i.kind === "mismatch" && i.severity !== "low"),
     conflicts: issues.filter((i) => i.kind === "spec-conflict"),
   };
+}
+
+export const MANIFEST_FILE = "manifest.json";
+
+/**
+ * Persist a reviewer manifest as `<run>/manifest.json` and hold it to the
+ * phase's parsed UI check. The only writer of `manifest.json` (R9).
+ * Throws on an unknown feature or phase, a malformed run name, a manifest
+ * naming another feature/phase/run, or anything `validateManifest` refuses.
+ * A phase with no UI check block is held to the legacy rule (no expected cells).
+ */
+export async function recordUiEvidence(
+  input: { featureId: string; phase: string; run: string; manifest: unknown },
+  root = projectRoot()
+): Promise<{ path: string } & UiCoverage> {
+  const { featureId, phase, run } = input;
+  const feature = await findFeatureById(featureId, root);
+  if (!feature) throw new Error(`Unknown feature: ${featureId}`);
+  const slice = await getSpecSlice(featureId, phase, root);
+  if (!slice) throw new Error(`Unknown phase "${phase}" for ${featureId}`);
+  if (!RUN_RE.test(run)) throw new Error(`Invalid run "${run}" — expected r<n>`);
+
+  const runDir = path.join(evidenceDir(feature.slug, phase, root), run);
+  const m = validateManifest(input.manifest, runDir);
+  if (m.featureId !== featureId || m.phase !== phase) {
+    throw new Error(
+      `Invalid UI evidence manifest: names ${m.featureId}/${m.phase}, expected ${featureId}/${phase}`
+    );
+  }
+
+  await fs.mkdir(runDir, { recursive: true });
+  const file = path.join(runDir, MANIFEST_FILE);
+  await fs.writeFile(file, JSON.stringify(m, null, 2) + "\n", "utf8");
+
+  const check = parseUiCheck(slice.planSection) ?? {
+    platform: m.platform,
+    launch: "",
+    matrix: null,
+    cells: [],
+  };
+  return { path: file, ...coverage(check, m) };
+}
+
+/** A run folder's manifest, or null when absent or invalid. */
+async function readManifest(runDir: string): Promise<UiEvidenceManifest | null> {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(runDir, MANIFEST_FILE), "utf8"));
+    const parsed = UiEvidenceManifestSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs of one phase that have a valid manifest, oldest first. */
+async function phaseRuns(
+  slug: string,
+  phase: string,
+  root: string
+): Promise<{ run: string; manifest: UiEvidenceManifest }[]> {
+  const base = evidenceDir(slug, phase, root);
+  const entries = await fs.readdir(base, { withFileTypes: true }).catch(() => []);
+  const runs = entries
+    .filter((e) => e.isDirectory() && RUN_RE.test(e.name))
+    .map((e) => e.name)
+    .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const out: { run: string; manifest: UiEvidenceManifest }[] = [];
+  for (const run of runs) {
+    const manifest = await readManifest(path.join(base, run));
+    if (manifest) out.push({ run, manifest });
+  }
+  return out;
+}
+
+/**
+ * Evidence runs per phase. Only runs with a manifest are listed (a crashed run
+ * leaves PNGs and no manifest). With `phase`, returns that one phase even when
+ * it has no runs; without, only phases that have runs. Never throws: an unknown
+ * feature or phase yields [].
+ */
+export async function getUiEvidence(
+  featureId: string,
+  phase?: string,
+  root = projectRoot()
+): Promise<{ phase: string; runs: { run: string; manifest: UiEvidenceManifest }[] }[]> {
+  try {
+    const feature = await findFeatureById(featureId, root);
+    if (!feature) return [];
+    const names = (await listPhases(featureId, root)).map((p) => p.name);
+    if (phase !== undefined) {
+      if (!names.includes(phase)) return [];
+      return [{ phase, runs: await phaseRuns(feature.slug, phase, root) }];
+    }
+    const all = await Promise.all(
+      names.map(async (p) => ({ phase: p, runs: await phaseRuns(feature.slug, p, root) }))
+    );
+    return all.filter((p) => p.runs.length > 0);
+  } catch {
+    return [];
+  }
 }
