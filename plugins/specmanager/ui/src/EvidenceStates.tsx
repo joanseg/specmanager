@@ -46,11 +46,11 @@ const allUncaptured = (s: StateView): boolean => s.cells.every((c) => cellTone(c
 /** Open by default: anything blocking, in conflict, or not captured at all. Partly captured clean states fold. */
 const opensByDefault = (s: StateView): boolean => s.rank < TONE_RANK.indexOf("u") || allUncaptured(s);
 
-/** Rough height of a viewport `width` wide, used only until the PNG loads. */
+/** Rough aspect of a viewport `width` wide: sizes a gap, and a tile until its PNG loads. */
 function guessAspect(width: string): string {
   const w = Number(width);
-  if (!Number.isFinite(w) || w <= 0) return "auto 9 / 19.5";
-  return `auto ${w} / ${w >= 1000 ? Math.round(w * 0.625) : 844}`;
+  if (!Number.isFinite(w) || w <= 0) return "9 / 19.5";
+  return `${w} / ${w >= 1000 ? Math.round(w * 0.625) : 844}`;
 }
 
 export interface NumberedIssue {
@@ -138,6 +138,10 @@ function StateBlock({
   const m = run.manifest;
   const mockup = m.mockups.find((x) => x.screen === view.mockupScreen);
   const url = (file: string): string => evidenceImageUrl(featureId, phase, run.run, file);
+  const reasons = gapReasons(view);
+  const conflicts = Array.from(
+    new Set(view.cells.flatMap((c) => (c.ev?.issues ?? []).filter((i) => i.kind === "spec-conflict").map((i) => i.text)))
+  );
 
   const head = (
     <>
@@ -183,7 +187,7 @@ function StateBlock({
           </div>
         )}
         <div className="ev-col-caps">
-          {view.cells.map(({ cell, ev }) => (
+          {view.cells.map(({ cell, ev }, i) => (
             <div key={cellKey(cell)} className="ev-cap">
               <div className="ev-cap__lbl">
                 <span>{cell.theme} · {cell.width}</span>
@@ -199,7 +203,7 @@ function StateBlock({
               ) : (
                 <div className="ev-gap" style={{ aspectRatio: guessAspect(cell.width) }}>
                   <b>Not captured</b>
-                  {ev?.uncaptured ?? "Missing from the reviewer's report"}
+                  {reasons[i]}
                 </div>
               )}
             </div>
@@ -207,6 +211,53 @@ function StateBlock({
         </div>
       </div>
       <IssueList issues={issues} view={view} />
+      {conflicts.map((text) => (
+        <ConflictCard key={text} text={text} />
+      ))}
+    </div>
+  );
+}
+
+/** Each uncaptured cell's reason; a reason already shown in this state reads "Same reason." */
+function gapReasons(view: StateView): string[] {
+  const seen = new Set<string>();
+  return view.cells.map(({ ev }) => {
+    const reason = ev ? ev.uncaptured ?? "" : MISSING;
+    if (seen.has(reason)) return "Same reason.";
+    seen.add(reason);
+    return reason;
+  });
+}
+
+const MISSING = "Missing from the reviewer's report";
+
+/**
+ * Split a spec-conflict text "Architecture, R4: quote / Mockup 3: quote" into
+ * labelled sides; text without that shape is one unlabelled side.
+ */
+export function conflictSides(text: string): { label: string | null; quote: string }[] {
+  const at = text.indexOf(" / ");
+  const halves = at < 0 ? [text] : [text.slice(0, at), text.slice(at + 3)];
+  return halves.map((h) => {
+    const colon = h.indexOf(": ");
+    return colon < 0 ? { label: null, quote: h.trim() } : { label: h.slice(0, colon).trim(), quote: h.slice(colon + 2).trim() };
+  });
+}
+
+/** Both sides of a spec conflict quoted, and where the ruling happens. */
+function ConflictCard({ text }: { text: string }) {
+  return (
+    <div className="ev-conflict">
+      <h4>The spec and the mockup disagree</h4>
+      <div className="ev-conflict__sides">
+        {conflictSides(text).map((side, i) => (
+          <div key={i} className="ev-conflict__side">
+            {side.label && <b>{side.label}</b>}
+            <q>{side.quote}</q>
+          </div>
+        ))}
+      </div>
+      <p>A builder can't fix this alone. Rule which one wins in the build chat.</p>
     </div>
   );
 }
@@ -241,7 +292,7 @@ function IssueList({ issues, view }: { issues: NumberedIssue[]; view: StateView 
 function Tile({ src, tone, alt, width }: { src: string; tone: CellTone | "mock"; alt: string; width: string }) {
   return (
     <a className="ev-tile-link" href={src} target="_blank" rel="noreferrer" title="Open full size">
-      <img className={`ev-tile ev-tile--${tone}`} src={src} alt={alt} loading="lazy" style={{ aspectRatio: guessAspect(width) }} />
+      <img className={`ev-tile ev-tile--${tone}`} src={src} alt={alt} loading="lazy" style={{ aspectRatio: `auto ${guessAspect(width)}` }} />
     </a>
   );
 }
@@ -282,7 +333,7 @@ function FoldedSummary({ view }: { view: StateView }) {
   const parts = allClean ? [`${clean} ${clean === 1 ? "cell" : "cells"} clean`] : [`${clean} clean`];
   if (flagged > 0) parts.push(`${flagged} flagged`);
   if (missing.length > 0) {
-    parts.push(`${missing.length} not captured (${missing[0]!.ev?.uncaptured ?? "missing from the reviewer's report"})`);
+    parts.push(`${missing.length} not captured (${missing[0]!.ev?.uncaptured ?? MISSING})`);
   }
   if (lows > 0) parts.push(`${lows} low`);
   return <span className={`ev-state__sum${allClean ? " t-ok" : ""}`}>{parts.join(" · ")}</span>;

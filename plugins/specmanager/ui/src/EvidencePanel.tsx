@@ -87,6 +87,9 @@ export default function EvidencePanel({ featureId, phase, feature, onClose }: Ev
             <p className="evp__note">No evidence for phase {phase} yet.</p>
           ) : (
             <>
+              {current.manifest.verdict === "needs_human" && (
+                <div className="banner banner--warn ev-banner">{needsYouLine(check, current)}</div>
+              )}
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
               <StateBlocks
                 featureId={featureId}
@@ -100,6 +103,15 @@ export default function EvidencePanel({ featureId, phase, feature, onClose }: Ev
       </aside>
     </div>
   );
+}
+
+/** The needs-you banner names the decision: missing cells first, else the spec conflict. */
+function needsYouLine(check: UiCheck | null, run: EvidenceRun): string {
+  const c = runCounts(check, run.manifest);
+  if (c.captured < c.total) {
+    return "The reviewer could not check everything. Decide in the build chat: capture the missing cells yourself, or accept them.";
+  }
+  return "The spec and the mockup disagree. Rule which one wins in the build chat.";
 }
 
 /** Segmented control: one segment per run with its verdict dot; the newest is marked latest. */
