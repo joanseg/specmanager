@@ -11,7 +11,23 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { parseUiCheck, validateManifest, coverage } from "./core/index.js";
+import {
+  parseUiCheck,
+  validateManifest,
+  coverage,
+  initProject,
+  ensureSpecsRoot,
+  createFeature,
+  createDocument,
+  createTask,
+  specsDir,
+  evidenceDir,
+  EVIDENCE_IGNORE_LINE,
+  nextEvidenceRun,
+  recordUiEvidence,
+  getUiEvidence,
+  resolveEvidenceFile,
+} from "./core/index.js";
 import type { UiEvidenceCell, UiEvidenceManifest } from "./core/index.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -229,9 +245,194 @@ async function validateCases(): Promise<void> {
   );
 }
 
+const PLAN = [
+  "# Plan",
+  "",
+  "## Phase ui",
+  "",
+  "**UI check:** web — npm run dev",
+  "- **States:** `ready` (mockup 1) · `empty`",
+  "- **Themes:** light",
+  "- **Widths:** 390",
+  "",
+  "## Phase core",
+  "",
+  "No UI here.",
+  "",
+].join("\n");
+
+async function readText(file: string): Promise<string> {
+  return fs.readFile(file, "utf8");
+}
+
+async function rejects(fn: () => Promise<unknown>, pattern: RegExp, msg: string): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    const message = (err as Error).message;
+    assert(pattern.test(message), `${msg} (${message.split("\n")[0]})`);
+    return;
+  }
+  throw new Error(`FAIL: ${msg} — did not throw`);
+}
+
+async function diskCases(): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-evidence-"));
+  console.log(`tmp project: ${root}`);
+  await initProject(root);
+
+  // ── the gitignore line ────────────────────────────────────────────────────
+
+  const ignore = path.join(specsDir(root), ".gitignore");
+  const count = (s: string) => s.split("\n").filter((l) => l.trim() === EVIDENCE_IGNORE_LINE).length;
+  assert(count(await readText(ignore)) === 1, "a fresh specs root ignores the evidence folder");
+  await ensureSpecsRoot(root);
+  assert(count(await readText(ignore)) === 1, "ensureSpecsRoot is idempotent — no duplicate ignore line");
+  await fs.writeFile(ignore, ".cache/\nmy-own-line", "utf8");
+  await ensureSpecsRoot(root);
+  const edited = await readText(ignore);
+  assert(
+    edited === `.cache/\nmy-own-line\n${EVIDENCE_IGNORE_LINE}\n`,
+    "a hand-edited .gitignore gets the line appended, other lines untouched"
+  );
+
+  // ── feature fixture ───────────────────────────────────────────────────────
+
+  const f = await createFeature("Evidence feature", root);
+  await createDocument({ featureId: f.id, stage: "plan", title: "Evidence plan", body: PLAN }, root);
+  await createTask({ featureId: f.id, title: "UI work", phase: "ui", complexity: 1 }, root);
+  await createTask({ featureId: f.id, title: "Core work", phase: "core", complexity: 1 }, root);
+  const base = evidenceDir(f.slug, "ui", root);
+
+  const first = await nextEvidenceRun(f.id, "ui", root);
+  assert(first.run === "r1" && first.dir === path.join(base, "r1"), "the first run is r1 under the phase's evidence folder");
+  await rejects(() => nextEvidenceRun("feat-nope", "ui", root), /Unknown feature/, "nextEvidenceRun throws on an unknown feature");
+
+  // A crashed run: PNGs, no manifest.
+  await fs.mkdir(first.dir, { recursive: true });
+  await fs.writeFile(path.join(first.dir, "ready--light--390.png"), "png");
+  assert((await getUiEvidence(f.id, undefined, root)).length === 0, "a crashed run without a manifest is not listed");
+  const second = await nextEvidenceRun(f.id, "ui", root);
+  assert(second.run === "r2", "a crashed run still takes its number — the next run is r2");
+
+  // ── recordUiEvidence ──────────────────────────────────────────────────────
+
+  await fs.mkdir(second.dir, { recursive: true });
+  await fs.writeFile(path.join(second.dir, "ready--light--390.png"), "png");
+  await fs.writeFile(path.join(second.dir, "mockup--1.png"), "png");
+  await fs.writeFile(path.join(second.dir, "stray.png"), "png");
+  const m2 = manifest([cell()], {
+    featureId: f.id,
+    phase: "ui",
+    run: "r2",
+    mockups: [{ screen: 1, title: "Ready", image: "mockup--1.png" }],
+  });
+
+  const rec = await recordUiEvidence({ featureId: f.id, phase: "ui", run: "r2", manifest: m2 }, root);
+  assert(rec.path === path.join(second.dir, "manifest.json"), "recordUiEvidence writes <run>/manifest.json");
+  const written = JSON.parse(await readText(rec.path));
+  assert(written.run === "r2" && written.cells.length === 1, "the written manifest is the validated manifest");
+  assert(!rec.complete, "the result holds the manifest to the plan's UI check (one state missing)");
+  assert(rec.missingCells.map((c) => c.state).join(",") === "empty", "missingCells names the expected cell the manifest skipped");
+  const again = await recordUiEvidence({ featureId: f.id, phase: "ui", run: "r2", manifest: m2 }, root);
+  assert(again.path === rec.path, "recording the same run twice is idempotent");
+  assert((await nextEvidenceRun(f.id, "ui", root)).run === "r3", "after r2 the next run is r3");
+
+  const coreRun = (await nextEvidenceRun(f.id, "core", root)).dir;
+  await fs.mkdir(coreRun, { recursive: true });
+  await fs.writeFile(path.join(coreRun, "home--light--390.png"), "png");
+  const legacy = await recordUiEvidence(
+    {
+      featureId: f.id,
+      phase: "core",
+      run: "r1",
+      manifest: manifest([cell({ state: "home", screenshot: "home--light--390.png" })], { featureId: f.id, phase: "core" }),
+    },
+    root
+  );
+  assert(legacy.complete && legacy.missingCells.length === 0, "a phase with no UI check block falls back to the legacy rule");
+
+  await rejects(
+    () => recordUiEvidence({ featureId: "feat-nope", phase: "ui", run: "r2", manifest: m2 }, root),
+    /Unknown feature/,
+    "recordUiEvidence throws on an unknown feature"
+  );
+  await rejects(
+    () => recordUiEvidence({ featureId: f.id, phase: "nope", run: "r2", manifest: m2 }, root),
+    /Unknown phase/,
+    "recordUiEvidence throws on an unknown phase"
+  );
+  for (const run of ["r0", "../r2", "R2", "r2/.."]) {
+    await rejects(
+      () => recordUiEvidence({ featureId: f.id, phase: "ui", run, manifest: m2 }, root),
+      /Invalid run/,
+      `recordUiEvidence refuses run "${run}"`
+    );
+  }
+  await rejects(
+    () => recordUiEvidence({ featureId: f.id, phase: "ui", run: "r2", manifest: { ...m2, phase: "core" } }, root),
+    /names .*expected/,
+    "a manifest naming another phase is refused"
+  );
+  await rejects(
+    () => recordUiEvidence({ featureId: f.id, phase: "ui", run: "r3", manifest: { ...m2, run: "r3" } }, root),
+    /not in the run folder/,
+    "a manifest whose PNGs are not in its run folder is refused"
+  );
+  await fs.mkdir(path.join(base, "r4"), { recursive: true });
+  await fs.writeFile(path.join(base, "r4", "manifest.json"), "{ not json", "utf8");
+
+  // ── getUiEvidence ─────────────────────────────────────────────────────────
+
+  const all = await getUiEvidence(f.id, undefined, root);
+  assert(all.map((p) => p.phase).join(",") === "ui,core", "without a phase, every phase with runs is listed");
+  assert(
+    all[0]!.runs.map((r) => r.run).join(",") === "r2",
+    "only runs with a valid manifest are listed (r1 crashed, r4 unreadable)"
+  );
+  const ui = await getUiEvidence(f.id, "ui", root);
+  assert(ui.length === 1 && ui[0]!.runs[0]!.manifest.cells.length === 1, "a named phase returns its runs and manifests");
+  await createTask({ featureId: f.id, title: "Later work", phase: "later", complexity: 1 }, root);
+  const later = await getUiEvidence(f.id, "later", root);
+  assert(later.length === 1 && later[0]!.runs.length === 0, "a named phase with no runs returns an empty run list");
+  assert((await getUiEvidence(f.id, "nope", root)).length === 0, "an unknown phase yields []");
+  assert((await getUiEvidence("feat-nope", undefined, root)).length === 0, "an unknown feature yields []");
+
+  // ── resolveEvidenceFile ───────────────────────────────────────────────────
+
+  const good = await resolveEvidenceFile(f.id, "ui", "r2", "ready--light--390.png", root);
+  assert(good === path.join(second.dir, "ready--light--390.png"), "a screenshot named in the manifest resolves");
+  assert(
+    (await resolveEvidenceFile(f.id, "ui", "r2", "mockup--1.png", root)) === path.join(second.dir, "mockup--1.png"),
+    "a mockup image named in the manifest resolves"
+  );
+  const nulls: [string, string, string, string, string][] = [
+    ["feat-nope", "ui", "r2", "ready--light--390.png", "an unknown feature"],
+    [f.id, "nope", "r2", "ready--light--390.png", "an unknown phase"],
+    [f.id, "../ui", "r2", "ready--light--390.png", "a traversal phase"],
+    [f.id, "ui", "../r2", "ready--light--390.png", "a traversal run"],
+    [f.id, "ui", "r0", "ready--light--390.png", "a malformed run"],
+    [f.id, "ui", "r1", "ready--light--390.png", "a crashed run (no manifest), file on disk"],
+    [f.id, "ui", "r2", "../r1/ready--light--390.png", "a traversal file"],
+    [f.id, "ui", "r2", "%2e%2e/manifest.json", "an encoded traversal file"],
+    [f.id, "ui", "r2", "manifest.json", "the manifest itself"],
+    [f.id, "ui", "r2", "stray.png", "a PNG on disk the manifest does not name"],
+    [f.id, "core", "r2", "ready--light--390.png", "another phase's run"],
+  ];
+  for (const [fid, phase, run, file, why] of nulls) {
+    assert((await resolveEvidenceFile(fid, phase, run, file, root)) === null, `resolveEvidenceFile → null for ${why}`);
+  }
+  await fs.rm(path.join(second.dir, "mockup--1.png"));
+  assert(
+    (await resolveEvidenceFile(f.id, "ui", "r2", "mockup--1.png", root)) === null,
+    "a file named in the manifest but gone from disk → null"
+  );
+}
+
 async function main(): Promise<void> {
   pureCases();
   await validateCases();
+  await diskCases();
   console.log("\nAll UI evidence assertions passed.");
 }
 
