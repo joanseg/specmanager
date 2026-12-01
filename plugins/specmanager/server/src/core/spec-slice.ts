@@ -221,10 +221,71 @@ export interface SpecSlice {
   fallbackUsed: boolean;
   /** The phase's parsed `**UI check:**` block, or null when the section has none. */
   uiCheck: UiCheck | null;
+  /** The feature's Design doc and its screen index; null with no UI check or no Design doc. */
+  design: SpecSliceDesign | null;
   /** The repo's `./docs/DESIGN.md` and whether it is on disk. */
   designMd: { path: string; exists: boolean };
   /** The next evidence run folder for this phase; null when `uiCheck` is null. */
   evidence: { run: string; dir: string } | null;
+}
+
+/** The Design doc as the reviewer needs it: where to `Read` it and its numbered screens. */
+export interface SpecSliceDesign {
+  docId: string;
+  filePath: string;
+  status: "draft" | "approved";
+  screens: { n: number; title: string }[];
+}
+
+const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
+const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-note\b[^"']*["'][^>]*>/i;
+const H2_RE = /<h2\b[^>]*>([\s\S]*?)<\/h2>/i;
+
+/** Inner HTML to plain text: tags dropped, common entities decoded, whitespace collapsed. */
+function plainText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Index a mockups.html: the Nth `<section class="sm-screen">` is screen N, titled
+ * by the `<h2>` of the first `sm-note` section after it and before the next
+ * screen (`Screen N` when there is none). Regex only, no DOM. No screens ⇒ `[]`.
+ */
+export function indexDesignScreens(html: string): { n: number; title: string }[] {
+  const starts = [...html.matchAll(SCREEN_RE)].map((m) => m.index! + m[0].length);
+  return starts.map((start, i) => {
+    const span = html.slice(start, starts[i + 1] ?? html.length);
+    const note = span.match(NOTE_RE);
+    const h2 = note ? span.slice(note.index! + note[0].length).match(H2_RE) : null;
+    const title = h2 ? plainText(h2[1]!) : "";
+    return { n: i + 1, title: title || `Screen ${i + 1}` };
+  });
+}
+
+/** The feature's Design doc with its screen index, or null (no UI check, no doc). Never throws. */
+async function designFor(
+  uiCheck: UiCheck | null,
+  featureId: string,
+  root: string
+): Promise<SpecSliceDesign | null> {
+  if (uiCheck === null) return null;
+  const [doc] = await listDocuments({ featureId, stage: "design" }, root);
+  if (!doc) return null;
+  return {
+    docId: doc.frontmatter.id,
+    filePath: doc.filePath,
+    status: doc.frontmatter.status,
+    screens: indexDesignScreens(doc.body),
+  };
 }
 
 /** True when `p` exists on disk. */
@@ -252,7 +313,9 @@ async function evidenceFor(
  * resolve to. Returns null for an unknown phase — mirroring
  * `getPhaseCompletion`, so the build command's existing phase-not-found branch
  * is reused unchanged. Never throws: a missing Architecture doc or plan doc
- * degrades the corresponding field rather than erroring.
+ * degrades the corresponding field rather than erroring. When the plan section
+ * carries a `**UI check:**` block, the slice also names the Design doc (draft
+ * status passed through), its screen index and the next evidence run folder.
  */
 export async function getSpecSlice(
   featureId: string,
@@ -322,6 +385,7 @@ export async function getSpecSlice(
     unresolvedRefs,
     fallbackUsed,
     uiCheck,
+    design: await designFor(uiCheck, featureId, root),
     designMd,
     evidence: await evidenceFor(uiCheck, featureId, phase, root),
   };
