@@ -319,3 +319,40 @@ export async function getUiEvidence(
     return [];
   }
 }
+
+/**
+ * Resolve a board request for one evidence PNG to its absolute path, or null.
+ * Traversal-safe: the slug comes from the feature id (never the URL), the phase
+ * must be a known phase, the run must match `r<n>`, the file must be a bare PNG
+ * name listed in that run's manifest, exist, and resolve inside the run folder.
+ */
+export async function resolveEvidenceFile(
+  featureId: string,
+  phase: string,
+  run: string,
+  file: string,
+  root = projectRoot()
+): Promise<string | null> {
+  try {
+    if (!RUN_RE.test(run) || !PNG_RE.test(file)) return null;
+    const feature = await findFeatureById(featureId, root);
+    if (!feature) return null;
+    const names = (await listPhases(featureId, root)).map((p) => p.name);
+    if (!names.includes(phase)) return null;
+
+    const runDir = path.resolve(evidenceDir(feature.slug, phase, root), run);
+    const manifest = await readManifest(runDir);
+    if (!manifest) return null;
+    const named = new Set<string>([
+      ...manifest.cells.flatMap((c) => (c.screenshot ? [c.screenshot] : [])),
+      ...manifest.mockups.flatMap((mk) => (mk.image ? [mk.image] : [])),
+    ]);
+    if (!named.has(file)) return null;
+
+    const full = path.resolve(runDir, file);
+    if (!full.startsWith(runDir + path.sep)) return null;
+    return (await fs.stat(full)).isFile() ? full : null;
+  } catch {
+    return null;
+  }
+}
