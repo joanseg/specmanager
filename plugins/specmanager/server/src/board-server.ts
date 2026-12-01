@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import Fastify, { FastifyInstance, FastifyReply } from "fastify";
 import fastifyStatic from "@fastify/static";
@@ -17,6 +18,7 @@ import {
   writeResearchDoc,
   createTask,
   events,
+  getUiEvidence,
   listDocuments,
   listFeatures,
   listStale,
@@ -26,6 +28,7 @@ import {
   readDocumentById,
   reapStalePid,
   removePidFile,
+  resolveEvidenceFile,
   setStatus,
   SpecEvent,
   specsDir,
@@ -221,6 +224,30 @@ export async function startBoardServer(opts: {
 
   app.get<{ Params: { id: string } }>("/api/features/:id/tasks", async (req) =>
     listTasks(req.params.id, root)
+  );
+
+  // Evidence (read-only): the reviewer's UI check runs per phase, and their PNGs.
+  app.get<{ Params: { id: string } }>("/api/features/:id/evidence", async (req, reply) => {
+    const features = await listFeatures(root);
+    if (!features.some((f) => f.id === req.params.id)) {
+      reply.code(404);
+      return { error: "feature not found" };
+    }
+    return getUiEvidence(req.params.id, undefined, root);
+  });
+
+  app.get<{ Params: { id: string; phase: string; run: string; file: string } }>(
+    "/api/features/:id/evidence/:phase/:run/:file",
+    async (req, reply) => {
+      const { id, phase, run, file } = req.params;
+      const full = await resolveEvidenceFile(id, phase, run, file, root);
+      if (!full) {
+        reply.code(404);
+        return { error: "evidence file not found" };
+      }
+      reply.type("image/png");
+      return readFile(full);
+    }
   );
 
   app.post<{
