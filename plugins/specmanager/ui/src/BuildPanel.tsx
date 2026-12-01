@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { createTaskApi, fetchTasks, openWebSocket, patchTask } from "./api";
-import { Task, TaskStatus } from "./types";
+import { createTaskApi, fetchEvidence, fetchTasks, fetchUiChecks, openWebSocket, patchTask } from "./api";
+import { CoverageStrip, VerdictChip, fixedSince, previousRun, runCounts } from "./evidenceParts";
+import { EvidenceRun, PhaseEvidence, PhaseUiCheck, Task, TaskStatus, UiCheck } from "./types";
 
 const DEFAULT_PHASE = "default";
 
@@ -23,6 +24,8 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
   const [error, setError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState<string>("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [uiChecks, setUiChecks] = useState<PhaseUiCheck[]>([]);
+  const [evidence, setEvidence] = useState<PhaseEvidence[]>([]);
 
   const reload = (): void => {
     fetchTasks(featureId)
@@ -33,13 +36,25 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
       .catch((e: Error) => setError(e.message));
   };
 
+  // Evidence is best-effort: a failure leaves the phase groups without entries.
+  const reloadEvidence = (): void => {
+    fetchUiChecks(featureId).then(setUiChecks).catch(() => setUiChecks([]));
+    fetchEvidence(featureId).then(setEvidence).catch(() => setEvidence([]));
+  };
+
   useEffect(() => {
     reload();
+    reloadEvidence();
     let pending = 0;
+    let pendingEvidence = 0;
     const close = openWebSocket((event) => {
       if (event.type === "task.updated" && event.featureId === featureId) {
         window.clearTimeout(pending);
         pending = window.setTimeout(reload, 80);
+      }
+      if (event.type === "file.changed" || event.type === "document.updated") {
+        window.clearTimeout(pendingEvidence);
+        pendingEvidence = window.setTimeout(reloadEvidence, 200);
       }
     });
     const onKey = (e: KeyboardEvent): void => {
@@ -48,6 +63,7 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(pending);
+      window.clearTimeout(pendingEvidence);
       close();
       window.removeEventListener("keydown", onKey);
     };
@@ -211,6 +227,8 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
                   e.stopPropagation();
                   void navigator.clipboard?.writeText(slash);
                 };
+                const check = uiChecks.find((u) => u.phase === g.name)?.uiCheck ?? null;
+                const runs = evidence.find((p) => p.phase === g.name)?.runs ?? [];
                 return (
                   <section
                     key={g.name}
@@ -231,19 +249,23 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
                           {g.counts.blocked > 0 && ` · 🚫 ${g.counts.blocked} blocked`}
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        className="phase-group__cmd"
-                        title="copy /specmanager-build slash command"
-                        onClick={copySlash}
-                      >
-                        {slash}
-                      </button>
+                      <div className="phase-group__right">
+                        <EvidenceEntry featureId={featureId} phase={g.name} check={check} runs={runs} />
+                        <button
+                          type="button"
+                          className="phase-group__cmd"
+                          title="copy /specmanager-build slash command"
+                          onClick={copySlash}
+                        >
+                          {slash}
+                        </button>
+                      </div>
                     </header>
                     <div className="bar phase-group__bar">
                       <div className="bar__seg bar__seg--done" style={{ width: `${phaseDonePct}%` }} />
                       <div className="bar__seg bar__seg--prog" style={{ width: `${phaseProgPct}%` }} />
                     </div>
+                    {check && runs.length > 0 && <EvidenceHint check={check} runs={runs} />}
                     {!isCollapsed && (
                       <ul className="task-list task-list--in-phase">
                         {g.tasks.map((t) => (
@@ -302,6 +324,94 @@ export default function BuildPanel({ featureId, featureTitle, onClose }: BuildPa
       </aside>
     </div>
   );
+}
+
+/**
+ * A phase's Evidence entry (design screen 1): nothing without a UI check, italic
+ * "No evidence yet" with no runs, else a link to the evidence deep link with the
+ * latest run's coverage strip, run id and verdict.
+ */
+function EvidenceEntry({
+  featureId,
+  phase,
+  check,
+  runs,
+}: {
+  featureId: string;
+  phase: string;
+  check: UiCheck | null;
+  runs: EvidenceRun[];
+}) {
+  if (!check) return null;
+  const latest = runs[runs.length - 1];
+  if (!latest) return <span className="ev-entry__none">No evidence yet</span>;
+  const { verdict } = latest.manifest;
+  return (
+    <a
+      className={`ev-entry ev-entry--${verdict}`}
+      href={`#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(phase)}`}
+      title={`Open the evidence for phase ${phase}`}
+    >
+      <CoverageStrip check={check} manifest={latest.manifest} />
+      Evidence <span className="ev-entry__run">{latest.run}</span>
+      <VerdictChip verdict={verdict} />
+    </a>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** One sentence under the phase bar saying why the latest run passed, failed or waits on you. */
+function EvidenceHint({ check, runs }: { check: UiCheck; runs: EvidenceRun[] }) {
+  const latest = runs[runs.length - 1]!;
+  const c = runCounts(check, latest.manifest);
+  const blocking = (
+    <>
+      {c.high > 0 && <span className="t-err">{c.high} high</span>}
+      {c.high > 0 && c.medium > 0 && " · "}
+      {c.medium > 0 && <span className="t-warn">{c.medium} medium</span>}
+    </>
+  );
+  const firstConflict = latest.manifest.cells
+    .flatMap((cell) => cell.issues)
+    .find((i) => i.kind === "spec-conflict");
+
+  let body: React.ReactNode;
+  if (c.high + c.medium > 0) {
+    body = <>{blocking} {c.high + c.medium === 1 ? "blocks" : "block"} the phase.</>;
+  } else if (c.captured < c.total) {
+    const reason = latest.manifest.cells.find((cell) => cell.uncaptured)?.uncaptured;
+    body = (
+      <>
+        <b>{c.total - c.captured} of {plural(c.total, "cell")}</b> not captured
+        {reason ? `: ${reason}` : "."}
+      </>
+    );
+  } else if (firstConflict) {
+    body = <><span className="t-x">Spec conflict</span>: {firstConflict.text}</>;
+  } else {
+    const prev = previousRun(runs, latest.run);
+    const fixed = prev ? fixedSince(prev.manifest, latest.manifest) : null;
+    const parts = [
+      c.taste > 0 ? plural(c.taste, "taste note") : null,
+      c.low > 0 ? `${c.low} low` : null,
+      fixed && fixed.high + fixed.medium > 0
+        ? `fixed since ${prev!.run}: ${[
+            fixed.high > 0 ? `${fixed.high} high` : null,
+            fixed.medium > 0 ? `${fixed.medium} medium` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}`
+        : null,
+    ].filter(Boolean);
+    body = (
+      <>
+        <b>{c.captured} of {plural(c.total, "cell")}</b> captured
+        {parts.map((p) => ` · ${p}`).join("")}
+      </>
+    );
+  }
+  return <p className="phase-group__hint">{body}</p>;
 }
 
 function TaskRow({
