@@ -30,11 +30,12 @@
 // and Part L's INV-88a…c for the planner's UI check block (states, the
 // default matrix and its Narrowed valve) and INV-89a…g for the build's
 // reviewer dispatch (slice verbatim, no narrowing, recording, R7, the
-// spec-conflict ruling and the fix builder's failing-cell paths).
+// spec-conflict ruling and the fix builder's failing-cell paths), and
+// INV-90a…c for the walkthrough's `## UI evidence` section.
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
-// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, and
+// INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, INV-90a…c, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -1750,6 +1751,30 @@ const INVARIANTS: PromptInvariant[] = [
     what: "a UI fix builder gets each failing cell's screenshot and mockup PNG paths, so it can see what to fix (R6)",
     pattern: "the absolute paths of its screenshot (`<evidence.dir>/<cell screenshot>`) and its mockup (`<evidence.dir>/mockup--<n>.png`)",
     files: ["commands/specmanager-build.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-90a",
+    what: "a UI phase's walkthrough carries a `## UI evidence` section right after the exit checks (R11)",
+    pattern: "**`## UI evidence`** — only on a UI phase",
+    files: ["agents/walkthrough-writer.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-90b",
+    what: "the UI evidence section links the board's evidence deep link, built from `board_url` (R10, R11)",
+    pattern: "`<board url>/#/evidence/<featureId>/<phase>`",
+    files: ["agents/walkthrough-writer.md"],
+    min: 1,
+    max: 1,
+  },
+  {
+    id: "INV-90c",
+    what: "the UI evidence section summarises issues per run by severity and those fixed by the next run (R11)",
+    pattern: /issues found by severity[^\n]*no longer shows, as fixed by that run/g,
+    files: ["agents/walkthrough-writer.md"],
     min: 1,
     max: 1,
   },

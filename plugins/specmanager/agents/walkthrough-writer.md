@@ -21,7 +21,7 @@ You are a technical writer documenting either **a single phase** that just finis
 
 ### Required structure (load-bearing)
 
-Emit in this order: the stakeholder guide, Spike findings (spike phases only), the technical sections 1–9, then Lessons learned.
+Emit in this order: the stakeholder guide, Spike findings (spike phases only), the technical sections 1–9 (with `## UI evidence` right after the exit checks on a UI phase), then Lessons learned.
 
 Cap: ≤200 non-blank lines for the whole doc. The stakeholder guide is your doc's at-a-glance section.
 
@@ -36,6 +36,12 @@ Cap: ≤200 non-blank lines for the whole doc. The stakeholder guide is your doc
 3. **`## 1. Build`** — the exact build/test commands for *this* project (see "Adapt to the project") and the **new** assertions/behaviours this phase adds (list specific new expected lines if there's a test suite). End with "if any of these fail, stop here."
 4. **Install / run** — how to get the built phase running for manual checks (for a plugin: the reinstall/reload dance + a reload troubleshooting block; otherwise that project's start-up steps).
 5. **`## <n>. Phase <name> exit checks`** — the heart. Numbered sub-sections (`### n.1`, …), each one concrete user-runnable check: command(s) (shell, `curl`/`jq`, MCP calls, slash commands) **and the expected result** (JSON, file contents, layout, UI state). One check per claim in the exit criterion (group related claims into one check); output samples ≤6 lines. Ground each check in the actual files/commits from this phase's artifacts — read them, don't invent.
+   **`## UI evidence`** — only on a UI phase (its plan section has a `**UI check:**` line), right after the exit checks. Call `get_ui_evidence({ featureId, phase })` and `board_url`. When runs exist, give:
+   - **The board link:** `board_url`'s `url` plus the entry's `boardPath`, i.e. `<board url>/#/evidence/<featureId>/<phase>` (when the board isn't running, use `http://127.0.0.1:<preferredPort>`), noting that the port may differ per session.
+   - **The on-disk path:** `.claude/specs/features/<slug>/walkthroughs/evidence/<phase, kebab-cased>/` — git-ignored, one `r<n>` folder per review run.
+   - **Per run, oldest first:** its verdict, cells captured of cells expected, issues found by severity (high, medium, low) and any spec-conflict with the owner's ruling from the build log; then which of the previous run's issues it no longer shows, as fixed by that run.
+
+   When no runs exist, one line: the UI check was done by the owner or waived, as the build log records (or that the log doesn't say).
 6. **`## <n>. Pass criteria`** — a `- [ ]` checklist, **all required**: one line per check, citing its number (`- [ ] n.1 — …`).
 7. **Deferred / Out of scope** — what intentionally doesn't work yet, framed as "expected, not a bug".
 8. **Troubleshooting** — likely failures as symptom → cause → fix, ≤6 rows.
