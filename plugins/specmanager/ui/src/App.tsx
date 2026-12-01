@@ -608,6 +608,11 @@ export default function App() {
           phase={openEvidence.phase}
           feature={board.features.find((f) => f.id === openEvidence.featureId)}
           onClose={closeEvidence}
+          onOpenBuild={() => {
+            const f = board.features.find((x) => x.id === openEvidence.featureId);
+            closeEvidence();
+            if (f) openBuildFor(f.id, f.title);
+          }}
         />
       )}
     </main>

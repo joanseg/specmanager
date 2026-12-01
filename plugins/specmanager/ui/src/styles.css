@@ -2418,3 +2418,56 @@ label.handoff-item { cursor: pointer; }
 .ev-conflict__side b { display: block; color: var(--on-surface); font-weight: 500; font-size: 0.75rem; margin-bottom: 0.1rem; }
 .ev-conflict__side q { color: var(--on-surface); }
 .ev-conflict p { margin: 0.5rem 0 0; font-size: 0.75rem; color: var(--on-surface-variant); }
+
+/* Quiet drawer states (design screen 4): no runs, loading, unknown link, missing PNG, legacy. */
+.ev-notice {
+  padding: 1.4rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 40rem;
+}
+.ev-notice h3 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+.ev-notice p { margin: 0; font-size: 0.8125rem; color: var(--on-surface-variant); line-height: 1.55; }
+.ev-notice .ev-notice__small, .ev-notice__small { font-size: 0.75rem; color: var(--on-surface-variant); margin: 0; }
+.ev-notice__btn { align-self: flex-start; }
+.ev-cmdline {
+  align-self: stretch;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.5rem;
+  color: var(--primary);
+  overflow-wrap: anywhere;
+  cursor: copy;
+}
+.ev-cmdline:hover { border-color: var(--primary); }
+.ev-cmdline:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.ev-skel {
+  background: linear-gradient(90deg, var(--surface-container) 0%, var(--surface-container-high) 50%, var(--surface-container) 100%);
+  border-radius: var(--radius-sm);
+}
+.ev-skel-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.ev-skel--tile { height: 236px; border-radius: 6px; }
+.ev-missing {
+  height: 236px;
+  min-width: 0;
+  align-self: flex-start;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--error) 50%, transparent);
+  background: color-mix(in srgb, var(--error) 6%, transparent);
+  padding: 0.6rem;
+  font-size: 0.66rem;
+  color: var(--error);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.ev-missing code { font-family: var(--font-mono); font-size: 0.6rem; color: var(--on-surface-variant); }
+.ev-legacy { padding: 0.75rem 1.25rem 0; }

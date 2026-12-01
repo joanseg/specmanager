@@ -105,9 +105,11 @@ export function StateBlocks({
   views: StateView[];
 }) {
   const issues = numberIssues(views);
+  // A run with nothing to open still shows its first state's tiles.
+  const openFirst = !views.some(opensByDefault);
   return (
     <div className="ev-states">
-      {views.map((s) => (
+      {views.map((s, i) => (
         <StateBlock
           key={`${run.run}/${s.id}`}
           featureId={featureId}
@@ -115,6 +117,7 @@ export function StateBlocks({
           run={run}
           view={s}
           issues={issues.get(s.id) ?? []}
+          startOpen={opensByDefault(s) || (openFirst && i === 0)}
         />
       ))}
     </div>
@@ -127,14 +130,16 @@ function StateBlock({
   run,
   view,
   issues,
+  startOpen,
 }: {
   featureId: string;
   phase: string;
   run: EvidenceRun;
   view: StateView;
   issues: NumberedIssue[];
+  startOpen: boolean;
 }) {
-  const [open, setOpen] = useState(() => opensByDefault(view));
+  const [open, setOpen] = useState(startOpen);
   const m = run.manifest;
   const mockup = m.mockups.find((x) => x.screen === view.mockupScreen);
   const url = (file: string): string => evidenceImageUrl(featureId, phase, run.run, file);
@@ -177,6 +182,7 @@ function StateBlock({
             {mockup?.image ? (
               <Tile
                 src={url(mockup.image)}
+                file={mockup.image}
                 tone="mock"
                 alt={`Mockup ${view.mockupScreen}, ${mockup.title}`}
                 width="390"
@@ -196,6 +202,7 @@ function StateBlock({
               {ev?.screenshot ? (
                 <Tile
                   src={url(ev.screenshot)}
+                  file={ev.screenshot}
                   tone={cellTone(ev)}
                   alt={`${view.label}, ${cell.theme}, ${cell.width}`}
                   width={cell.width}
@@ -289,10 +296,38 @@ function IssueList({ issues, view }: { issues: NumberedIssue[]; view: StateView 
 }
 
 /** A lazy 236px-tall image at its true aspect; clicking opens it full size in a new tab. */
-function Tile({ src, tone, alt, width }: { src: string; tone: CellTone | "mock"; alt: string; width: string }) {
+function Tile({
+  src,
+  file,
+  tone,
+  alt,
+  width,
+}: {
+  src: string;
+  file: string;
+  tone: CellTone | "mock";
+  alt: string;
+  width: string;
+}) {
+  const [missing, setMissing] = useState(false);
+  if (missing) {
+    return (
+      <div className="ev-missing" style={{ aspectRatio: guessAspect(width) }}>
+        <b>Image not on disk</b>
+        <code>{file}</code>
+      </div>
+    );
+  }
   return (
     <a className="ev-tile-link" href={src} target="_blank" rel="noreferrer" title="Open full size">
-      <img className={`ev-tile ev-tile--${tone}`} src={src} alt={alt} loading="lazy" style={{ aspectRatio: `auto ${guessAspect(width)}` }} />
+      <img
+        className={`ev-tile ev-tile--${tone}`}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        style={{ aspectRatio: `auto ${guessAspect(width)}` }}
+        onError={() => setMissing(true)}
+      />
     </a>
   );
 }

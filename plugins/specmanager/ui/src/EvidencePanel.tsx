@@ -12,6 +12,7 @@ import {
   previousRun,
   runCounts,
 } from "./evidenceParts";
+import { EmptyEvidence, LegacyNote, LoadingEvidence, UnknownTarget } from "./EvidenceNotices";
 import { StateBlocks, stateViews } from "./EvidenceStates";
 import { EvidenceRun, FeatureRow, PhaseEvidence, PhaseUiCheck, UiCheck, UiVerdict } from "./types";
 
@@ -21,6 +22,8 @@ interface EvidencePanelProps {
   /** The board row for `featureId`; undefined when no feature has that id. */
   feature: FeatureRow | undefined;
   onClose: () => void;
+  /** Leave for the feature's Build panel (the unknown-phase way back). */
+  onOpenBuild: () => void;
 }
 
 interface Loaded {
@@ -35,7 +38,7 @@ const VERDICT_DOT: Record<UiVerdict, string> = {
 };
 
 /** The per-phase Evidence drawer, opened by `#/evidence/<featureId>/<phase>` (design screens 2-4). */
-export default function EvidencePanel({ featureId, phase, feature, onClose }: EvidencePanelProps) {
+export default function EvidencePanel({ featureId, phase, feature, onClose, onOpenBuild }: EvidencePanelProps) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -77,20 +80,23 @@ export default function EvidencePanel({ featureId, phase, feature, onClose }: Ev
         </header>
 
         <div className="evp__body">
-          {error ? (
+          {!feature ? (
+            <UnknownTarget phase={phase} phases={null} onBack={onClose} />
+          ) : error ? (
             <p className="panel__error">Could not load the evidence: {error}</p>
           ) : data === null ? (
-            <p className="evp__note">Loading…</p>
-          ) : !feature || !phaseCheck ? (
-            <p className="evp__note">No phase "{phase}" in this feature.</p>
+            <LoadingEvidence />
+          ) : !phaseCheck ? (
+            <UnknownTarget phase={phase} phases={data.checks.map((c) => c.phase)} onBack={onOpenBuild} />
           ) : !current ? (
-            <p className="evp__note">No evidence for phase {phase} yet.</p>
+            <EmptyEvidence featureId={featureId} phase={phase} check={check} />
           ) : (
             <>
               {current.manifest.verdict === "needs_human" && (
                 <div className="banner banner--warn ev-banner">{needsYouLine(check, current)}</div>
               )}
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
+              {check && !check.matrix && <LegacyNote />}
               <StateBlocks
                 featureId={featureId}
                 phase={phase}
