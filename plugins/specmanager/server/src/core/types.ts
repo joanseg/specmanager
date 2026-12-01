@@ -217,3 +217,81 @@ export const TasksFileSchema = z.object({
   meta: TasksMetaSchema.default({ phases: {}, blocked: {} }),
 });
 export type TasksFile = z.infer<typeof TasksFileSchema>;
+
+// Reviewer UI check: the capture matrix a plan phase's `**UI check:**` block defines.
+// `matrix: null` ⇒ a legacy one-line check, with `cells: []`.
+export const UiCheckCellSchema = z.object({
+  state: z.string(),
+  theme: z.string(),
+  width: z.string(),
+});
+export type UiCheckCell = z.infer<typeof UiCheckCellSchema>;
+
+export const UiCheckStateSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  mockupScreen: z.number().int().positive().nullable(),
+  reach: z.string().nullable(),
+});
+export type UiCheckState = z.infer<typeof UiCheckStateSchema>;
+
+export const UiCheckSchema = z.object({
+  platform: z.string(),
+  launch: z.string(),
+  matrix: z
+    .object({
+      states: z.array(UiCheckStateSchema),
+      themes: z.array(z.string()),
+      widths: z.array(z.string()),
+      narrowed: z.string().nullable(),
+    })
+    .nullable(),
+  cells: z.array(UiCheckCellSchema),
+});
+export type UiCheck = z.infer<typeof UiCheckSchema>;
+
+// `high` and `medium` mismatches block; `low` is taste and never blocks.
+// `spec-conflict` (spec vs mockup) yields needs_human naming both sides.
+export const UiIssueSchema = z.object({
+  severity: z.enum(["high", "medium", "low"]),
+  kind: z.enum(["mismatch", "spec-conflict", "taste"]),
+  text: z.string().min(1),
+});
+export type UiIssue = z.infer<typeof UiIssueSchema>;
+
+// `uncaptured` (a reason) ⇒ `screenshot: null`; a captured cell must say how its state was reached.
+export const UiEvidenceCellSchema = z.object({
+  state: z.string(),
+  theme: z.string(),
+  width: z.string(),
+  screenshot: z.string().nullable(),
+  mockupScreen: z.number().int().positive().nullable(),
+  reached: z
+    .object({ how: z.enum(["real", "simulated"]), detail: z.string().min(1) })
+    .nullable(),
+  uncaptured: z.string().min(1).nullable(),
+  issues: z.array(UiIssueSchema).default([]),
+});
+export type UiEvidenceCell = z.infer<typeof UiEvidenceCellSchema>;
+
+// `manifest.json` in a run folder; written only by `record_ui_evidence`.
+export const UiEvidenceManifestSchema = z.object({
+  featureId: z.string(),
+  phase: z.string(),
+  run: z.string().regex(/^r[1-9]\d*$/),
+  createdAt: z.string(),
+  verdict: z.enum(["pass", "fail", "needs_human"]),
+  platform: z.string(),
+  tools: z.string(),
+  mockups: z
+    .array(
+      z.object({
+        screen: z.number().int().positive(),
+        title: z.string(),
+        image: z.string().nullable(),
+      })
+    )
+    .default([]),
+  cells: z.array(UiEvidenceCellSchema),
+});
+export type UiEvidenceManifest = z.infer<typeof UiEvidenceManifestSchema>;
