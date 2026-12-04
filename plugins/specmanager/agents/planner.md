@@ -38,6 +38,16 @@ Tasks use the **Fibonacci scale**: `1` trivial · `2` small · `3` moderate · `
 2. **Design grounding (if present).** `list_documents({ featureId, stage: "design" })`. If a design doc exists, read the HTML file directly with `Read` on the `filePath` the listing returns (chunked with offset/limit for large files) — not `read_document`, which JSON-escapes the whole body. It's a self-contained HTML file of stacked high-fi screen mockups with notes. Ground phases/tasks in it: name the screens/components/tokens it specifies and sequence so each screen is shippable. (If you're running, the design is either approved or absent — the Plan gate refuses on a `draft` design.) No design doc → proceed; design is optional.
 3. Verify the repo paths the Architecture names (`Read`/`Glob`/`Grep`); flag drift in **Open questions**.
 4. Check existing test infrastructure — tasks follow the project's test conventions.
+5. Call `get_lessons({ repo, paths: <the Architecture's Affected-components paths> })`, with `repo` computed as in the entry below; cite each matching lesson's title in the Notes of the task it affects.
+
+**Project lesson entry.** One line per lesson:
+
+`- **<title, ≤8 words>** · <YYYY-MM-DD> · <repo> · \`<path>\`[, \`<path>\`…] — <one fact>`
+
+- `<repo>` is the last segment of `git remote get-url origin` without `.git`; with no origin, the basename of `git rev-parse --show-toplevel`.
+- Paths are repo-relative. A directory ends in `/`; `.` means the whole repo.
+- A worktree with no origin gets its own basename, so its lessons won't match the main checkout's.
+- SpecManager lessons are free bullets with no tags.
 
 ## What a good Plan doc contains
 
