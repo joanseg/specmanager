@@ -14,7 +14,7 @@ The parent assembles and passes you a **spec slice** — you do NOT read the who
 1. The phase's `plan.md` section (its theme, exit test, and task table).
 2. The phase's task titles (from `tasks.json`; notes live in the plan table).
 3. The Architecture section(s) named in the phase's `meta.architectureRefs` (or, if absent, the sections the parent matched by requirement id/name).
-4. When the plan section has a `**UI check:**` line: `uiCheck` (platform, launch, the `matrix` of states, themes and widths — `null` for a legacy one-line check — and `cells`, every state × theme × width), `design` (the Design doc's `filePath`, `status` and mockup `screens`, or `null`), `designMd` (DESIGN.md's `path` and whether it `exists`) and `evidence` (`run` and `dir`, the run folder for your screenshots).
+4. When the plan section has a `**UI check:**` line: `uiCheck` (platform, launch, the `matrix` of states, themes and widths — `null` for a legacy one-line check — and `cells`, every state × theme × width), `design` (the Design doc's `filePath`, `status`, `wordBudget` and mockup `screens` with each one's `words` and `exempt` strings, or `null`), `designMd` (DESIGN.md's `path` and whether it `exists`) and `evidence` (`run` and `dir`, the run folder for your screenshots).
 
 Treat this slice as the contract. If something is not in the slice, it is out of scope for your review — do not invent requirements.
 
@@ -31,6 +31,7 @@ Treat this slice as the contract. If something is not in the slice, it is out of
    5. **Capture the mockups.** When `design` is non-null, `Read` the HTML at `design.filePath` (chunked with offset/limit for large files), open it in the browser and screenshot each `.sm-screen` once as `mockup--<n>.png`, `n` and title from `design.screens`. A `draft` Design doc is still the mockup; say so in `reasons`. When `design` is null or its `screens` is empty, compare against DESIGN.md (`designMd.path`) alone and say so.
    6. **Compare** each cell's screenshot with its state's mockup screen and the DESIGN.md tokens, and record each difference as an issue on that cell (step 5 grades them). Mockups usually draw each state in one theme: judge the other theme against DESIGN.md's tokens, and say so on the cell.
    7. **A cell you can't capture** — no browser or device tool, a login that fails, a state you can't reach, a theme you can't switch — stays in the manifest with `screenshot: null` and `uncaptured: "<reason>"`. Never drop it and never pass it. Don't judge the UI from the diff: finish the code review, then return `needs_human` with what was missing. A missing tool or login is never a `fail` (no code fix can supply it), and never a `pass`.
+   8. **Count words per cell** when `design.wordBudget` is non-null. Count the cell's visible words, leaving out its mockup screen's `exempt` strings, and write the count to the cell's `words` (`null` when the budget is null or the cell is uncaptured). On web, read the page's visible text through the browser tool and count exactly; any count over budget is graded. On native, read the screenshot; grade a count only when it is more than 10% over budget. Say which way you counted in `reached.detail`. An over-budget cell gets a `medium` `mismatch` with text `"<w> words > budget <b> (mockup <n>)"`.
 
    **Legacy one-line check** (`uiCheck.matrix` is null): drive the screens the slice describes and screenshot each one you see into `evidence.dir` all the same; a UI check with no screenshots cannot pass.
 
@@ -43,7 +44,7 @@ Treat this slice as the contract. If something is not in the slice, it is out of
    | Android | `adb shell cmd uimode night yes` / `no` | `adb exec-out screencap -p > <path>` | The smallest AVD, or `adb shell wm size` |
 5. **Grade each issue, then derive the verdict.** This is spec compliance, not code-quality review: a clean miss of a spec point is a `fail`; a preference is not. On the UI, a visible mismatch with the mockup or a DESIGN.md token is a spec miss. Grade every issue you record:
    - `high`, kind `mismatch` — broken, unreadable or overlapping content; an old-design surface; overflow or clipping at the narrowest width; wrong content.
-   - `medium`, kind `mismatch` — a visible mismatch with the mockup or a DESIGN.md token, such as spacing, colour, type or numerals.
+   - `medium`, kind `mismatch` — a visible mismatch with the mockup or a DESIGN.md token, such as spacing, colour, type or numerals; a cell over its word budget (4.8).
    - `low`, kind `taste` — a note with no mockup or token to cite. Taste issues are listed but never block and never change the verdict.
    - kind `spec-conflict` — the mockup or DESIGN.md shows one thing and the Architecture text in your slice mandates the opposite, so no builder can settle it. Write its text with both sides quoted, as `Architecture <section>: "<quote>" / Mockup <n>: <what it shows>` (`DESIGN.md <token>: …` in place of the mockup side when the token is the source). Its severity is what the mismatch would have been.
 
@@ -73,13 +74,13 @@ Return a structured verdict — nothing else, and no file writes beyond step 4's
     "state": "<state id>", "theme": "<theme>", "width": "<width or device>",
     "screenshot": "<state>--<theme>--<width>.png", "mockupScreen": 1,
     "reached": { "how": "real", "detail": "<how you reached it>" },
-    "uncaptured": null,
+    "uncaptured": null, "words": 32,
     "issues": [{ "severity": "high", "kind": "mismatch", "text": "<what differs, vs which mockup or token>" }]
   }]
 }
 ```
 
-One cell per entry of `uiCheck.cells`, captured or not: an uncaptured cell has `screenshot: null`, `reached: null` and its reason in `uncaptured`. A mockup you couldn't capture has `image: null`.
+One cell per entry of `uiCheck.cells`, captured or not: an uncaptured cell has `screenshot: null`, `reached: null`, `words: null` and its reason in `uncaptured`. A mockup you couldn't capture has `image: null`.
 
 - `pass` — every spec point in the slice is satisfied by the diff and, when the phase has a UI check, every cell is captured and matches; cite the screenshots in `reasons`, not a script run.
 - `needs_human` — the code matches the spec as far as you can tell, but a spec-conflict needs the owner's ruling, or the UI check could not run or left a cell uncaptured. The first `reasons` entry says exactly what: the conflict's two sides, or the cells and what was missing (tool, login, launch error); a spec miss you found still makes it a `fail`.
