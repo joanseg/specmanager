@@ -11,6 +11,7 @@ import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
 import { nextEvidenceRun, parseUiCheck } from "./ui-evidence.js";
+import { mockupWordBudget, screenWordCounts } from "./word-budget.js";
 import type { UiCheck } from "./types.js";
 
 /**
@@ -234,7 +235,10 @@ export interface SpecSliceDesign {
   docId: string;
   filePath: string;
   status: "draft" | "approved";
-  screens: { n: number; title: string }[];
+  /** The mockup's `sm-word-budget` meta; null ⇒ no budget check (R4). */
+  wordBudget: number | null;
+  /** Per screen: visible words outside exempt/disclosed subtrees, and each exempt text. */
+  screens: { n: number; title: string; words: number; exempt: string[] }[];
 }
 
 export const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
@@ -282,11 +286,17 @@ async function designFor(
   if (uiCheck === null) return null;
   const [doc] = await listDocuments({ featureId, stage: "design" }, root);
   if (!doc) return null;
+  const counts = screenWordCounts(doc.body);
   return {
     docId: doc.frontmatter.id,
     filePath: doc.filePath,
     status: doc.frontmatter.status,
-    screens: indexDesignScreens(doc.body),
+    wordBudget: mockupWordBudget(doc.body),
+    screens: indexDesignScreens(doc.body).map((s, i) => ({
+      ...s,
+      words: counts[i]?.words ?? 0,
+      exempt: counts[i]?.exempt ?? [],
+    })),
   };
 }
 
