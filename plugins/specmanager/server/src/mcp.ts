@@ -54,6 +54,7 @@ import {
   writeResearchDoc,
   handoffStudyItems,
 } from "./core/index.js";
+import { readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 
 const PROJECT_DIR =
   process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
@@ -189,6 +190,31 @@ server.registerTool(
       const d = await createDocument(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(docAck(d));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "design_style",
+  {
+    title: "Read or record design style references and word budget",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Read the owner's style references and the per-screen word budget from the style block in ./docs/DESIGN.md. With no `set`, reads only: `references` is null when the owner was never asked, \"none\" when they answered None, else a list of image paths or website URLs; `wordBudget` defaults to 40 (`budgetSource: \"default\"`). With `set`, records `references` and/or `wordBudget` (a positive integer); unspecified fields keep their current value. Creates DESIGN.md first when it is missing.",
+    inputSchema: z.object({
+      set: z
+        .object({
+          references: z.union([z.array(z.string().min(1)), z.literal("none")]).optional(),
+          wordBudget: z.number().int().positive().optional(),
+        })
+        .optional(),
+    }),
+  },
+  async ({ set }) => {
+    try {
+      return ok(set ? await writeStylePrefs(set, PROJECT_DIR) : await readStylePrefs(PROJECT_DIR));
     } catch (err) {
       return fail((err as Error).message);
     }
