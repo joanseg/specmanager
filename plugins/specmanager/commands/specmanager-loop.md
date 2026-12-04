@@ -98,9 +98,8 @@ automatically**; invoking it is the opt-in.
    - **UI-facing** → after Architecture is approved,
      `Agent({ subagent_type: "designer", prompt })` with the feature
      id/title/slug, PRD id + version, Architecture id + version, the extra
-     context, and the recorded style references from `design_style()` — or,
-     when there are none, `No attachments; proceed without a design reference.`
-     The designer writes via `create_design_brief`. Approve before Plan.
+     context, and the recorded style references from `design_style()` (or
+     `none`), as `/specmanager-design` step 4 does. The designer writes via `create_design_brief`. Approve before Plan.
    - **Not UI-facing** → create nothing; the plan gate is satisfied by absence.
 9. **Plan.** `Agent({ subagent_type: "planner", prompt })` with the feature
    id/title/slug, the Architecture id, the PRD id, the Design id + version (or
