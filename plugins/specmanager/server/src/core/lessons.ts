@@ -72,6 +72,41 @@ export function parseLessonLine(
   return { docId, featureId, title: title!.trim(), date: date!, repo: repo!, paths, text: text!.trim() };
 }
 
+export interface LessonQuery {
+  repo?: string;
+  paths?: string[];
+}
+
+/** A query path in lesson form: `./src/a.ts` → `src/a.ts`, `./` → `.`. */
+function normalisePath(p: string): string {
+  const stripped = p.trim().replace(/^(\.\/)+/, "");
+  return stripped === "" ? "." : stripped;
+}
+
+/** True when a lesson path `p` covers `file`: `.`, the exact file, or a directory prefix. */
+function covers(lessonPath: string, file: string): boolean {
+  const p = normalisePath(lessonPath);
+  if (p === "." || file === p) return true;
+  return file.startsWith(p.endsWith("/") ? p : p + "/");
+}
+
+/**
+ * Lessons for a repo and the files being touched (R18). `repo` keeps only that
+ * repo's lessons; `paths` keeps lessons with some path covering some query path.
+ * Paths match only within the given repo — with no `repo`, `paths` match nothing.
+ * Repo alone ⇒ all of that repo's lessons; no query ⇒ all lessons.
+ */
+export function matchLessons(lessons: Lesson[], query: LessonQuery = {}): Lesson[] {
+  const { repo } = query;
+  const files = query.paths?.map(normalisePath);
+  if (files && files.length > 0 && repo === undefined) return [];
+  return lessons.filter(
+    (l) =>
+      (repo === undefined || l.repo === repo) &&
+      (!files || files.length === 0 || l.paths.some((p) => files.some((f) => covers(p, f))))
+  );
+}
+
 /** Every project lesson across all walkthroughs, newest first (date, then doc id). */
 export async function listLessons(root = projectRoot()): Promise<LessonList> {
   const docs = await listDocuments({ stage: "walkthrough" }, root);

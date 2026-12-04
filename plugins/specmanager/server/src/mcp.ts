@@ -55,6 +55,8 @@ import {
   createResearchDoc,
   writeResearchDoc,
   handoffStudyItems,
+  listLessons,
+  matchLessons,
 } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 
@@ -487,6 +489,25 @@ server.registerTool(
     inputSchema: z.object({ featureId: z.string(), phase: z.string() }),
   },
   async ({ featureId, phase }) => ok(await getSpecSlice(featureId, phase, PROJECT_DIR))
+);
+
+server.registerTool(
+  "get_lessons",
+  {
+    title: "Get project lessons",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Project lessons parsed from every walkthrough's `### Project lessons`, newest first. `repo` keeps that repo's lessons only; `paths` (the files you will touch, repo-relative, leading `./` stripped) keeps lessons whose path is `.`, the exact file, or a directory prefix of one. Paths match only within the same repo: `paths` without `repo` returns no lessons. Repo alone ⇒ all of that repo's lessons; no query ⇒ all lessons. Returns { lessons, malformed } — malformed bullets are never matched.",
+    inputSchema: z.object({ repo: z.string().optional(), paths: z.array(z.string()).optional() }),
+  },
+  async ({ repo, paths }) => {
+    try {
+      const { lessons, malformed } = await listLessons(PROJECT_DIR);
+      return ok({ lessons: matchLessons(lessons, { repo, paths }), malformed });
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
 );
 
 server.registerTool(
