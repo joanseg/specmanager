@@ -190,6 +190,14 @@ export async function createDocument(input, root = projectRoot()) {
     });
     return { frontmatter, body: input.body ?? "", filePath };
 }
+/** Design bodies on write (R14): the 5 MB cap, then the `---` defang, as create_design_brief does. */
+function cleanDesignBody(body) {
+    const bytes = Buffer.byteLength(body, "utf8");
+    if (bytes > DESIGN_BRIEF_MAX_BYTES) {
+        throw new Error(`design body is ${bytes} bytes — cap is ${DESIGN_BRIEF_MAX_BYTES}. Refer to large screenshots by repo-relative path instead of inlining as data: URIs.`);
+    }
+    return sanitizeDesignBriefBody(body);
+}
 export async function writeDocument(input, root = projectRoot()) {
     const current = await readDocumentById(input.id, root);
     if (typeof input.baseVersion === "number" &&
@@ -205,7 +213,9 @@ export async function writeDocument(input, root = projectRoot()) {
         version: current.frontmatter.version + 1,
         updatedAt: nowIso(),
     };
-    const body = input.body ?? current.body;
+    const body = input.body !== undefined && current.frontmatter.stage === "design"
+        ? cleanDesignBody(input.body)
+        : input.body ?? current.body;
     await writeDoc(current.filePath, updated, body);
     events.emit({
         type: "document.updated",

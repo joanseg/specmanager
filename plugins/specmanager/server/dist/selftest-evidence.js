@@ -9,7 +9,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { parseUiCheck, validateManifest, coverage, initProject, ensureSpecsRoot, createFeature, createDocument, createTask, specsDir, evidenceDir, EVIDENCE_IGNORE_LINE, nextEvidenceRun, recordUiEvidence, getUiEvidence, resolveEvidenceFile, } from "./core/index.js";
+import { parseUiCheck, validateManifest, coverage, initProject, ensureSpecsRoot, createFeature, createDocument, createTask, specsDir, evidenceDir, EVIDENCE_IGNORE_LINE, nextEvidenceRun, recordUiEvidence, getUiEvidence, resolveEvidenceFile, setPhaseMeta, recordPolish, readPolish, validateSuggestions, POLISH_FILE, } from "./core/index.js";
 function assert(cond, msg) {
     if (!cond)
         throw new Error(`FAIL: ${msg}`);
@@ -286,10 +286,93 @@ async function diskCases() {
     await fs.rm(path.join(second.dir, "mockup--1.png"));
     assert((await resolveEvidenceFile(f.id, "ui", "r2", "mockup--1.png", root)) === null, "a file named in the manifest but gone from disk → null");
 }
+function suggestion(n, over = {}) {
+    return { id: `p${n}`, rank: n, reason: `tighten spacing ${n}`, screenshots: ["ready--light--390.png"], ...over };
+}
+async function writeRun(slug, phase, run, root, featureId) {
+    const dir = path.join(evidenceDir(slug, phase, root), run);
+    await fs.mkdir(dir, { recursive: true });
+    const m = manifest([cell()], { featureId, phase, run, mockups: [{ screen: 1, title: "Ready", image: "mockup--1.png" }] });
+    await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify(m), "utf8");
+}
+async function polishCases() {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-polish-"));
+    await initProject(root);
+    const f = await createFeature("Polish feature", root);
+    await createTask({ featureId: f.id, title: "UI", phase: "ui", complexity: 1 }, root);
+    await createTask({ featureId: f.id, title: "Core", phase: "core", complexity: 1 }, root);
+    await createTask({ featureId: f.id, title: "Polish", phase: "pol", complexity: 1 }, root);
+    await setPhaseMeta(f.id, "pol", { testCommand: "none", kind: "polish" }, root);
+    await writeRun(f.slug, "ui", "r1", root, f.id);
+    await writeRun(f.slug, "pol", "r1", root, f.id);
+    const badDir = path.join(evidenceDir(f.slug, "ui", root), "r3");
+    await fs.mkdir(badDir, { recursive: true });
+    await fs.writeFile(path.join(badDir, "manifest.json"), "{ not json", "utf8");
+    const empty = await readPolish(f.id, root);
+    assert(empty.rounds.length === 0 && empty.backlog.length === 0, "readPolish with no polish.json is empty");
+    await rejects(() => readPolish("feat-nope", root), /Unknown feature/, "readPolish throws on an unknown feature");
+    // ── refusals (nothing is written) ──────────────────────────────────────────
+    const rec = (over) => recordPolish({ featureId: f.id, phase: "ui", run: "r1", ...over }, root);
+    const refusals = [
+        [{ featureId: "feat-nope", suggestions: [suggestion(1)] }, /Unknown feature/, "an unknown feature"],
+        [{ phase: "nope", suggestions: [suggestion(1)] }, /Unknown phase/, "an unknown phase"],
+        [{ run: "r0", suggestions: [suggestion(1)] }, /Invalid run/, "a malformed run (r0)"],
+        [{ run: "../r1", suggestions: [suggestion(1)] }, /Invalid run/, "a traversal run"],
+        [{}, /needs suggestions, picked or polishPhase/, "no optional input"],
+        [{ run: "r2", suggestions: [suggestion(1)] }, /No evidence manifest for ui\/r2/, "a run with no manifest"],
+        [{ run: "r3", suggestions: [suggestion(1)] }, /No evidence manifest for ui\/r3/, "a run with an invalid manifest"],
+        [{ phase: "core", suggestions: [suggestion(1)] }, /No evidence manifest for core\/r1/, "a phase with no evidence run"],
+        [{ suggestions: Array.from({ length: 9 }, (_, i) => suggestion(i + 1)) }, /9 suggestions, at most 8/, "more than 8 suggestions"],
+        [{ suggestions: [{ id: "x1", rank: 1, reason: "r", screenshots: [] }] }, /suggestion 1:/, "a schema failure (bad id, no screenshots)"],
+        [{ suggestions: [suggestion(1), suggestion(2, { id: "p1" })] }, /duplicate id p1/, "a duplicate id"],
+        [{ suggestions: [suggestion(1), suggestion(2, { rank: 1 })] }, /duplicate rank 1/, "a duplicate rank"],
+        [{ suggestions: [suggestion(1, { reason: "" })] }, /reason is empty/, "an empty reason"],
+        [{ suggestions: [suggestion(1, { reason: "   " })] }, /reason is empty/, "a blank reason"],
+        [{ suggestions: [suggestion(1, { reason: "one\ntwo" })] }, /reason must be one line/, "a reason with a newline"],
+        [{ suggestions: [suggestion(1, { reason: "x".repeat(161) })] }, /161 chars, at most 160/, "a reason over 160 chars"],
+        [{ suggestions: [suggestion(1, { screenshots: ["mockup--1.png"] })] }, /"mockup--1.png" is not a screenshot/, "a mockup PNG as screenshot"],
+        [{ suggestions: [suggestion(1, { screenshots: ["absent--light--390.png"] })] }, /not a screenshot in the run's manifest/, "a PNG the manifest does not name"],
+        [{ picked: ["p1"] }, /no polish round to pick from/, "picked without a round"],
+        [{ polishPhase: "pol" }, /has no polish round/, "polishPhase without a round"],
+    ];
+    for (const [over, pattern, why] of refusals) {
+        await rejects(() => rec(over), pattern, `recordPolish refuses ${why}`);
+    }
+    assert(!(await fs.stat(path.join(specsDir(root), "features", f.slug, POLISH_FILE)).catch(() => null)), "no refusal writes polish.json");
+    assert(validateSuggestions([suggestion(1, { reason: "x".repeat(160) })], new Set(["ready--light--390.png"])).length === 1, "a 160-char reason is allowed");
+    // ── first round, then the one-round rule ──────────────────────────────────
+    const first = await rec({ suggestions: [suggestion(2), suggestion(1)] });
+    assert(first.round !== null && first.backlogged === 0, "the first suggestions on a build phase make a round");
+    assert(first.round.suggestions.map((s) => s.id).join(",") === "p1,p2", "round suggestions are sorted by rank");
+    assert(first.round.picked === null && first.round.polishPhase === null, "a new round is undecided");
+    assert(first.path.endsWith(path.join(f.slug, POLISH_FILE)), "polishPath is features/<slug>/polish.json");
+    const second = await rec({ suggestions: [suggestion(1, { reason: "later idea" })] });
+    assert(second.round === null && second.backlogged === 1, "a second round on the same phase goes to the backlog");
+    const onPolish = await recordPolish({ featureId: f.id, phase: "pol", run: "r1", suggestions: [suggestion(1), suggestion(2)] }, root);
+    assert(onPolish.round === null && onPolish.backlogged === 2, "suggestions on a polish-kind phase go to the backlog");
+    const afterBacklog = await readPolish(f.id, root);
+    assert(afterBacklog.rounds.length === 1, "backlogged suggestions add no round");
+    assert(afterBacklog.backlog.length === 3, "the backlog holds every backlogged item");
+    const b0 = afterBacklog.backlog[0];
+    assert(b0.phase === "ui" && b0.run === "r1" && b0.reason === "later idea", "a backlog item keeps its phase, run and reason");
+    assert(!Number.isNaN(Date.parse(b0.createdAt)), "a backlog item carries an ISO createdAt");
+    assert(afterBacklog.backlog.slice(1).every((b) => b.phase === "pol" && b.run === "r1"), "polish-phase backlog items name the polish phase");
+    // ── picked and polishPhase, once each ─────────────────────────────────────
+    await rejects(() => rec({ picked: ["p9"] }), /Unknown polish ids: p9/, "recordPolish refuses a pick not in the round");
+    const picked = await rec({ picked: ["p2", "p2"] });
+    assert(picked.round.picked.join(",") === "p2" && picked.round.decidedAt !== null, "picked dedupes ids and sets decidedAt");
+    await rejects(() => rec({ picked: [] }), /already picked/, "recordPolish refuses a second picked");
+    const withPhase = await rec({ polishPhase: "pol" });
+    assert(withPhase.round.polishPhase === "pol", "polishPhase is set on the round");
+    await rejects(() => rec({ polishPhase: "other" }), /already set/, "recordPolish refuses polishPhase twice");
+    const final = await readPolish(f.id, root);
+    assert(final.rounds[0].picked.join(",") === "p2" && final.rounds[0].polishPhase === "pol", "readPolish returns the decided round");
+}
 async function main() {
     pureCases();
     await validateCases();
     await diskCases();
+    await polishCases();
     console.log("\nAll UI evidence assertions passed.");
 }
 main().catch((err) => {

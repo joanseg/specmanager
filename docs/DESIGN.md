@@ -106,3 +106,14 @@ Two sizes added by the reviewer's Evidence drawer (`ui/src/EvidencePanel.tsx`, `
 
 - **34px display figure** (`.ev-big`, display font, weight 600, letter-spacing -0.02em, line-height 1): the captured-cell count in the summary band; 30px below the 639px breakpoint. Set in px because the board's root font size is 14px, so `rem` values elsewhere in `styles.css` are 14px-based.
 - **236px tile height** (`.ev-tile`, `.ev-gap`, `.ev-missing`, `.ev-skel--tile`): every capture, mockup and gap tile. Width follows the image's true aspect ratio; before a PNG loads, and for gaps, it assumes an 844px-tall viewport (1280+ widths: 16:10). Below 639px the mockup shrinks to a 96px-tall thumbnail; captures keep 236px and wrap two to a row.
+
+## Polish list sizes
+
+The reviewer's polish suggestions in the Evidence drawer (`ui/src/PolishList.tsx`, `.pol`/`.sug` in `styles.css`). Fixed sizes, no new colour tokens.
+
+- **96px thumbnails** (`.sug__thumb`): each suggestion's screenshots, 96px tall at true aspect, 6px apart, hidden while the row is open. The rank (`.sug__rank`) is a 22px display figure in a 44px right-aligned column, `--outline`.
+- **236px captures** (`.pol__detail` reusing `.ev-tile`): an open row shows its captures at the evidence tile size with "state · theme · width" labels, indented 60px under the reason, then "Open mockup <n>" (only when the manifest maps a mockup) and "Open full size". One row open at a time.
+- **3px picked rule (signature)** (`.sug--picked::before`): a 3px `--primary` bar on the row's left edge, inset 8px top and bottom, with a `--primary` rank and an 18px filled `--primary` check (`.sug__tick`, `--on-primary` mark). Picked rows keep their original ranks; the rest fold into an "n not picked" row whose rank column holds the caret.
+- **Pills** (`.pol__pill`, 999px radius, 0.786rem): "Waiting for your pick" is `--tertiary` (55% border, 10% fill); "n picked" is `--primary` (55% border, 12% fill); "None picked" and the backlog's "Round used" are quiet (`--on-surface-variant` on `--outline-variant`, no fill).
+- **"Image no longer on disk"** (`.sug__thumb--missing`): a capture that fails to load becomes a 96px × 72px placeholder with an inset 1px `--outline` ring and 9.5px centred text; in the backlog such a row stops expanding (`.sug--static`).
+- **Narrow layout** (≤639px): the rank column shrinks to 34px (19px figure), thumbnails wrap under the reason at its left edge (44px indent, 72px on picked rows) and the caret stays on the first line. At ≤760px the open row's captures and links indent 14px.

@@ -5,14 +5,16 @@
 // r2 pass, 10 states) · sheet (r1 fail → r2 fail, high/medium/low, fixed since) ·
 // auto-pay (needs you: uncaptured cells + a spec conflict) · broken (one PNG
 // deleted after recording) · legacy (one-line UI check). Prints every deep link,
-// plus an unknown-phase one. Serves until Ctrl-C, then deletes the tmp project.
+// plus an unknown-phase one. A second feature seeds every polish-list state
+// (see "polish" below) and prints one URL per state. Serves until Ctrl-C, then
+// deletes the tmp project.
 //
 // Usage: node dist/evidence-fixture.js
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { initProject, createFeature, createDocument, createTask, updateTask, nextEvidenceRun, recordUiEvidence, parseUiCheck, } from "./core/index.js";
+import { initProject, createFeature, createDocument, createTask, updateTask, nextEvidenceRun, recordUiEvidence, parseUiCheck, setPhaseMeta, featureDir, validateSuggestions, PolishFileSchema, POLISH_FILE, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 const PORT = 4399;
 const SKIP = "spike";
@@ -137,7 +139,8 @@ const MOCKUP_TITLES = {
  * UI check (or `cells` for a legacy check); `overrides` add issues or uncaptured reasons.
  */
 async function recordRun(opts) {
-    const section = PLAN.split(/\n(?=## Phase )/).find((s) => s.startsWith(`## Phase ${opts.phase} `));
+    const titles = opts.titles ?? MOCKUP_TITLES;
+    const section = (opts.plan ?? PLAN).split(/\n(?=## Phase )/).find((s) => s.startsWith(`## Phase ${opts.phase} `));
     const check = parseUiCheck(section);
     const states = check.matrix?.states ?? [];
     const { run, dir } = await nextEvidenceRun(opts.featureId, opts.phase);
@@ -173,7 +176,7 @@ async function recordRun(opts) {
             continue;
         const image = `mockup--${s.mockupScreen}.png`;
         await fs.writeFile(path.join(dir, image), png(390, 844, [255, 255, 255], HUES[(s.mockupScreen - 1) % HUES.length]));
-        mockups.push({ screen: s.mockupScreen, title: MOCKUP_TITLES[s.mockupScreen] ?? `Screen ${s.mockupScreen}`, image });
+        mockups.push({ screen: s.mockupScreen, title: titles[s.mockupScreen] ?? `Screen ${s.mockupScreen}`, image });
     }
     const manifest = {
         featureId: opts.featureId,
@@ -294,6 +297,115 @@ async function seedRuns(featureId) {
         cells: [{ state: "home", theme: "light", width: "1280" }],
     });
 }
+// ── polish ────────────────────────────────────────────────────────────────────
+//
+// A second feature, "Polish fixture", whose one polish.json holds a round per
+// source phase, so each PolishList state has its own drawer URL
+// (#/evidence/<featureId>/<phase>, run r1):
+//   waiting        round, picked null                    (mockup 1; click row 1 → row-expanded, mockup 2)
+//   planning       picked p1 p3 p5, polishPhase null      (mockup 3)
+//   picked         picked p1 p3 p5, polishPhase polish-web (mockup 3)
+//   none-picked    picked []                             (mockup 4)
+//   polish-web     kind polish, backlog of 2             (mockup 4)
+//   polish-missing kind polish, backlog PNG deleted       (mockup 4)
+//   hidden         evidence run, no round                (mockup 1, section absent)
+// Written directly, not through recordPolish; validateSuggestions checks the names.
+const POLISH_PLAN = `## Overview
+
+Fixture plan for the board's polish suggestions.
+
+${["waiting", "planning", "picked", "none-picked", "hidden"]
+    .map((p) => `## Phase ${p} — send by email
+
+**UI check:** web — npm run dev, open http://localhost:5173
+- **States:** \`recipient\` (mockup 1) · \`empty\` (mockup 2) · \`review\` (mockup 3) · \`invite-sheet\` (mockup 4) · \`error\` (mockup 5)
+- **Themes:** light, dark
+- **Widths:** 390, 320, 1280
+`)
+    .join("\n")}
+${["polish-web", "polish-missing"]
+    .map((p) => `## Phase ${p} — polish picked from the round
+
+**UI check:** web — npm run dev, open http://localhost:5173
+- **States:** \`review\` (mockup 3) · \`invite-sheet\` (mockup 4)
+- **Themes:** light, dark
+- **Widths:** 390, 320
+`)
+    .join("\n")}`;
+const POLISH_TITLES = {
+    1: "Recipient", 2: "No contacts yet", 3: "Review", 4: "Invite sheet", 5: "Send failed",
+};
+const SOURCE_PHASES = ["waiting", "planning", "picked", "none-picked", "hidden"];
+const POLISH_PHASES = ["polish-web", "polish-missing"];
+const SUGGESTIONS = [
+    ["Send sits below the fold at 320px; anchor it to the bottom.", ["review--light--320.png", "review--dark--320.png"]],
+    ["The amount appears twice on review; keep the large figure only.", ["review--light--390.png"]],
+    ["Recipient email wraps mid-domain; break it after the @.", ["recipient--dark--320.png", "recipient--light--1280.png"]],
+    ["The error line and Try again sit 40px apart; group them.", ["error--light--390.png"]],
+    ["In dark, the invite sheet's edge disappears into the page.", ["invite-sheet--dark--390.png"]],
+    ["The empty contacts list has no next step; offer Send to an email.", ["empty--dark--1280.png"]],
+    ["The 1280px layout leaves the form 360px wide in a 1280 page.", ["recipient--light--1280.png"]],
+];
+const BACKLOG = [
+    ["The anchored Send now covers the last row at 320px.", ["review--light--320.png"]],
+    ["Invite sheet title and close button misalign by 2px.", ["invite-sheet--dark--390.png"]],
+];
+/** Ranked suggestions, checked against the PNGs in `dir` (the run's cell screenshots). */
+async function suggestions(items, dir) {
+    const raw = items.map(([reason, screenshots], i) => ({ id: `p${i + 1}`, rank: i + 1, reason, screenshots }));
+    return validateSuggestions(raw, new Set(await fs.readdir(dir)));
+}
+async function seedPolish(root) {
+    const f = await createFeature("Polish fixture", root);
+    await createDocument({ featureId: f.id, stage: "plan", title: "Polish fixture plan", body: POLISH_PLAN }, root);
+    for (const phase of [...SOURCE_PHASES, ...POLISH_PHASES]) {
+        const t = await createTask({ featureId: f.id, title: `Build ${phase}`, phase, complexity: 2 });
+        await updateTask({ featureId: f.id, id: t.id, status: "done", artifacts: { files: [`src/${phase}.tsx`] } });
+    }
+    for (const phase of POLISH_PHASES)
+        await setPhaseMeta(f.id, phase, { testCommand: "none", kind: "polish" });
+    const run = (phase, createdAt) => recordRun({ featureId: f.id, phase, verdict: "pass", createdAt, plan: POLISH_PLAN, titles: POLISH_TITLES });
+    const round = async (phase, picked, polishPhase) => {
+        const dir = await run(phase, "2026-12-03T16:42:00.000Z");
+        return {
+            phase,
+            run: "r1",
+            createdAt: "2026-12-03T16:44:00.000Z",
+            suggestions: await suggestions(SUGGESTIONS, dir),
+            picked,
+            decidedAt: picked === null ? null : "2026-12-03T16:50:00.000Z",
+            polishPhase,
+        };
+    };
+    const backlog = async (phase) => {
+        const dir = await run(phase, "2026-12-04T11:05:00.000Z");
+        const items = (await suggestions(BACKLOG, dir)).map((s) => ({ ...s, phase, run: "r1", createdAt: "2026-12-04T11:07:00.000Z" }));
+        if (phase === "polish-missing")
+            await fs.rm(path.join(dir, "invite-sheet--dark--390.png"));
+        return items;
+    };
+    const record = PolishFileSchema.parse({
+        rounds: [
+            await round("waiting", null, null),
+            await round("planning", ["p1", "p3", "p5"], null),
+            await round("picked", ["p1", "p3", "p5"], "polish-web"),
+            await round("none-picked", [], null),
+        ],
+        backlog: [...(await backlog("polish-web")), ...(await backlog("polish-missing"))],
+    });
+    await run("hidden", "2026-12-03T16:42:00.000Z");
+    await fs.writeFile(path.join(featureDir(f.slug, root), POLISH_FILE), JSON.stringify(record, null, 2) + "\n", "utf8");
+    return { featureId: f.id, slug: f.slug };
+}
+const POLISH_URLS = [
+    ["waiting", "waiting (mockup 1); click row 1 for row-expanded (mockup 2)"],
+    ["planning", "planning (mockup 3): picked, polishPhase null"],
+    ["picked", "picked (mockup 3): links to polish-web"],
+    ["none-picked", "none-picked (mockup 4): picked []"],
+    ["polish-web", "backlog (mockup 4): kind polish, round used"],
+    ["polish-missing", "image-missing (mockup 4): one backlog PNG deleted"],
+    ["hidden", "hidden (mockup 1): evidence, no round, no polish section"],
+];
 async function main() {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-evidence-fixture-"));
     process.env.SPECMANAGER_PROJECT_DIR = root;
@@ -302,6 +414,7 @@ async function main() {
     await createDocument({ featureId: f.id, stage: "plan", title: "Evidence fixture plan", body: PLAN }, root);
     await seedTasks(f.id);
     await seedRuns(f.id);
+    const polish = await seedPolish(root);
     const board = await startBoardServer({ root, port: PORT });
     if (!board)
         throw new Error("the board did not start");
@@ -313,6 +426,9 @@ async function main() {
         console.log(`  ${board.url}/#/evidence/${f.id}/${p}${note}`);
     }
     console.log(`  ${board.url}/#/evidence/${f.id}/redsign  (unknown phase)`);
+    console.log("polish states (run r1):");
+    for (const [p, note] of POLISH_URLS)
+        console.log(`  ${board.url}/#/evidence/${polish.featureId}/${p}  ${note}`);
     console.log("Ctrl-C to stop.");
     const stop = async () => {
         await board.stop();

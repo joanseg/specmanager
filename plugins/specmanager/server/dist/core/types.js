@@ -135,8 +135,9 @@ export const TaskSchema = z.object({
 // intentionally test-less phase. Absent ⇒ the gate's convention-probe fallback.
 // `architectureRefs`: stable Architecture anchors (e.g. "R1", "core-active-card")
 // the phase implements; used to assemble the reviewer's spec slice.
-// `kind`: "build" (default), "spike", or "placeholder" (meta-only, zero tasks,
-// filled after the spike). `prerequisites`: human setup the phase needs.
+// `kind`: "build" (default), "spike", "placeholder" (meta-only, zero tasks,
+// filled after the spike), or "polish" (built like "build"; appended by the
+// planner's polish mode). `prerequisites`: human setup the phase needs.
 // A human prerequisite: what is needed and how to grant it, never a secret value.
 // `neededBy`: task ids; [] means needed from the first task.
 export const PrerequisiteSchema = z.object({
@@ -146,7 +147,35 @@ export const PrerequisiteSchema = z.object({
     neededBy: z.array(z.string()).default([]),
     grantVia: z.string().optional(),
 });
-export const PhaseKindSchema = z.enum(["build", "spike", "placeholder"]);
+export const PhaseKindSchema = z.enum(["build", "spike", "placeholder", "polish"]);
+// Polish record, `features/<slug>/polish.json` (tracked). One round per source
+// phase; screenshots are PNG names from that run's evidence manifest, never
+// copies. Per-item limits (≤8, one line ≤160 chars, manifest names) are
+// enforced by `recordPolish`, not here, so a hand-edited file still parses.
+export const PolishSuggestionSchema = z.object({
+    id: z.string().regex(/^p[1-8]$/),
+    rank: z.number().int().min(1).max(8),
+    reason: z.string(),
+    screenshots: z.array(z.string()).min(1),
+});
+export const PolishRoundSchema = z.object({
+    phase: z.string(),
+    run: z.string(),
+    createdAt: z.string(),
+    suggestions: z.array(PolishSuggestionSchema).default([]),
+    picked: z.array(z.string()).nullable().default(null),
+    decidedAt: z.string().nullable().default(null),
+    polishPhase: z.string().nullable().default(null),
+});
+export const BacklogItemSchema = PolishSuggestionSchema.extend({
+    phase: z.string(),
+    run: z.string(),
+    createdAt: z.string(),
+});
+export const PolishFileSchema = z.object({
+    rounds: z.array(PolishRoundSchema).default([]),
+    backlog: z.array(BacklogItemSchema).default([]),
+});
 export const PhaseMetaSchema = z.object({
     testCommand: z.string(),
     architectureRefs: z.array(z.string()).default([]),

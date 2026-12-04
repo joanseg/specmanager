@@ -35,12 +35,15 @@
 // INV-91a…h for the designer's minimal-UI rules (budget meta, disclosure,
 // exempt text, retry on refusal), INV-92a…k for its style ladder and
 // Liquid Glass rule, INV-93a…i for the reviewer's per-cell word count and
-// INV-94a…g for the design and loop commands' style-references question.
+// INV-94a…g for the design and loop commands' style-references question,
+// then INV-95a…j for the read-only polisher, INV-96a…q for build step 7c
+// (polish after the verdict, one round, the owner pick, the planner
+// dispatch) and INV-97a…o for the planner's polish mode.
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
 // INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, INV-90a…c,
-// INV-91a…h, INV-92a…k, INV-93a…i, INV-94a…g, and
+// INV-91a…h, INV-92a…k, INV-93a…i, INV-94a…g, INV-95a…j, INV-96a…q, INV-97a…o, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -2016,7 +2019,119 @@ const INVARIANTS = [
         min: 1,
         max: 1,
     },
+    // ---- Part M — INV-95…INV-97: review polish (polisher, build step 7c, planner polish mode) ----
+    ...polishRows("INV-95", "agents/polisher.md", [
+        ["the polisher inherits the session model (R9)", /^model: inherit$/gm],
+        ["the polisher's tools are read-only: Read, Glob, Grep (R9)", /^tools: Read, Glob, Grep$/gm],
+        [
+            "the polisher may not write, run, dispatch or call SpecManager MCP tools (R9)",
+            /^disallowedTools: Write, Edit, NotebookEdit, Bash, Agent, mcp__plugin_specmanager_specmanager__\*$/gm,
+        ],
+        ["its scope is only the PNGs the manifest names (R9)", "Your scope is the PNGs it names; nothing else exists for you."],
+        ["it never captures a new screenshot (R9)", "Never capture a new screenshot."],
+        ["at most 8 suggestions (R10)", "Keep at most 8."],
+        [
+            "each reason is one line of at most 160 characters (R10)",
+            "Each `reason` is one line, no newline, at most 160 characters",
+        ],
+        [
+            "each suggestion cites at least one manifest screenshot (R10)",
+            "Every suggestion names at least one screenshot exactly as the manifest spells it",
+        ],
+        ["the polisher never changes the verdict (R11)", "**Never change the verdict.**"],
+        [
+            "fees, consent and legal text are never hidden or disclosed (R3)",
+            "**Keep fees, consent and legal text visible.** Never suggest hiding, disclosing or shrinking it below legibility",
+        ],
+    ]),
+    ...polishRows("INV-96", "commands/specmanager-build.md", [
+        ["a `pass` runs step 7c before step 8 (R11)", "`pass` → run step 7c, then continue to step 8"],
+        [
+            "7c runs only after a pass with complete evidence and empty blocking/conflicts (R9)",
+            /Run it only when step 7b ended in `pass` and `record_ui_evidence` returned `complete: true` with empty `blocking` and `conflicts`; otherwise skip it silently\./g,
+        ],
+        [
+            "nothing in 7c reaches the verdict or `record_ui_evidence` (R11)",
+            "nothing here reaches `record_ui_evidence`, re-opens the review, or stops the phase.",
+        ],
+        ["7c dispatches the polisher (R9)", 'subagent_type: "polisher"'],
+        [
+            "the suggestions are saved with `record_polish` (R10)",
+            "`record_polish({ featureId, phase, run: evidence.run, suggestions })`",
+        ],
+        [
+            "one polisher re-dispatch, then skip polish (R11)",
+            "re-dispatch the polisher once with the error; a second failure → skip polish",
+        ],
+        ["a null round asks the owner nothing (R15)", /\*\*Backlog or empty → ask nothing\.\*\* If `round` is `null`/g],
+        [
+            "one round per phase: a later pass goes to the backlog (R15)",
+            "or the phase already had its round, so the suggestions went to the backlog",
+        ],
+        ["the owner pick is one multiSelect question call (R12)", "One `AskUserQuestion` call with `multiSelect: true`"],
+        [
+            "the pick is split 2×4: ranks 1–4, then 5–8 only past 4 (R12)",
+            "question A holds ranks 1–4; question B holds ranks 5–8, only when there are more than 4",
+        ],
+        [
+            "the owner's pick is recorded with `record_polish` (R12)",
+            "`record_polish({ featureId, phase, run: evidence.run, picked: [<ids>] })`",
+        ],
+        ["picks go to the planner with `Mode: polish` (R13)", "with `Mode: polish` on its own line"],
+        ["the planner dispatch passes the evidence run (R13)", "the run (`evidence.run`)"],
+        [
+            "the pick is the approval; no doc is reopened or approved (R14)",
+            "the owner's pick is the approval, so never reopen or approve a doc here",
+        ],
+        [
+            "Don't: polish never touches the verdict, `record_ui_evidence` or the advance (R11)",
+            "Don't let polish (step 7c) touch the verdict, `record_ui_evidence` or the phase's advance; a polisher failure only skips polish.",
+        ],
+        [
+            "the 6d build log records polish picks (plan 2.8)",
+            "polish picks (step 7c: what was offered, picked, backlogged or skipped and why)",
+        ],
+        ["the step 9 report covers polish (plan 2.8)", "**Polish (step 7c):** the suggestions offered and the ones picked"],
+    ]),
+    ...polishRows("INV-97", "agents/planner.md", [
+        ["polish mode is triggered by `Mode: polish` (R13)", "The prompt carries `Mode: polish`"],
+        ["polish mode receives the evidence run (R13)", "the source phase, the evidence run, the owner's"],
+        [
+            "polish mode never asks, approves or creates a doc (R14)",
+            "never call `AskUserQuestion`, `set_status` or `create_document`",
+        ],
+        ["docs are amended PRD → Architecture → Design → Plan (R14)", "amend in this order — PRD → Architecture → Design → Plan"],
+        [
+            "each doc is written with its current version (R14)",
+            "each via `write_document({ id, body, baseVersion: <its version> })`",
+        ],
+        ["the Design note goes before `sm-open-questions` (R13)", "immediately before the `sm-open-questions` section"],
+        ["screens are not redrawn (R13)", "Don't redraw screens."],
+        ["the appended phase is `polish-<source>` (R13)", "## Phase polish-<source phase> — Polish"],
+        ["its tasks carry `phase: \"polish-<source phase>\"` (R13)", '`phase: "polish-<source phase>"`'],
+        ["the phase meta is `kind: \"polish\"` (R13)", 'set_phase_meta({ featureId, phase, kind: "polish"'],
+        ["record_polish names the polish phase (R13)", 'polishPhase: "polish-<source phase>"'],
+        ["record_polish uses the run passed in the prompt (R13)", "run: <the evidence run passed in the prompt>"],
+        ["a version conflict stops and names the doc (R14)", "A `write_document` version conflict → stop and report which doc"],
+        ["a re-run resumes at the first unamended doc (R14)", "a re-run resumes from the first doc that has no polish amendment yet"],
+        [
+            "Don't: every amended doc after the PRD passes `basedOn` (R14)",
+            "in polish mode every amended doc after the PRD passes `basedOn`",
+        ],
+    ]),
 ];
+/** Part M polish rows: one `min:1, max:1` single-file row per deletable
+ * clause, lettered a, b, c… after `prefix`. */
+function polishRows(prefix, file, rows) {
+    return rows.map(([what, pattern], i) => ({
+        id: `${prefix}${String.fromCharCode(97 + i)}`,
+        what,
+        pattern,
+        files: [file],
+        min: 1,
+        max: 1,
+    }));
+}
 const fileCache = new Map();
 async function readPromptFile(relPath) {
     const cached = fileCache.get(relPath);

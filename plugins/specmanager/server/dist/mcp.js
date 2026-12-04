@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
-import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, } from "./core/index.js";
+import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
@@ -170,7 +170,7 @@ server.registerTool("create_design_brief", {
 server.registerTool("write_document", {
     title: "Replace a document body",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    description: "Replace a document's body / metadata; bumps version. Pass baseVersion for optimistic concurrency.",
+    description: "Replace a document's body / metadata; bumps version. Pass baseVersion for optimistic concurrency. A design doc's body gets the same treatment as create_design_brief: refused over 5MB, `---` at column 0 defanged.",
     inputSchema: z.object({
         id: z.string(),
         body: z.string().optional(),
@@ -350,10 +350,30 @@ server.registerTool("get_ui_evidence", {
         boardPath: `/#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(p.phase)}`,
     })));
 });
+server.registerTool("record_polish", {
+    title: "Record a polish step",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Record one polish step for a source phase in features/<slug>/polish.json — the only writer of polish.json. Pass at least one of: `suggestions` (the polisher's ranked list from evidence run `run`: ≤8 items, ids p1–p8, unique ranks, a one-line reason ≤160 chars, every screenshot a cell PNG in that run's manifest), `picked` (the owner's chosen ids from the round), `polishPhase` (the phase the planner appended for the picks). One round per phase: suggestions for a phase that already has a round, or for a `kind: \"polish\"` phase, go to the backlog. Returns { path, round, backlogged }.",
+    inputSchema: z.object({
+        featureId: z.string(),
+        phase: z.string().min(1),
+        run: z.string().regex(/^r[1-9]\d*$/),
+        suggestions: z.array(PolishSuggestionSchema).optional(),
+        picked: z.array(z.string()).optional(),
+        polishPhase: z.string().min(1).optional(),
+    }),
+}, async (input) => {
+    try {
+        return ok(await recordPolish(input, PROJECT_DIR));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
 server.registerTool("set_phase_meta", {
     title: "Set phase metadata",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: "Set a phase's planner metadata in tasks.json: `testCommand` (a runnable shell command, or the literal \"none\" for an intentionally test-less phase — never omit it) and `architectureRefs` (the Architecture anchors that phase implements, e.g. [\"R1\",\"core-active-card\"]). Optional `kind`: \"build\" (default), \"spike\" (a time-boxed prototype that de-risks the rest), or \"placeholder\" (meta-only, zero tasks, filled after the spike — call this for it even though it has no create_task). Optional `prerequisites`: human setup the phase needs ({ id, title, kind: account|credential|access|test-account|other, neededBy: task ids, [] = from the first task, grantVia: how to grant it, e.g. an MCP server, CLI login or token env var}) — never a secret value. The call replaces the phase's whole meta entry. The Stop-gate reads testCommand as its primary verification source; the reviewer slice resolves architectureRefs. Call once per phase after create_task.",
+    description: "Set a phase's planner metadata in tasks.json: `testCommand` (a runnable shell command, or the literal \"none\" for an intentionally test-less phase — never omit it) and `architectureRefs` (the Architecture anchors that phase implements, e.g. [\"R1\",\"core-active-card\"]). Optional `kind`: \"build\" (default), \"spike\" (a time-boxed prototype that de-risks the rest), \"placeholder\" (meta-only, zero tasks, filled after the spike — call this for it even though it has no create_task), or \"polish\" (the planner's polish-mode phase, built like \"build\"). Optional `prerequisites`: human setup the phase needs ({ id, title, kind: account|credential|access|test-account|other, neededBy: task ids, [] = from the first task, grantVia: how to grant it, e.g. an MCP server, CLI login or token env var}) — never a secret value. The call replaces the phase's whole meta entry. The Stop-gate reads testCommand as its primary verification source; the reviewer slice resolves architectureRefs. Call once per phase after create_task.",
     inputSchema: z.object({
         featureId: z.string(),
         phase: z.string().min(1),

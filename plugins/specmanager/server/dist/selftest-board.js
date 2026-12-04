@@ -6,7 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { createFeature, createDocument, createResearchDoc, createTask, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeResearchDoc, } from "./core/index.js";
+import { createFeature, createDocument, createResearchDoc, createTask, featureDir, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeResearchDoc, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 function assert(cond, msg) {
     if (!cond)
@@ -204,6 +204,26 @@ async function evidenceChecks(board, port, root) {
     assert(checks.status === 200 && checks.json.length === 1 && checks.json[0].phase === "ui" && checks.json[0].uiCheck === null, "GET /api/features/:id/ui-checks lists every phase, uiCheck null with no plan block");
     const unknownChecks = await call(`${board.url}/api/features/feat-nope/ui-checks`);
     assert(unknownChecks.status === 404, "GET ui-checks for an unknown feature → 404");
+    await polishChecks(board, root, f.id, f.slug);
+}
+/** Polish route: 404 for an unknown feature, empty default with no file, the file's rounds otherwise. */
+async function polishChecks(board, root, id, slug) {
+    const url = `${board.url}/api/features/${id}/polish`;
+    const unknown = await call(`${board.url}/api/features/feat-nope/polish`);
+    assert(unknown.status === 404, "GET polish for an unknown feature → 404");
+    const empty = await call(url);
+    assert(empty.status === 200 && JSON.stringify(empty.json) === JSON.stringify({ rounds: [], backlog: [] }), "GET polish with no polish.json → { rounds: [], backlog: [] }");
+    const suggestion = { id: "p1", rank: 1, reason: "Tighten the header gap", screenshots: ["ready--light--390.png"] };
+    await fs.writeFile(path.join(featureDir(slug, root), "polish.json"), JSON.stringify({
+        rounds: [{ phase: "ui", run: "r1", createdAt: "2026-12-01T00:00:00.000Z", suggestions: [suggestion] }],
+    }));
+    const filled = await call(url);
+    assert(filled.status === 200 &&
+        filled.json.rounds.length === 1 &&
+        filled.json.rounds[0].run === "r1" &&
+        filled.json.rounds[0].picked === null &&
+        JSON.stringify(filled.json.rounds[0].suggestions) === JSON.stringify([suggestion]) &&
+        filled.json.backlog.length === 0, "GET polish returns the file's rounds with schema defaults filled");
 }
 /**
  * Phase B reap/rebind assertion.

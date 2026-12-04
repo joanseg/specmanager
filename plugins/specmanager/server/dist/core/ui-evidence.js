@@ -229,7 +229,7 @@ export async function recordUiEvidence(input, root = projectRoot()) {
     return { path: file, ...coverage(check, m) };
 }
 /** A run folder's manifest, or null when absent or invalid. */
-async function readManifest(runDir) {
+export async function readManifest(runDir) {
     try {
         const raw = JSON.parse(await fs.readFile(path.join(runDir, MANIFEST_FILE), "utf8"));
         const parsed = UiEvidenceManifestSchema.safeParse(raw);

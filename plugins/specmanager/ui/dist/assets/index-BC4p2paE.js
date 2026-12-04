@@ -192,6 +192,12 @@ async function fetchUiChecks(featureId) {
     throw new Error(`/api/features/${featureId}/ui-checks → ${res.status}`);
   return await res.json();
 }
+async function fetchPolish(featureId) {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/polish`);
+  if (!res.ok)
+    throw new Error(`/api/features/${featureId}/polish → ${res.status}`);
+  return await res.json();
+}
 function evidenceImageUrl(featureId, phase, run, file) {
   const e = encodeURIComponent;
   return `/api/features/${e(featureId)}/evidence/${e(phase)}/${e(run)}/${e(file)}`;
@@ -2335,6 +2341,147 @@ function FoldedSummary({ view }) {
     parts.push(`${lows} low`);
   return createVNode("span", { className: `ev-state__sum${allClean ? " t-ok" : ""}`, children: parts.join(" · ") });
 }
+function roundFor(polish, phase, run) {
+  return (polish == null ? void 0 : polish.rounds.find((r) => r.phase === phase && r.run === run)) ?? null;
+}
+function backlogFor(polish, phase, run) {
+  return ((polish == null ? void 0 : polish.backlog) ?? []).filter((b) => b.phase === phase && b.run === run).sort((a, b) => a.rank - b.rank);
+}
+function BacklogList({ featureId, phase, run, items, manifest }) {
+  const [openId, setOpenId] = useState(null);
+  const url = (file) => evidenceImageUrl(featureId, phase, run, file);
+  return createVNode("section", { className: "pol", "aria-labelledby": "pol-backlog-title", children: [
+    createVNode("div", { className: "pol__head", children: [
+      createVNode("h3", { className: "pol__title", id: "pol-backlog-title", children: "Backlog" }),
+      createVNode("span", { className: "pol__pill pol__pill--quiet", children: "Round used" })
+    ] }),
+    createVNode("p", { className: "pol__sub", children: "Found after the polish round. Saved for later, not built." }),
+    createVNode("ol", { className: "pol__list", children: items.map((s) => createVNode(SuggestionRow, {
+      suggestion: s,
+      picked: false,
+      open: openId === s.id,
+      onToggle: () => setOpenId(openId === s.id ? null : s.id),
+      url,
+      manifest
+    }, s.id)) })
+  ] });
+}
+function PolishList({ featureId, round, manifest }) {
+  const [openId, setOpenId] = useState(null);
+  const [foldOpen, setFoldOpen] = useState(false);
+  const rows = [...round.suggestions].sort((a, b) => a.rank - b.rank);
+  const url = (file) => evidenceImageUrl(featureId, round.phase, round.run, file);
+  const picked = round.picked === null ? null : new Set(round.picked);
+  const lead = picked ? rows.filter((s) => picked.has(s.id)) : rows;
+  const rest = picked ? rows.filter((s) => !picked.has(s.id)) : [];
+  const row = (s, isPicked) => createVNode(SuggestionRow, {
+    suggestion: s,
+    picked: isPicked,
+    open: openId === s.id,
+    onToggle: () => setOpenId(openId === s.id ? null : s.id),
+    url,
+    manifest
+  }, s.id);
+  return createVNode("section", { className: "pol", "aria-labelledby": "pol-title", children: [
+    createVNode("div", { className: "pol__head", children: [
+      createVNode("h3", { className: "pol__title", id: "pol-title", children: "Polish suggestions" }),
+      createVNode(StatusPill, { round })
+    ] }),
+    createVNode(SubLine, { round, featureId }),
+    createVNode("ol", { className: "pol__list", children: [
+      lead.map((s) => row(s, picked !== null)),
+      rest.length > 0 && createVNode("li", { className: "pol__item", children: createVNode("button", { type: "button", className: "sug sug--fold", "aria-expanded": foldOpen, onClick: () => setFoldOpen(!foldOpen), children: [
+        createVNode("span", { className: "sug__rank", "aria-hidden": "true", children: foldOpen ? "▾" : "▸" }),
+        createVNode("span", { className: "sug__reason", children: [
+          rest.length,
+          " not picked"
+        ] })
+      ] }) }),
+      foldOpen && rest.map((s) => row(s, false))
+    ] })
+  ] });
+}
+function StatusPill({ round }) {
+  if (round.picked === null)
+    return createVNode("span", { className: "pol__pill pol__pill--wait", children: "Waiting for your pick" });
+  if (round.picked.length === 0)
+    return createVNode("span", { className: "pol__pill pol__pill--quiet", children: "None picked" });
+  return createVNode("span", { className: "pol__pill pol__pill--picked", children: [
+    round.picked.length,
+    " picked"
+  ] });
+}
+function SubLine({ round, featureId }) {
+  if (round.picked === null)
+    return createVNode("p", { className: "pol__sub", children: "Pick in the build chat. The verdict stays pass." });
+  if (round.picked.length === 0)
+    return null;
+  if (round.polishPhase === null)
+    return createVNode("p", { className: "pol__sub", children: "Planning the polish phase." });
+  const href = `#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(round.polishPhase)}`;
+  return createVNode("p", { className: "pol__sub", children: [
+    "Picked items became phase ",
+    round.polishPhase,
+    ". ",
+    createVNode("a", { className: "pol__link", href, children: "Open its evidence" })
+  ] });
+}
+function SuggestionRow({ suggestion, picked, open, onToggle, url, manifest }) {
+  const [missing, setMissing] = useState(/* @__PURE__ */ new Set());
+  const expandable = missing.size === 0;
+  const isOpen = open && expandable;
+  const content = createVNode(Fragment, { children: [
+    createVNode("span", { className: "sug__rank", children: suggestion.rank }),
+    picked && createVNode("span", { className: "sug__tick", role: "img", "aria-label": "Picked", children: "✓" }),
+    createVNode("span", { className: "sug__reason", children: suggestion.reason }),
+    !isOpen && createVNode("span", { className: "sug__thumbs", children: suggestion.screenshots.map((file) => missing.has(file) ? createVNode("span", { className: "sug__thumb sug__thumb--missing", children: "Image no longer on disk" }, file) : createVNode("img", {
+      className: "sug__thumb",
+      src: url(file),
+      alt: "",
+      loading: "lazy",
+      onError: () => setMissing((m) => new Set(m).add(file))
+    }, file)) }),
+    expandable && createVNode("span", { className: "sug__caret", "aria-hidden": "true", children: isOpen ? "▾" : "▸" })
+  ] });
+  const cls = `sug${picked ? " sug--picked" : ""}`;
+  return createVNode("li", { className: `pol__item${isOpen ? " pol__item--open" : ""}`, children: [
+    expandable ? createVNode("button", { type: "button", className: cls, "aria-expanded": isOpen, onClick: onToggle, children: content }) : createVNode("div", { className: `${cls} sug--static`, children: content }),
+    isOpen && createVNode(SuggestionDetail, { suggestion, manifest, url })
+  ] });
+}
+function cellFor(manifest, file) {
+  return manifest.cells.find((c) => c.screenshot === file) ?? null;
+}
+function mockupFor(manifest, cells) {
+  for (const cell of cells) {
+    const m = manifest.mockups.find((x) => x.screen === (cell == null ? void 0 : cell.mockupScreen));
+    if (m == null ? void 0 : m.image)
+      return { screen: m.screen, image: m.image };
+  }
+  return null;
+}
+function SuggestionDetail({ suggestion, manifest, url }) {
+  const files = suggestion.screenshots;
+  const cells = files.map((f) => cellFor(manifest, f));
+  const mockup = mockupFor(manifest, cells);
+  const label = (cell, file) => cell ? `${cell.state} · ${cell.theme} · ${cell.width}` : file;
+  return createVNode(Fragment, { children: [
+    createVNode("div", { className: "pol__detail", "data-sm-disclosed": true, children: files.map((file, i) => {
+      var _a;
+      return createVNode("div", { className: "ev-cap", children: [
+        createVNode("div", { className: "ev-cap__lbl", children: createVNode("span", { children: label(cells[i] ?? null, file) }) }),
+        createVNode(Tile, { src: url(file), file, tone: "ok", alt: label(cells[i] ?? null, file), width: ((_a = cells[i]) == null ? void 0 : _a.width) ?? "" })
+      ] }, file);
+    }) }),
+    files.length > 0 && createVNode("div", { className: "pol__links", "data-sm-disclosed": true, children: [
+      mockup && createVNode("a", { href: url(mockup.image), target: "_blank", rel: "noreferrer", children: [
+        "Open mockup ",
+        mockup.screen
+      ] }),
+      createVNode("a", { href: url(files[0]), target: "_blank", rel: "noreferrer", children: "Open full size" })
+    ] })
+  ] });
+}
 const VERDICT_DOT = {
   pass: "var(--success)",
   fail: "var(--error)",
@@ -2345,8 +2492,10 @@ function EvidencePanel({ featureId, phase, feature, onClose, onOpenBuild }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [picked, setPicked] = useState(null);
+  const [polish, setPolish] = useState(null);
   useEffect(() => {
     Promise.all([fetchUiChecks(featureId), fetchEvidence(featureId)]).then(([checks, evidence]) => setData({ checks, evidence })).catch((e) => setError(e.message));
+    fetchPolish(featureId).then(setPolish).catch(() => setPolish(null));
   }, [featureId]);
   useEffect(() => {
     const onKey = (e) => {
@@ -2361,6 +2510,8 @@ function EvidencePanel({ featureId, phase, feature, onClose, onOpenBuild }) {
   const runs = ((_a = data == null ? void 0 : data.evidence.find((p) => p.phase === phase)) == null ? void 0 : _a.runs) ?? [];
   const latest = runs[runs.length - 1];
   const current = runs.find((r) => r.run === picked) ?? latest;
+  const round = current ? roundFor(polish, phase, current.run) : null;
+  const backlog = current ? backlogFor(polish, phase, current.run) : [];
   return createVNode("div", { className: "panel-backdrop", onClick: onClose, children: createVNode("aside", { className: "panel panel--evidence", onClick: (e) => e.stopPropagation(), children: [
     createVNode("header", { className: "panel__header", children: [
       createVNode("div", { className: "panel__header-main", children: [
@@ -2385,6 +2536,14 @@ function EvidencePanel({ featureId, phase, feature, onClose, onOpenBuild }) {
     ] }) : data === null ? createVNode(LoadingEvidence, {}) : !phaseCheck ? createVNode(UnknownTarget, { phase, phases: data.checks.map((c) => c.phase), onBack: onOpenBuild }) : !current ? createVNode(EmptyEvidence, { featureId, phase, check }) : createVNode(Fragment, { children: [
       current.manifest.verdict === "needs_human" && createVNode("div", { className: "banner banner--warn ev-banner", children: needsYouLine(check, current) }),
       createVNode(SummaryBand, { feature, phase, check, runs, run: current }),
+      round && createVNode(PolishList, { featureId, round, manifest: current.manifest }),
+      backlog.length > 0 && createVNode(BacklogList, {
+        featureId,
+        phase,
+        run: current.run,
+        items: backlog,
+        manifest: current.manifest
+      }),
       check && !check.matrix && createVNode(LegacyNote, {}),
       createVNode(StateBlocks, {
         featureId,

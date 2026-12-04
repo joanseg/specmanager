@@ -12,6 +12,7 @@ export * from "./tasks.js";
 export * from "./phases.js";
 export * from "./spec-slice.js";
 export * from "./ui-evidence.js";
+export * from "./polish.js";
 export * from "./active-card.js";
 export * from "./active-build.js";
 export * from "./dispatch.js";

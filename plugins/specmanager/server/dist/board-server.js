@@ -6,7 +6,7 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { WebSocketServer } from "ws";
 import chokidar from "chokidar";
-import { buildManifest, checkGate, createStudy, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
+import { buildManifest, checkGate, createStudy, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, readPolish, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/board-server.js → plugin root → ui/dist
 const UI_DIST = path.resolve(here, "..", "..", "ui", "dist");
@@ -180,6 +180,16 @@ export async function startBoardServer(opts = {}) {
         }
         reply.type("image/png");
         return readFile(full);
+    });
+    // Polish record (read-only): suggestion rounds and the backlog. Thumbnails use
+    // the evidence PNG route above.
+    app.get("/api/features/:id/polish", async (req, reply) => {
+        const features = await listFeatures(root);
+        if (!features.some((f) => f.id === req.params.id)) {
+            reply.code(404);
+            return { error: "feature not found" };
+        }
+        return readPolish(req.params.id, root);
     });
     app.post("/api/features/:id/tasks", async (req, reply) => {
         if (!req.body?.title || typeof req.body.title !== "string") {

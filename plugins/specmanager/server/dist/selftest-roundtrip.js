@@ -16,14 +16,19 @@
 // The pipeline + stringify options below MUST stay in lockstep with
 // MarkdownEditor.tsx's `remarkStringifyOptionsCtx`.
 //
+// It also runs the R14 amend sequence on a temp fixture feature: approved docs
+// rewritten in place stay approved, nothing goes stale, every basedOn is current.
+//
 // Usage: node dist/selftest-roundtrip.js
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
+import { initProject, createFeature, createDocument, setStatus, writeDocument, listDocuments, readDocumentById, } from "./core/index.js";
 // Mirror of MarkdownEditor.tsx's remarkStringifyOptionsCtx — keep in lockstep.
 const STRINGIFY_OPTIONS = {
     bullet: "-",
@@ -98,7 +103,59 @@ async function findSpecsRoot() {
     }
     return process.cwd();
 }
+/**
+ * R14 amend sequence: rewrite an approved PRD → Architecture → Design → Plan in
+ * place, each `basedOn` carrying the versions just written upstream. Nothing may
+ * go stale, nothing may leave `approved`, and the design body is defanged.
+ */
+async function amendSequenceLeavesNothingStale() {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-amend-"));
+    await initProject(root);
+    const feature = await createFeature("Amend sequence", root);
+    const f = feature.id;
+    const prd = await createDocument({ featureId: f, stage: "prd", title: "PRD", body: "# PRD\n" }, root);
+    const prdId = prd.frontmatter.id;
+    const arch = await createDocument({ featureId: f, stage: "architecture", title: "Arch", body: "# Arch\n", dependsOn: [prdId], basedOn: { [prdId]: 1 } }, root);
+    const archId = arch.frontmatter.id;
+    const design = await createDocument({
+        featureId: f, stage: "design", title: "Design", body: "<p>v1</p>\n",
+        dependsOn: [prdId, archId], basedOn: { [prdId]: 1, [archId]: 1 },
+    }, root);
+    const designId = design.frontmatter.id;
+    const plan = await createDocument({
+        featureId: f, stage: "plan", title: "Plan", body: "# Plan\n",
+        dependsOn: [archId, designId], basedOn: { [archId]: 1, [designId]: 1 },
+    }, root);
+    const planId = plan.frontmatter.id;
+    for (const id of [prdId, archId, designId, planId])
+        await setStatus(id, "approved", root);
+    const p = await writeDocument({ id: prdId, body: "# PRD\n\nAmended.\n", baseVersion: 1 }, root);
+    const a = await writeDocument({ id: archId, body: "# Arch\n\nAmended.\n", baseVersion: 1, basedOn: { [prdId]: p.frontmatter.version } }, root);
+    const d = await writeDocument({
+        id: designId,
+        body: "<p>above</p>\n---\n<p>below</p>\n",
+        baseVersion: 1,
+        basedOn: { [prdId]: p.frontmatter.version, [archId]: a.frontmatter.version },
+    }, root);
+    await writeDocument({
+        id: planId, body: "# Plan\n\nAmended.\n", baseVersion: 1,
+        basedOn: { [archId]: a.frontmatter.version, [designId]: d.frontmatter.version },
+    }, root);
+    const docs = await listDocuments({ featureId: f }, root);
+    const versions = new Map(docs.map((x) => [x.frontmatter.id, x.frontmatter.version]));
+    assert(docs.length === 4, "amend fixture holds PRD, Architecture, Design and Plan");
+    assert(docs.every((x) => x.frontmatter.status === "approved"), "after the amend sequence every doc is still approved");
+    assert(docs.every((x) => !x.frontmatter.stale), "after the amend sequence no doc is stale");
+    const drift = docs.flatMap((x) => Object.entries(x.frontmatter.basedOn)
+        .filter(([up, v]) => versions.get(up) !== v)
+        .map(([up, v]) => `${x.frontmatter.id} basedOn ${up}@${v}, current ${versions.get(up)}`));
+    assert(drift.length === 0, `every basedOn equals its upstream's current version${drift.length ? ` — ${drift.join("; ")}` : ""}`);
+    const reread = await readDocumentById(designId, root);
+    assert(reread.body.includes("<!-- --- -->") && !/^---$/m.test(reread.body) && reread.body.includes("<p>below</p>"), "design body's column-0 --- comes back defanged, with the content below it intact");
+    await fs.rm(root, { recursive: true, force: true });
+}
 async function main() {
+    await amendSequenceLeavesNothingStale();
     const projectRoot = await findSpecsRoot();
     const specsDir = path.join(projectRoot, ".claude", "specs", "features");
     const files = await walkMarkdown(specsDir);
