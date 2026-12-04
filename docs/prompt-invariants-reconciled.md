@@ -237,6 +237,60 @@ already pinned, so `min == max` stands for all three and no row was edited.
 
 ---
 
+## Part M — `INV-91`…`INV-94`: minimal UIs
+
+**Feature:** `feat-specmanager-minimal-uis-review-polish-and-split-lessons`, phase `minimal` ·
+**Prompt tasks:** `task-007` (`e6be16e`), `task-008` (`b38dbb7`), `task-009` (`f27b816`),
+`task-010` (`fbe30bf`) · recorded by `task-011` (row 1.11).
+
+The harness's Part L (`INV-88`…`INV-90`, the UI check matrix) was encoded straight into
+`selftest-prompts.ts` and not recorded here; Part M continues after it. Every row is
+single-file (except `INV-94b`) with `min == max` at today's count, one row per clause that
+can be deleted on its own. The harness's mutation pass strips each match in memory and
+asserts the row goes red. `INV-92k`, `INV-93e` and `INV-94e` were also checked on disk:
+deleting the clause failed the row, and restoring it passed. `INV-37` and `INV-41` are
+already at their maxima; no Part M edit touches the text they count.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-91a | `designer.md` | **add** | `min:1, max:1` | Call `design_style()` before drawing and write its `wordBudget` into the `sm-word-budget` meta. Without the meta, `create_design_brief` checks nothing (R4, R5). |
+| INV-91b | `designer.md` | **add** | `min:1, max:1` | A screen's visible words, minus exempt and disclosed text, must not exceed the budget (R4). |
+| INV-91c | `designer.md` | **add** | `min:1, max:1` | One visible line per decision; the rest goes behind a tooltip, expandable row or bottom sheet (R1). |
+| INV-91d | `designer.md` | **add** | `min:1, max:1` | Each disclosed state is its own `sm-screen`, detail wrapped in `data-sm-disclosed` (R2). |
+| INV-91e | `designer.md` | **add** | `min:1, max:1` | The screen list counts each disclosed state as its own screen (R2). |
+| INV-91f | `designer.md` | **add** | `min:1, max:1` | Fees, consent and legal text are `data-sm-exempt`: always visible, never disclosed (R3). |
+| INV-91g | `designer.md` | **add** | `min:1, max:1` | On a budget refusal, cut text or move detail into a disclosed state, then call again (R4). |
+| INV-91h | `designer.md` | **add** | `min:1, max:1` | Never raise the budget in the meta or mark ordinary copy exempt to pass. The one rule that stops the gate being gamed (R4). |
+| INV-92a | `designer.md` | **add** | `min:1, max:1` | The recorded style references from `design_style` are a designer input (R6). |
+| INV-92b | `designer.md` | **add** | `min:1, max:1` | Tier 1 always wins: no lower tier overrides a populated token (R7). |
+| INV-92c | `designer.md` | **add** | `min:1, max:1` | Tier 1: populated `docs/DESIGN.md` tokens, verbatim (R7). |
+| INV-92d | `designer.md` | **add** | `min:1, max:1` | Tier 2: recorded references and attachments (R7). |
+| INV-92e | `designer.md` | **add** | `min:1, max:1` | Read a URL with `WebFetch` when available, else use it as a named reference only (R6). |
+| INV-92f | `designer.md` | **add** | `min:1, max:1` | `none` means the owner gave none; the designer never asks again (R6). |
+| INV-92g | `designer.md` | **add** | `min:1, max:1` | Tier 3: Apple HIG behaviour patterns, on every platform (R7). |
+| INV-92h | `designer.md` | **add** | `min:1, max:1` | Tier 3 is behaviour, not look: never colours or type (R7). |
+| INV-92i | `designer.md` | **add** | `min:1, max:1` | Tier 4: synthesise only when tokens are thin and tiers 2–3 leave gaps, then `bootstrap_design_tokens` (R7). |
+| INV-92j | `designer.md` | **add** | `min:1, max:1` | Liquid Glass only when the feature targets iOS (R8). |
+| INV-92k | `designer.md` | **add** | `min:1, max:1` | Liquid Glass is never a web default (R8). |
+| INV-93a | `reviewer.md` | **add** | `min:1, max:1` | The slice carries `design.wordBudget` and each screen's `words` and `exempt` strings (R4). |
+| INV-93b | `reviewer.md` | **add** | `min:1, max:1` | Step 4.8 counts words per cell when the budget is non-null (R4). |
+| INV-93c | `reviewer.md` | **add** | `min:1, max:1` | Leave out the screen's `exempt` strings; write the count to the cell's `words` (R3, R4). |
+| INV-93d | `reviewer.md` | **add** | `min:1, max:1` | Web: visible text through the browser, counted exactly; any overage graded (R4). |
+| INV-93e | `reviewer.md` | **add** | `min:1, max:1` | Native: read the screenshot; grade only more than 10% over budget (R4). |
+| INV-93f | `reviewer.md` | **add** | `min:1, max:1` | Over budget is a `medium` `mismatch` with the fixed text `"<w> words > budget <b> (mockup <n>)"` (R4). |
+| INV-93g | `reviewer.md` | **add** | `min:1, max:1` | The severity table lists an over-budget cell under `medium` `mismatch` (R4). |
+| INV-93h | `reviewer.md` | **add** | `min:1, max:1` | The manifest example carries `"words": <n>` (R4). |
+| INV-93i | `reviewer.md` | **add** | `min:1, max:1` | An uncaptured cell has `words: null` (R4). |
+| INV-94a | `specmanager-design.md` | **add** | `min:1, max:1` | Step 2b: style references asked once per project, via `design_style()` (R6). |
+| INV-94b | `specmanager-design.md` + `specmanager-loop.md` | **add** | `min:2, max:2` | Both commands offer **None** on the style question (R6). |
+| INV-94c | `specmanager-design.md` | **add** | `min:1, max:1` | `"none"` counts as answered; never ask again once `references` is set (R6). |
+| INV-94d | `specmanager-design.md` | **add** | `min:1, max:1` | Step 4 passes the recorded style references (or `none`) to the designer (R6). |
+| INV-94e | `specmanager-loop.md` | **add** | `min:1, max:1` | Round 1 asks only when the feature looks UI-facing and `references` is `null` (R6). |
+| INV-94f | `specmanager-loop.md` | **add** | `min:1, max:1` | `"none"` counts as answered (R6). |
+| INV-94g | `specmanager-loop.md` | **add** | `min:1, max:1` | The designer dispatch passes the recorded style references from `design_style()` (R6). |
+
+---
+
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
 
 1. **Architecture's `INV-1`, `INV-2`, `INV-4`, `INV-6`, `INV-7`, `INV-11` site counts are
