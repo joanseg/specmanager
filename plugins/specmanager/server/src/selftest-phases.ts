@@ -20,6 +20,7 @@ import {
   getSpecSlice,
   matchPhaseHeading,
 } from "./core/index.js";
+import { PolishFileSchema } from "./core/types.js";
 
 // A plan whose first phase carries a full UI check block between its exit test
 // and the next phase heading.
@@ -224,6 +225,19 @@ async function main(): Promise<void> {
   assert(screensSlice.uiCheck!.cells.length === 8, "the block parses to its full matrix");
   const apiSlice = (await getSpecSlice(uiPlan.id, "api", root))!;
   assert(apiSlice.planSection!.startsWith("## Phase api") && apiSlice.uiCheck === null, "the next phase parses on its own, with no UI check");
+
+  // 12. A polish phase carries kind "polish" and rolls up like a build phase;
+  //     an empty or missing polish file parses to empty rounds and backlog.
+  const pol = await createFeature("Polish kind", root);
+  await createTask({ featureId: pol.id, title: "P1", phase: "polish-core", complexity: 1 }, root);
+  await setPhaseMeta(pol.id, "polish-core", { testCommand: "none", kind: "polish" }, root);
+  const polPhase = (await listPhases(pol.id, root))[0]!;
+  assert(polPhase.kind === "polish" && polPhase.status === "todo", "a polish phase keeps kind polish and builds like build");
+  assert((await getNextPhase(pol.id, root))?.name === "polish-core", "getNextPhase returns an open polish phase");
+  const empty = PolishFileSchema.parse({});
+  assert(empty.rounds.length === 0 && empty.backlog.length === 0, "{} parses as { rounds: [], backlog: [] }");
+  const round = PolishFileSchema.parse({ rounds: [{ phase: "core", run: "r1", createdAt: "t", suggestions: [{ id: "p1", rank: 1, reason: "x", screenshots: ["a.png"] }] }] });
+  assert(round.rounds[0]!.picked === null && round.rounds[0]!.polishPhase === null, "an undecided round defaults picked and polishPhase to null");
 
   console.log("\nAll Phase 7.A assertions passed.");
   console.log(`Inspect the tmp project at: ${root}`);
