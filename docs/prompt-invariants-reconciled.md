@@ -237,7 +237,7 @@ already pinned, so `min == max` stands for all three and no row was edited.
 
 ---
 
-## Part M — `INV-91`…`INV-94`: minimal UIs
+## Part M — `INV-91`…`INV-97`: minimal UIs and review polish
 
 **Feature:** `feat-specmanager-minimal-uis-review-polish-and-split-lessons`, phase `minimal` ·
 **Prompt tasks:** `task-007` (`e6be16e`), `task-008` (`b38dbb7`), `task-009` (`f27b816`),
@@ -288,6 +288,69 @@ already at their maxima; no Part M edit touches the text they count.
 | INV-94e | `specmanager-loop.md` | **add** | `min:1, max:1` | Round 1 asks only when the feature looks UI-facing and `references` is `null` (R6). |
 | INV-94f | `specmanager-loop.md` | **add** | `min:1, max:1` | `"none"` counts as answered (R6). |
 | INV-94g | `specmanager-loop.md` | **add** | `min:1, max:1` | The designer dispatch passes the recorded style references from `design_style()` (R6). |
+
+### Part M, continued — `INV-95`…`INV-97`: review polish
+
+**Phase** `polish` · **Prompt tasks:** `task-019` (`81bf223`), `task-020` (`6b2e29b`),
+`task-021` (`2e4ff4c`), plus the run fix in `e7cc045` · recorded by `task-022` (row 2.10).
+
+Same conventions as above: every row is single-file, `min:1, max:1` at today's count, one row
+per clause that can be deleted on its own. In the harness they are built by `polishRows()`,
+which letters them in order. The harness's mutation pass turns every row red. `INV-95f`,
+`INV-96m` and `INV-97n` were also checked on disk: deleting the clause failed the row, and
+restoring it with `git checkout` passed.
+
+**Run fix (owner-approved).** Step 7c's planner dispatch didn't pass the evidence run that
+`record_polish({ polishPhase })` needs, so the planner read it from the `r<n>` folder in the
+screenshot paths. Step 7c now passes the run (`evidence.run`), and polish mode records
+`run: <the evidence run passed in the prompt>`. The path inference is gone. Neither edit adds a
+`basedOn` line to `planner.md`, so `INV-11` stays at its cap of 9. `INV-37` and `INV-41` count
+other files and are untouched.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-95a | `polisher.md` | **add** | `min:1, max:1` | Frontmatter `model: inherit`: no pinned model (R9). |
+| INV-95b | `polisher.md` | **add** | `min:1, max:1` | Frontmatter `tools: Read, Glob, Grep`: read-only (R9). |
+| INV-95c | `polisher.md` | **add** | `min:1, max:1` | `disallowedTools` lists Write, Edit, NotebookEdit, Bash, Agent and the SpecManager MCP tools (R9). |
+| INV-95d | `polisher.md` | **add** | `min:1, max:1` | Its scope is only the PNGs the manifest names (R9). |
+| INV-95e | `polisher.md` | **add** | `min:1, max:1` | It never captures a new screenshot (R9). |
+| INV-95f | `polisher.md` | **add** | `min:1, max:1` | At most 8 suggestions (R10). |
+| INV-95g | `polisher.md` | **add** | `min:1, max:1` | Each `reason` is one line of at most 160 characters (R10). |
+| INV-95h | `polisher.md` | **add** | `min:1, max:1` | Each suggestion cites at least one manifest screenshot (R10). |
+| INV-95i | `polisher.md` | **add** | `min:1, max:1` | Never change the verdict (R11). |
+| INV-95j | `polisher.md` | **add** | `min:1, max:1` | Fees, consent and legal text stay visible; never hidden, disclosed or shrunk (R3). |
+| INV-96a | `specmanager-build.md` | **add** | `min:1, max:1` | A `pass` runs step 7c, then step 8 (R11). |
+| INV-96b | `specmanager-build.md` | **add** | `min:1, max:1` | 7c runs only after a `pass` with `complete: true` and empty `blocking` and `conflicts`; otherwise skipped (R9). |
+| INV-96c | `specmanager-build.md` | **add** | `min:1, max:1` | Nothing in 7c reaches `record_ui_evidence`, re-opens the review or stops the phase (R11). |
+| INV-96d | `specmanager-build.md` | **add** | `min:1, max:1` | 7c dispatches `subagent_type: "polisher"` (R9). |
+| INV-96e | `specmanager-build.md` | **add** | `min:1, max:1` | Suggestions are saved with `record_polish({ …, suggestions })` (R10). |
+| INV-96f | `specmanager-build.md` | **add** | `min:1, max:1` | One polisher re-dispatch on error, then skip polish (R11). |
+| INV-96g | `specmanager-build.md` | **add** | `min:1, max:1` | A `null` round or an empty round asks the owner nothing (R15). |
+| INV-96h | `specmanager-build.md` | **add** | `min:1, max:1` | One round per phase: a later pass's suggestions go to the backlog (R15). |
+| INV-96i | `specmanager-build.md` | **add** | `min:1, max:1` | The pick is one `AskUserQuestion` call with `multiSelect: true` (R12). |
+| INV-96j | `specmanager-build.md` | **add** | `min:1, max:1` | Ranks 1–4 in question A, 5–8 in question B only when there are more than 4 (R12). |
+| INV-96k | `specmanager-build.md` | **add** | `min:1, max:1` | The pick is saved with `record_polish({ …, picked })` (R12). |
+| INV-96l | `specmanager-build.md` | **add** | `min:1, max:1` | Picks go to the planner with `Mode: polish` on its own line (R13). |
+| INV-96m | `specmanager-build.md` | **add** | `min:1, max:1` | The planner dispatch passes the run (`evidence.run`) (R13; the run fix). |
+| INV-96n | `specmanager-build.md` | **add** | `min:1, max:1` | The owner's pick is the approval; no doc is reopened or approved (R14). |
+| INV-96o | `specmanager-build.md` | **add** | `min:1, max:1` | Don't: polish never touches the verdict, `record_ui_evidence` or the advance (R11). |
+| INV-96p | `specmanager-build.md` | **add** | `min:1, max:1` | The 6d build log records polish picks (plan 2.8). |
+| INV-96q | `specmanager-build.md` | **add** | `min:1, max:1` | The step 9 report covers polish (plan 2.8). |
+| INV-97a | `planner.md` | **add** | `min:1, max:1` | Polish mode starts on `Mode: polish` (R13). |
+| INV-97b | `planner.md` | **add** | `min:1, max:1` | The prompt carries the evidence run (R13; the run fix). |
+| INV-97c | `planner.md` | **add** | `min:1, max:1` | Never `AskUserQuestion`, `set_status` or `create_document` (R14). |
+| INV-97d | `planner.md` | **add** | `min:1, max:1` | Amend in order PRD → Architecture → Design → Plan (R14). |
+| INV-97e | `planner.md` | **add** | `min:1, max:1` | Each doc is written with `baseVersion: <its version>` (R14). |
+| INV-97f | `planner.md` | **add** | `min:1, max:1` | The Design `sm-note` goes immediately before `sm-open-questions` (R13). |
+| INV-97g | `planner.md` | **add** | `min:1, max:1` | Screens are not redrawn (R13). |
+| INV-97h | `planner.md` | **add** | `min:1, max:1` | The appended phase is `## Phase polish-<source phase> — Polish` (R13). |
+| INV-97i | `planner.md` | **add** | `min:1, max:1` | Its tasks carry `phase: "polish-<source phase>"` (R13). |
+| INV-97j | `planner.md` | **add** | `min:1, max:1` | `set_phase_meta` with `kind: "polish"` (R13). |
+| INV-97k | `planner.md` | **add** | `min:1, max:1` | `record_polish` names `polishPhase` (R13). |
+| INV-97l | `planner.md` | **add** | `min:1, max:1` | `record_polish` uses the run passed in the prompt (R13; the run fix). |
+| INV-97m | `planner.md` | **add** | `min:1, max:1` | A `write_document` version conflict stops and names the doc (R14). |
+| INV-97n | `planner.md` | **add** | `min:1, max:1` | A re-run resumes from the first doc with no polish amendment (R14). |
+| INV-97o | `planner.md` | **add** | `min:1, max:1` | Don't: every amended doc after the PRD passes `basedOn` (R14). |
 
 ---
 
