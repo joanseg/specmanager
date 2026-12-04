@@ -57,6 +57,9 @@ import {
   handoffStudyItems,
   listLessons,
   matchLessons,
+  draftUpstream,
+  recordUpstream,
+  UpstreamOutcomeSchema,
 } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 
@@ -504,6 +507,29 @@ server.registerTool(
     try {
       const { lessons, malformed } = await listLessons(PROJECT_DIR);
       return ok({ lessons: matchLessons(lessons, { repo, paths }), malformed });
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "upstream_lessons",
+  {
+    title: "Draft or record upstream SpecManager lessons",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Without `record`: draft an issue for the plugin repo from the feature's walkthrough `### SpecManager lessons`, scrubbed of project names, paths, emails and URLs; `text` re-checks the owner's edited body. Returns { repo, already, title, body, count, leaks } — `repo` is plugin.json `repository`, `already` the recorded outcome or null, and a non-empty `leaks` blocks the send. With `record`: store the outcome once in tasks.json meta.upstreamLessons ({ outcome, at, issueUrl? }); `sent` requires the created issue's `issueUrl`, `declined` (owner said no) and `unavailable` (gh missing or not signed in) take none; a second record for the feature is refused. This tool never sends anything itself.",
+    inputSchema: z.object({
+      featureId: z.string(),
+      text: z.string().optional(),
+      record: z.object({ outcome: UpstreamOutcomeSchema, issueUrl: z.string().optional() }).optional(),
+    }),
+  },
+  async ({ featureId, text: body, record }) => {
+    try {
+      if (record) return ok(await recordUpstream(featureId, record, PROJECT_DIR));
+      return ok(await draftUpstream(featureId, body, PROJECT_DIR));
     } catch (err) {
       return fail((err as Error).message);
     }

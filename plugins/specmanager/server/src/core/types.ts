@@ -242,9 +242,22 @@ export type PhaseMeta = z.infer<typeof PhaseMetaSchema>;
 
 // Optional `blocked` note surfaced by the Stop-gate iteration cap (R1 AC2).
 // Keyed by phase name; cleared when the phase is re-entered and rebuilt.
+// Upstream lessons (R21–R23): the one-time outcome of offering a feature's
+// SpecManager lessons to the plugin repo. `issueUrl` is set only when `sent`.
+export const UpstreamOutcomeSchema = z.enum(["sent", "declined", "unavailable"]);
+export type UpstreamOutcome = z.infer<typeof UpstreamOutcomeSchema>;
+
+export const UpstreamRecordSchema = z.object({
+  outcome: UpstreamOutcomeSchema,
+  at: z.string(),
+  issueUrl: z.string().optional(),
+});
+export type UpstreamRecord = z.infer<typeof UpstreamRecordSchema>;
+
 export const TasksMetaSchema = z.object({
   phases: z.record(z.string(), PhaseMetaSchema).default({}),
   blocked: z.record(z.string(), z.string()).default({}),
+  upstreamLessons: UpstreamRecordSchema.optional(),
 });
 export type TasksMeta = z.infer<typeof TasksMetaSchema>;
 

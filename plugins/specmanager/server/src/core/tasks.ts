@@ -13,6 +13,8 @@ import {
   TasksFile,
   TasksFileSchema,
   TasksMeta,
+  UpstreamRecord,
+  UpstreamRecordSchema,
 } from "./types.js";
 import { projectRoot, stageDir } from "./paths.js";
 import { nowIso, taskId } from "./ids.js";
@@ -128,6 +130,22 @@ export async function setPhaseBlocked(
   file.meta.blocked[phase] = reason;
   await writeTasksFile(featureId, file, root);
   events.emit({ type: "task.updated", taskId: `phase:${phase}`, featureId });
+}
+
+/** Write `meta.upstreamLessons` once; a second record for the feature is refused (R22). */
+export async function setUpstreamLessons(
+  featureId: string,
+  record: UpstreamRecord,
+  root = projectRoot()
+): Promise<UpstreamRecord> {
+  const file = await readTasksFile(featureId, root);
+  const prior = file.meta.upstreamLessons;
+  if (prior) {
+    throw new Error(`upstream lessons already recorded for ${featureId}: ${prior.outcome} at ${prior.at}`);
+  }
+  file.meta.upstreamLessons = UpstreamRecordSchema.parse(record);
+  await writeTasksFile(featureId, file, root);
+  return file.meta.upstreamLessons;
 }
 
 export interface CreateTaskInput {

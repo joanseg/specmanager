@@ -9,15 +9,11 @@ import { fileURLToPath } from "node:url";
 import { listDocuments } from "./documents.js";
 import { findFeatureById } from "./features.js";
 import { parseLessonLine } from "./lessons.js";
-import { projectRoot, stageDir } from "./paths.js";
+import { projectRoot } from "./paths.js";
 import { scanDeclaredRepos } from "./repos.js";
-
-/** A past send, read from tasks.json `meta.upstreamLessons` (written by task-036). */
-export interface UpstreamRecord {
-  sentAt: string;
-  url: string | null;
-  count: number;
-}
+import { readTasksMeta, setUpstreamLessons } from "./tasks.js";
+import { nowIso } from "./ids.js";
+import { UpstreamOutcome, UpstreamRecord } from "./types.js";
 
 export interface UpstreamDraft {
   repo: string | null;
@@ -134,18 +130,29 @@ export async function pluginRepository(): Promise<string | null> {
   }
 }
 
-/** The seam for task-036: reads `meta.upstreamLessons` from the raw tasks.json, or null. */
+/** The feature's recorded upstream outcome (`meta.upstreamLessons`), or null. */
 export async function readUpstreamRecord(
-  slug: string,
+  featureId: string,
   root = projectRoot()
 ): Promise<UpstreamRecord | null> {
-  try {
-    const raw = await fs.readFile(path.join(stageDir(slug, "plan", root), "tasks.json"), "utf8");
-    const rec = JSON.parse(raw)?.meta?.upstreamLessons;
-    return rec && typeof rec.sentAt === "string" ? (rec as UpstreamRecord) : null;
-  } catch {
-    return null;
-  }
+  return (await readTasksMeta(featureId, root)).upstreamLessons ?? null;
+}
+
+/**
+ * Record the outcome of offering the lessons upstream, once per feature (R22, R23):
+ * `sent` needs the created issue's `issueUrl`; `declined` and `unavailable` take none.
+ */
+export async function recordUpstream(
+  featureId: string,
+  input: { outcome: UpstreamOutcome; issueUrl?: string },
+  root = projectRoot()
+): Promise<UpstreamRecord> {
+  if (!(await findFeatureById(featureId, root))) throw new Error(`feature not found: ${featureId}`);
+  if (input.outcome === "sent" && !input.issueUrl) throw new Error("issueUrl is required when outcome is sent");
+  if (input.outcome !== "sent" && input.issueUrl) throw new Error(`issueUrl is only recorded when outcome is sent`);
+  const record: UpstreamRecord = { outcome: input.outcome, at: nowIso() };
+  if (input.issueUrl) record.issueUrl = input.issueUrl;
+  return setUpstreamLessons(featureId, record, root);
 }
 
 /** Draft the upstream issue for a feature's SpecManager lessons; `text` re-checks an owner edit. */
@@ -170,7 +177,7 @@ export async function draftUpstream(
   const body = text ?? bullets.map((b) => scrubLesson(b, names)).join("\n");
   return {
     repo: await pluginRepository(),
-    already: await readUpstreamRecord(feature.slug, root),
+    already: await readUpstreamRecord(featureId, root),
     title: `Lessons from a SpecManager build (${bullets.length} ${bullets.length === 1 ? "item" : "items"})`,
     body,
     count: bullets.length,
