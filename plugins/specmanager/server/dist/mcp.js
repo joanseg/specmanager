@@ -5,6 +5,7 @@ import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
 import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, } from "./core/index.js";
+import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
 function text(payload) {
@@ -107,10 +108,30 @@ server.registerTool("create_document", {
         return fail(err.message);
     }
 });
+server.registerTool("design_style", {
+    title: "Read or record design style references and word budget",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Read the owner's style references and the per-screen word budget from the style block in ./docs/DESIGN.md. With no `set`, reads only: `references` is null when the owner was never asked, \"none\" when they answered None, else a list of image paths or website URLs; `wordBudget` defaults to 40 (`budgetSource: \"default\"`). With `set`, records `references` and/or `wordBudget` (a positive integer); unspecified fields keep their current value. Creates DESIGN.md first when it is missing.",
+    inputSchema: z.object({
+        set: z
+            .object({
+            references: z.union([z.array(z.string().min(1)), z.literal("none")]).optional(),
+            wordBudget: z.number().int().positive().optional(),
+        })
+            .optional(),
+    }),
+}, async ({ set }) => {
+    try {
+        return ok(set ? await writeStylePrefs(set, PROJECT_DIR) : await readStylePrefs(PROJECT_DIR));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
 server.registerTool("create_design_brief", {
     title: "Create a draft design brief",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    description: "Create a draft design doc (stacked high-fi screen mockups) in the design stage. Body is one self-contained HTML document — rendered screens + explanatory notes. Wraps create_document with stage=\"design\", defangs any `---` at column 0 (gray-matter collision), and rejects bodies larger than 5MB. Writes to design/mockups.html.",
+    description: "Create a draft design doc (stacked high-fi screen mockups) in the design stage. Body is one self-contained HTML document — rendered screens + explanatory notes. Wraps create_document with stage=\"design\", defangs any `---` at column 0 (gray-matter collision), and rejects bodies larger than 5MB. When the body carries `<meta name=\"sm-word-budget\" content=\"<n>\">`, refuses it if any `sm-screen` has more than <n> visible words (text inside `[data-sm-exempt]` and `[data-sm-disclosed]` excluded), one line per screen: `screen <n> \"<title>\": <w> words > budget <b>`; on success the ack adds `wordBudget` and `screens` (n, title, words). No meta ⇒ no check. Writes to design/mockups.html.",
     inputSchema: z.object({
         featureId: z.string(),
         title: z.string().min(1),
@@ -123,18 +144,24 @@ server.registerTool("create_design_brief", {
     if (bytes > DESIGN_BRIEF_MAX_BYTES) {
         return fail(`design brief body is ${bytes} bytes — cap is ${DESIGN_BRIEF_MAX_BYTES}. Refer to large screenshots by repo-relative path instead of inlining as data: URIs.`);
     }
+    const clean = sanitizeDesignBriefBody(body);
+    const budget = checkMockupBudget(clean);
+    if (budget && budget.over.length > 0) {
+        return fail(`mockup over its word budget — cut text and call again:\n${budget.over.join("\n")}`);
+    }
     try {
         const d = await createDocument({
             featureId,
             stage: "design",
             title,
-            body: sanitizeDesignBriefBody(body),
+            body: clean,
             dependsOn,
             basedOn,
             generatedBy: "agent",
         }, PROJECT_DIR);
         await writeManifest(PROJECT_DIR);
-        return ok(docAck(d));
+        const ack = docAck(d);
+        return ok(budget ? { ...ack, wordBudget: budget.wordBudget, screens: budget.screens } : ack);
     }
     catch (err) {
         return fail(err.message);

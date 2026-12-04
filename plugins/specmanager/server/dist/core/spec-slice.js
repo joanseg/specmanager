@@ -10,6 +10,7 @@ import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
 import { nextEvidenceRun, parseUiCheck } from "./ui-evidence.js";
+import { mockupWordBudget, screenWordCounts } from "./word-budget.js";
 /**
  * Match a plan.md phase heading and return the phase name it declares.
  *
@@ -156,12 +157,12 @@ function planSectionFor(planBody, phase) {
         return null;
     return lines.slice(start, end).join("\n").trimEnd();
 }
-const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
+export const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
 // An `sm-note` section, but never the trailing `sm-open-questions` note.
 const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'](?![^"']*\bsm-open-questions\b)[^"']*\bsm-note\b[^"']*["'][^>]*>/i;
 const H2_RE = /<h2\b[^>]*>([\s\S]*?)<\/h2>/i;
 /** Inner HTML to plain text: tags dropped, common entities decoded, whitespace collapsed. */
-function plainText(html) {
+export function plainText(html) {
     return html
         .replace(/<[^>]*>/g, "")
         .replace(/&nbsp;/g, " ")
@@ -196,11 +197,17 @@ async function designFor(uiCheck, featureId, root) {
     const [doc] = await listDocuments({ featureId, stage: "design" }, root);
     if (!doc)
         return null;
+    const counts = screenWordCounts(doc.body);
     return {
         docId: doc.frontmatter.id,
         filePath: doc.filePath,
         status: doc.frontmatter.status,
-        screens: indexDesignScreens(doc.body),
+        wordBudget: mockupWordBudget(doc.body),
+        screens: indexDesignScreens(doc.body).map((s, i) => ({
+            ...s,
+            words: counts[i]?.words ?? 0,
+            exempt: counts[i]?.exempt ?? [],
+        })),
     };
 }
 /** True when `p` exists on disk. */

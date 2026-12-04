@@ -138,6 +138,10 @@ async function validateCases() {
     assert(ok.cells.length === 1 && ok.mockups[0].image === "mockup--1.png", "a well-formed manifest validates");
     const noIssues = { ...manifest([cell()]), cells: [{ ...cell(), issues: undefined }] };
     assert(validateManifest(noIssues, runDir).cells[0].issues.length === 0, "issues default to []");
+    assert(validateManifest(manifest([cell({ words: 23 })]), runDir).cells[0].words === 23, "a cell with words parses and keeps the count");
+    assert(validateManifest(manifest([cell()]), runDir).cells[0].words === undefined, "a cell without words still parses (words optional)");
+    assert(validateManifest(manifest([cell({ words: null })]), runDir).cells[0].words === null, "a cell with words: null parses");
+    throws(() => validateManifest(manifest([cell({ words: -1 })]), runDir), /Invalid UI evidence manifest/, "a negative word count throws");
     throws(() => validateManifest({ run: "r1" }, runDir), /Invalid UI evidence manifest/, "a schema error throws");
     throws(() => validateManifest(manifest([cell()], { run: "r2" }), runDir), /does not match the run folder/, "a run name other than the folder's throws");
     throws(() => validateManifest(manifest([cell({ reached: null })]), runDir), /must say how it was reached/, "a captured cell with no `reached` throws (R5)");

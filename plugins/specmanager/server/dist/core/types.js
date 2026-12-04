@@ -209,6 +209,8 @@ export const UiEvidenceCellSchema = z.object({
         .nullable(),
     uncaptured: z.string().min(1).nullable(),
     issues: z.array(UiIssueSchema).default([]),
+    /** Visible, non-exempt words the reviewer counted on this cell (R4). */
+    words: z.number().int().nonnegative().nullable().optional(),
 });
 // `manifest.json` in a run folder; written only by `record_ui_evidence`.
 export const UiEvidenceManifestSchema = z.object({
