@@ -28,6 +28,7 @@ import {
   pidFilePath,
   projectRoot,
   readDocumentById,
+  readPolish,
   reapStalePid,
   removePidFile,
   resolveEvidenceFile,
@@ -268,6 +269,17 @@ export async function startBoardServer(opts: {
       return readFile(full);
     }
   );
+
+  // Polish record (read-only): suggestion rounds and the backlog. Thumbnails use
+  // the evidence PNG route above.
+  app.get<{ Params: { id: string } }>("/api/features/:id/polish", async (req, reply) => {
+    const features = await listFeatures(root);
+    if (!features.some((f) => f.id === req.params.id)) {
+      reply.code(404);
+      return { error: "feature not found" };
+    }
+    return readPolish(req.params.id, root);
+  });
 
   app.post<{
     Params: { id: string };

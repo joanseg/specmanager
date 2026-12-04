@@ -13,6 +13,7 @@ import {
   createDocument,
   createResearchDoc,
   createTask,
+  featureDir,
   initProject,
   nextEvidenceRun,
   pidFilePath,
@@ -294,6 +295,39 @@ async function evidenceChecks(board: BoardServer, port: number, root: string): P
   );
   const unknownChecks = await call<{ error: string }>(`${board.url}/api/features/feat-nope/ui-checks`);
   assert(unknownChecks.status === 404, "GET ui-checks for an unknown feature → 404");
+
+  await polishChecks(board, root, f.id, f.slug);
+}
+
+/** Polish route: 404 for an unknown feature, empty default with no file, the file's rounds otherwise. */
+async function polishChecks(board: BoardServer, root: string, id: string, slug: string): Promise<void> {
+  const url = `${board.url}/api/features/${id}/polish`;
+  const unknown = await call<{ error: string }>(`${board.url}/api/features/feat-nope/polish`);
+  assert(unknown.status === 404, "GET polish for an unknown feature → 404");
+
+  const empty = await call<{ rounds: unknown[]; backlog: unknown[] }>(url);
+  assert(
+    empty.status === 200 && JSON.stringify(empty.json) === JSON.stringify({ rounds: [], backlog: [] }),
+    "GET polish with no polish.json → { rounds: [], backlog: [] }"
+  );
+
+  const suggestion = { id: "p1", rank: 1, reason: "Tighten the header gap", screenshots: ["ready--light--390.png"] };
+  await fs.writeFile(
+    path.join(featureDir(slug, root), "polish.json"),
+    JSON.stringify({
+      rounds: [{ phase: "ui", run: "r1", createdAt: "2026-12-01T00:00:00.000Z", suggestions: [suggestion] }],
+    })
+  );
+  const filled = await call<{ rounds: Array<{ run: string; picked: unknown; suggestions: unknown[] }>; backlog: unknown[] }>(url);
+  assert(
+    filled.status === 200 &&
+      filled.json.rounds.length === 1 &&
+      filled.json.rounds[0]!.run === "r1" &&
+      filled.json.rounds[0]!.picked === null &&
+      JSON.stringify(filled.json.rounds[0]!.suggestions) === JSON.stringify([suggestion]) &&
+      filled.json.backlog.length === 0,
+    "GET polish returns the file's rounds with schema defaults filled"
+  );
 }
 
 /**
