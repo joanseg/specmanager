@@ -47,6 +47,12 @@ automatically**; invoking it is the opt-in.
      round 1 left a PRD-critical gap.
    - **UI-facing is always asked** (or inferred from the interview): the
      Design decision depends on it.
+   - **Style references — asked once per project.** Before round 1 call
+     `design_style()`. When the feature looks UI-facing and `references` is
+     `null`, round 1 also asks for image paths or website URLs whose look the
+     owner likes, with **None** as an option. Record the answer with
+     `design_style({ set: { references } })` — a list, or `"none"`, which
+     counts as answered. Skip records nothing.
    - **Every question offers "skip / decide for me".** Choosing it ends
      refinement; remaining gaps become **Assumptions**.
    - Assemble the **refined-intent block**, passed verbatim to every stage
@@ -92,8 +98,9 @@ automatically**; invoking it is the opt-in.
    - **UI-facing** → after Architecture is approved,
      `Agent({ subagent_type: "designer", prompt })` with the feature
      id/title/slug, PRD id + version, Architecture id + version, the extra
-     context, and `No attachments; proceed without a design reference.` The
-     designer writes via `create_design_brief`. Approve before Plan.
+     context, and the recorded style references from `design_style()` — or,
+     when there are none, `No attachments; proceed without a design reference.`
+     The designer writes via `create_design_brief`. Approve before Plan.
    - **Not UI-facing** → create nothing; the plan gate is satisfied by absence.
 9. **Plan.** `Agent({ subagent_type: "planner", prompt })` with the feature
    id/title/slug, the Architecture id, the PRD id, the Design id + version (or
