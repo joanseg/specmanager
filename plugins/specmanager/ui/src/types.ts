@@ -272,6 +272,37 @@ export interface PhaseEvidence {
   runs: EvidenceRun[];
 }
 
+/** Mirrors the server's polish schemas (`core/types.ts`, `polish.json`). */
+export interface PolishSuggestion {
+  id: string;
+  rank: number;
+  reason: string;
+  /** PNG names from the round's run evidence folder. */
+  screenshots: string[];
+}
+
+export interface PolishRound {
+  phase: string;
+  run: string;
+  createdAt: string;
+  suggestions: PolishSuggestion[];
+  /** Picked suggestion ids; null while waiting for the owner's pick. */
+  picked: string[] | null;
+  decidedAt: string | null;
+  polishPhase: string | null;
+}
+
+export interface BacklogItem extends PolishSuggestion {
+  phase: string;
+  run: string;
+  createdAt: string;
+}
+
+export interface PolishFile {
+  rounds: PolishRound[];
+  backlog: BacklogItem[];
+}
+
 export type WsEvent =
   | { type: "feature.created"; featureId: string }
   | { type: "study.created"; studyId: string }

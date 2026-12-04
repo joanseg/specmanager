@@ -6,6 +6,7 @@ import {
   HandoffResult,
   PhaseEvidence,
   PhaseUiCheck,
+  PolishFile,
   ResearchDocFull,
   Stage,
   Study,
@@ -111,6 +112,13 @@ export async function fetchUiChecks(featureId: string): Promise<PhaseUiCheck[]> 
   const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/ui-checks`);
   if (!res.ok) throw new Error(`/api/features/${featureId}/ui-checks → ${res.status}`);
   return (await res.json()) as PhaseUiCheck[];
+}
+
+/** The feature's polish record: suggestion rounds and the backlog. */
+export async function fetchPolish(featureId: string): Promise<PolishFile> {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/polish`);
+  if (!res.ok) throw new Error(`/api/features/${featureId}/polish → ${res.status}`);
+  return (await res.json()) as PolishFile;
 }
 
 /** URL of one evidence PNG (a capture or a mockup) in a run folder. */

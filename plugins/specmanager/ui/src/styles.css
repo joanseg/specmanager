@@ -2379,6 +2379,102 @@ label.handoff-item { cursor: pointer; }
 .ev-tile-link { display: block; border-radius: 6px; max-width: 100%; }
 .ev-tile-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 
+/* Polish suggestions: between the summary band and the state blocks. No new
+ * colours; the pill mixes --tertiary like .banner--warn. Rank in px (display
+ * 22px), thumbnails at the narrow mockup size, 96px tall at true aspect. */
+.pol {
+  padding: 1.1rem 1.25rem 1.25rem;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.pol__head { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+.pol__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.07rem;
+  letter-spacing: -0.005em;
+}
+.pol__pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.786rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pol__pill--wait {
+  color: var(--tertiary);
+  border-color: color-mix(in srgb, var(--tertiary) 55%, transparent);
+  background: color-mix(in srgb, var(--tertiary) 10%, transparent);
+}
+.pol__sub {
+  margin: 0.4rem 0 0.85rem;
+  font-size: 0.857rem;
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+}
+.pol__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-container-low);
+}
+.pol__item { border-top: 1px solid var(--outline-variant); }
+.pol__item:first-child { border-top: 0; }
+.pol__item--open { background: var(--surface-container); }
+.sug {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.7rem 1rem 0.7rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sug:hover { background: var(--surface-container); }
+.sug:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.sug__rank {
+  flex: 0 0 44px;
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--outline);
+}
+.sug__reason {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 0.93rem;
+  line-height: 1.45;
+  color: var(--on-surface);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.sug__thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+.sug__thumb {
+  display: block;
+  height: 96px;
+  width: auto;
+  border-radius: 5px;
+  background: var(--surface-container);
+  box-shadow: 0 0 0 1px var(--outline-variant);
+}
+.sug__caret { width: 14px; text-align: center; font-size: 0.786rem; color: var(--on-surface-variant); }
+
 /* Issue rows: severity, run-wide number (no pins), text, affected cells in mono. */
 .ev-issues {
   list-style: none;

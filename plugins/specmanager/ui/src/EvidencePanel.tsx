@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchEvidence, fetchUiChecks } from "./api";
+import { fetchEvidence, fetchPolish, fetchUiChecks } from "./api";
 import {
   CellTone,
   CoverageStrip,
@@ -14,7 +14,8 @@ import {
 } from "./evidenceParts";
 import { EmptyEvidence, LegacyNote, LoadingEvidence, UnknownTarget } from "./EvidenceNotices";
 import { StateBlocks, stateViews } from "./EvidenceStates";
-import { EvidenceRun, FeatureRow, PhaseEvidence, PhaseUiCheck, UiCheck, UiVerdict } from "./types";
+import PolishList, { roundFor } from "./PolishList";
+import { EvidenceRun, FeatureRow, PhaseEvidence, PhaseUiCheck, PolishFile, UiCheck, UiVerdict } from "./types";
 
 interface EvidencePanelProps {
   featureId: string;
@@ -42,11 +43,16 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [polish, setPolish] = useState<PolishFile | null>(null);
 
   useEffect(() => {
     Promise.all([fetchUiChecks(featureId), fetchEvidence(featureId)])
       .then(([checks, evidence]) => setData({ checks, evidence }))
       .catch((e: Error) => setError(e.message));
+    // A failed polish fetch hides the section; it never replaces the evidence error.
+    fetchPolish(featureId)
+      .then(setPolish)
+      .catch(() => setPolish(null));
   }, [featureId]);
 
   useEffect(() => {
@@ -62,6 +68,7 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
   const runs = data?.evidence.find((p) => p.phase === phase)?.runs ?? [];
   const latest = runs[runs.length - 1];
   const current = runs.find((r) => r.run === picked) ?? latest;
+  const round = current ? roundFor(polish, phase, current.run) : null;
 
   return (
     <div className="panel-backdrop" onClick={onClose}>
@@ -96,6 +103,7 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
                 <div className="banner banner--warn ev-banner">{needsYouLine(check, current)}</div>
               )}
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
+              {round && <PolishList featureId={featureId} round={round} />}
               {check && !check.matrix && <LegacyNote />}
               <StateBlocks
                 featureId={featureId}
