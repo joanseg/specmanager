@@ -9,7 +9,7 @@ import { findFeatureById } from "./features.js";
 import { listPhases } from "./phases.js";
 import { RUN_RE, readManifest } from "./ui-evidence.js";
 import { PolishFileSchema, PolishSuggestionSchema } from "./types.js";
-import type { PolishFile, PolishRound, PolishSuggestion } from "./types.js";
+import type { BacklogItem, PolishFile, PolishRound, PolishSuggestion } from "./types.js";
 
 export const POLISH_FILE = "polish.json";
 export const MAX_SUGGESTIONS = 8;
@@ -91,8 +91,10 @@ async function runScreenshots(slug: string, phase: string, run: string, root: st
  * Record a polish step for one source phase (R9, R10, R12, R13).
  *
  * - `suggestions`: validated against the run's manifest, then saved as the phase's round.
- * - `picked`: the owner's picks (ids from the round); sets `decidedAt`.
- * - `polishPhase`: the phase the planner appended for the picks.
+ *   One round per feature path (R15): on a `kind: "polish"` phase, or a phase that
+ *   already has a round, they go to the read-only `backlog` instead (`round: null`).
+ * - `picked`: the owner's picks (ids from the round); sets `decidedAt`. Once only.
+ * - `polishPhase`: the phase the planner appended for the picks. Once only.
  *
  * Throws on an unknown feature or phase, a malformed run, or invalid input.
  */
@@ -112,41 +114,49 @@ export async function recordPolish(
 
   const file = polishPath(feature.slug, root);
   const record = await readFile(file);
-  let round = record.rounds.find((r) => r.phase === phase) ?? null;
+  const hasRound = record.rounds.some((r) => r.phase === phase);
+  const toBacklog = input.suggestions !== undefined && (hasRound || phases.find((p) => p.name === phase)?.kind === "polish");
   let backlogged = 0;
 
   if (input.suggestions !== undefined) {
     const shots = await runScreenshots(feature.slug, phase, run, root);
     const suggestions = validateSuggestions(input.suggestions, shots);
-    // Seam (task-015): a `kind: "polish"` phase, or one that already has a round,
-    // routes `suggestions` to `backlog` instead.
-    if (round) throw new Error(`Phase "${phase}" already has a polish round`);
-    round = {
-      phase,
-      run,
-      createdAt: new Date().toISOString(),
-      suggestions,
-      picked: null,
-      decidedAt: null,
-      polishPhase: null,
-    };
-    record.rounds.push(round);
+    if (toBacklog) {
+      const createdAt = new Date().toISOString();
+      const items: BacklogItem[] = suggestions.map((s) => ({ ...s, phase, run, createdAt }));
+      record.backlog.push(...items);
+      backlogged = items.length;
+    } else {
+      record.rounds.push({
+        phase,
+        run,
+        createdAt: new Date().toISOString(),
+        suggestions,
+        picked: null,
+        decidedAt: null,
+        polishPhase: null,
+      });
+    }
   }
 
+  const current = record.rounds.find((r) => r.phase === phase) ?? null;
+
   if (input.picked !== undefined) {
-    if (!round) throw new Error(`Phase "${phase}" has no polish round to pick from`);
-    const ids = new Set(round.suggestions.map((s) => s.id));
+    if (!current) throw new Error(`Phase "${phase}" has no polish round to pick from`);
+    if (current.picked !== null) throw new Error(`Phase "${phase}" polish round was already picked`);
+    const ids = new Set(current.suggestions.map((s) => s.id));
     const unknown = input.picked.filter((id) => !ids.has(id));
     if (unknown.length) throw new Error(`Unknown polish ids: ${unknown.join(", ")}`);
-    round.picked = [...new Set(input.picked)];
-    round.decidedAt = new Date().toISOString();
+    current.picked = [...new Set(input.picked)];
+    current.decidedAt = new Date().toISOString();
   }
 
   if (input.polishPhase !== undefined) {
-    if (!round) throw new Error(`Phase "${phase}" has no polish round`);
-    round.polishPhase = input.polishPhase;
+    if (!current) throw new Error(`Phase "${phase}" has no polish round`);
+    if (current.polishPhase !== null) throw new Error(`Phase "${phase}" polish phase is already set`);
+    current.polishPhase = input.polishPhase;
   }
 
   await fs.writeFile(file, JSON.stringify(record, null, 2) + "\n", "utf8");
-  return { path: file, round, backlogged };
+  return { path: file, round: toBacklog ? null : current, backlogged };
 }
