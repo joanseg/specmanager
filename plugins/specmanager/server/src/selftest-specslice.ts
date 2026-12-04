@@ -26,7 +26,9 @@ import {
   matchPhaseHeading,
   indexHeadings,
   indexDesignScreens,
+  syncDesignMd,
 } from "./core/index.js";
+import { readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`FAIL: ${msg}`);
@@ -160,6 +162,23 @@ const MOCKUPS = [
   '<section class="sm-note sm-open-questions"><h2>Open questions</h2></section>',
   "</body></html>",
 ].join("\n");
+
+// Mockups fixture with a word budget: screen 1 has 4 counted words, an exempt
+// paragraph and a <style>; screen 2 has 2 counted words, a disclosed panel with
+// an exempt span nested inside it, and a <script>.
+const BUDGET_MOCKUPS = [
+  "<!doctype html><html><head><meta name=\"sm-word-budget\" content=\"12\"></head><body>",
+  '<section class="sm-screen"><style>.x { color: red }</style><h1>Pay now</h1><p>Total ten</p>',
+  "  <p data-sm-exempt>Terms apply to <b>every</b> payment.</p></section>",
+  '<section class="sm-note"><h2>Pay</h2></section>',
+  '<section class="sm-screen"><p>Done here</p><script>var a = "x y z";</script>',
+  "  <div data-sm-disclosed><p>More help</p><span data-sm-exempt>Nested exempt</span></div></section>",
+  '<section class="sm-note"><h2>Done</h2></section>',
+  "</body></html>",
+].join("\n");
+
+const STYLE_START = "<!-- specmanager:style:start -->";
+const STYLE_END = "<!-- specmanager:style:end -->";
 
 async function main(): Promise<void> {
   // ── Anchor resolution (pure, in-memory) ─────────────────────────────────────
@@ -439,6 +458,40 @@ async function main(): Promise<void> {
   await createTask({ featureId: plainDesign.id, title: "ui work", phase: "ui", complexity: 1 }, root);
   const plainSlice = (await getSpecSlice(plainDesign.id, "ui", root))!;
   assert(plainSlice.design !== null && plainSlice.design.screens.length === 0, "a Design doc with no sm-screen sections ⇒ screens: []");
+
+  // ── Word budget (R4, R5) ────────────────────────────────────────────────────
+
+  assert(uiSlice.design!.wordBudget === null, "a mockup without the sm-word-budget meta ⇒ design.wordBudget: null");
+  assert(uiSlice.design!.screens[1]!.words === 1 && uiSlice.design!.screens[1]!.exempt.length === 0, "screens still carry words and exempt without the meta");
+
+  const budgeted = await createFeature("Budgeted design", root);
+  await createDocument({ featureId: budgeted.id, stage: "plan", title: "UI plan", body: UI_PLAN }, root);
+  await createDocument({ featureId: budgeted.id, stage: "design", title: "UI design", body: BUDGET_MOCKUPS }, root);
+  await createTask({ featureId: budgeted.id, title: "ui work", phase: "ui", complexity: 1 }, root);
+  const budgetSlice = (await getSpecSlice(budgeted.id, "ui", root))!;
+  assert(budgetSlice.design!.wordBudget === 12, "design.wordBudget is the mockup's sm-word-budget meta");
+  assert(
+    budgetSlice.design!.screens.map((s) => s.words).join(",") === "4,2",
+    "words exclude exempt, disclosed (nested too), script and style text"
+  );
+  assert(
+    budgetSlice.design!.screens[0]!.exempt.join("|") === "Terms apply to every payment." &&
+      budgetSlice.design!.screens[1]!.exempt.length === 0,
+    "exempt lists each outermost exempt element's text; disclosed text is not listed"
+  );
+
+  // The style block lives outside the managed design block: a refresh leaves it byte-identical.
+  await writeStylePrefs({ references: ["linear.app", "stripe.com/checkout"], wordBudget: 25 }, root);
+  const styleBlock = (md: string) => md.slice(md.indexOf(STYLE_START), md.indexOf(STYLE_END) + STYLE_END.length);
+  const beforeRefresh = styleBlock(await fs.readFile(uiSlice.designMd.path, "utf8"));
+  await syncDesignMd(root, { mode: "refresh" });
+  const afterRefresh = await fs.readFile(uiSlice.designMd.path, "utf8");
+  assert(beforeRefresh.length > STYLE_START.length && styleBlock(afterRefresh) === beforeRefresh, "the style block survives sync_design_md refresh untouched");
+  const prefs = await readStylePrefs(root);
+  assert(
+    prefs.wordBudget === 25 && prefs.budgetSource === "design-md" && Array.isArray(prefs.references) && prefs.references.length === 2,
+    "style prefs read back the same after a refresh"
+  );
 
   console.log("\nAll R6 spec-slice assertions passed.");
   console.log(`Inspect the tmp project at: ${root}`);

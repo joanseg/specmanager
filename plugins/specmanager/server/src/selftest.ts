@@ -27,7 +27,10 @@ import {
   writeManifest,
   furthestStage,
   createTask,
+  listDocuments,
+  stageDir,
 } from "./core/index.js";
+import { checkMockupBudget } from "./core/word-budget.js";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -547,6 +550,52 @@ async function main(): Promise<void> {
     count(claudeMd7, "<!-- specmanager:start -->") === 1 &&
       count(claudeMd7, "<!-- specmanager:end -->") === 1,
     "embedded specmanager marker in the section keeps exactly one marker pair"
+  );
+
+  // 13. Word budget (R4) — create_design_brief's refusal, mirrored: sanitize,
+  // checkMockupBudget, refuse before createDocument when any screen is over.
+  const designBrief = async (featureId: string, body: string) => {
+    const clean = sanitizeDesignBriefBody(body);
+    const budget = checkMockupBudget(clean);
+    if (budget && budget.over.length > 0) return { refused: budget.over, budget };
+    const d = await createDocument({ featureId, stage: "design", title: "Mockups", body: clean, generatedBy: "agent" }, root);
+    return { refused: null, budget, doc: d };
+  };
+  const mockup = (meta: string, words: string) =>
+    [
+      `<!doctype html><html><head>${meta}</head><body>`,
+      `<section class="sm-screen"><h1>Pay</h1><p data-sm-exempt>Legal text that is exempt from the count.</p></section>`,
+      `<section class="sm-note"><h2>Checkout</h2></section>`,
+      `<section class="sm-screen"><p>${words}</p><div data-sm-disclosed><p>Hidden help text behind a tap.</p></div></section>`,
+      `<section class="sm-note"><h2>Long screen</h2></section>`,
+      `</body></html>`,
+    ].join("\n");
+  const fiveWords = "one two three four five";
+  const budgetFeature = await createFeature("Budgeted mockups", root);
+  const designDocs = () => listDocuments({ featureId: budgetFeature.id, stage: "design" }, root);
+  const overRes = await designBrief(budgetFeature.id, mockup('<meta name="sm-word-budget" content="4">', fiveWords));
+  assert(
+    overRes.refused?.length === 1 && overRes.refused[0] === 'screen 2 "Long screen": 5 words > budget 4',
+    "an over-budget mockup is refused with one line per screen over budget (exempt and disclosed text not counted)"
+  );
+  assert((await designDocs()).length === 0, "a refused mockup writes no design doc");
+  let mockupsOnDisk = true;
+  await fs
+    .access(path.join(stageDir(budgetFeature.slug, "design", root), "mockups.html"))
+    .catch(() => (mockupsOnDisk = false));
+  assert(!mockupsOnDisk, "a refused mockup leaves no mockups.html on disk");
+
+  const noMetaRes = await designBrief(budgetFeature.id, mockup("", `${fiveWords} ${fiveWords} ${fiveWords}`));
+  assert(noMetaRes.refused === null && noMetaRes.budget === null, "a mockup without the budget meta is not checked");
+  assert((await designDocs()).length === 1, "a mockup without the budget meta is written unchanged");
+
+  const withinFeature = await createFeature("Within budget", root);
+  const withinRes = await designBrief(withinFeature.id, mockup('<meta name="sm-word-budget" content="5">', fiveWords));
+  assert(
+    withinRes.refused === null &&
+      withinRes.budget!.wordBudget === 5 &&
+      withinRes.budget!.screens.map((s) => `${s.n}:${s.title}:${s.words}`).join("|") === "1:Checkout:1|2:Long screen:5",
+    "a mockup at its budget is accepted and reports per-screen words"
   );
 
   console.log("\nAll Phase 1 assertions passed.");
