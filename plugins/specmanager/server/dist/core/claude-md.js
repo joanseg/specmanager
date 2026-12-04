@@ -5,6 +5,7 @@ import { isFeatureShipped } from "./shipped.js";
 import { scanDeclaredRepos } from "./repos.js";
 import { listDocuments } from "./documents.js";
 import { indexHeadings, resolveArchitectureRefs } from "./spec-slice.js";
+import { listLessons } from "./lessons.js";
 import { STAGE } from "./types.js";
 const START = "<!-- specmanager:start -->";
 const END = "<!-- specmanager:end -->";
@@ -104,6 +105,26 @@ async function gitStrategySection(root, titles) {
     const note = `_From ${feature} — phase ${fm.phase ?? "default"} walkthrough (${fm.id})._`;
     return body ? [note, "", body] : [note];
 }
+export const LESSON_INDEX_MAX = 20;
+/**
+ * The `### Project lessons` index (R19): newest `LESSON_INDEX_MAX` lessons, one
+ * line each, then a `+N more` count line. Malformed entries never appear, and a
+ * line carrying a `specmanager:` marker is dropped so it cannot break the block.
+ * Null when there are no lessons.
+ */
+async function lessonIndexSection(root) {
+    const { lessons } = await listLessons(root);
+    if (lessons.length === 0)
+        return null;
+    const lines = lessons
+        .slice(0, LESSON_INDEX_MAX)
+        .map((l) => `- ${l.title} — ${l.repo} ${l.paths.map((p) => `\`${p}\``).join(", ")} (${l.docId})`)
+        .filter((l) => !l.includes("specmanager:"));
+    const more = lessons.length - LESSON_INDEX_MAX;
+    if (more > 0)
+        lines.push(`- +${more} more — get_lessons`);
+    return [...lines, "", "_Full text: get_lessons._"];
+}
 export async function renderBlock(root = projectRoot()) {
     const m = await buildManifest(root);
     const lines = [];
@@ -153,6 +174,13 @@ export async function renderBlock(root = projectRoot()) {
         lines.push("### Git strategy");
         lines.push("");
         lines.push(...git);
+    }
+    const lessonIndex = await lessonIndexSection(root);
+    if (lessonIndex) {
+        lines.push("");
+        lines.push("### Project lessons");
+        lines.push("");
+        lines.push(...lessonIndex);
     }
     lines.push("");
     lines.push("**Rules:** don't start a feature's tasks until its Plan is approved; treat ⚠️ stale docs as needing reconciliation.");

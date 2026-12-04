@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
-import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, } from "./core/index.js";
+import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
@@ -320,6 +320,39 @@ server.registerTool("get_spec_slice", {
     description: "Assemble the spec-compliance reviewer's slice for one phase: the phase's plan.md section, its task titles/notes, and the Architecture sections named in meta.architectureRefs (resolved by leading id-token or kebab-slug; name-matching fallback when refs are absent). When the phase's plan section carries a **UI check:** line it also returns uiCheck (the parsed block: platform, launch, matrix of states/themes/widths or null for a legacy one-line check, and the full cell list), design (the feature's Design doc id, filePath, status and mockup screen index, or null), designMd ({ path, exists }) and evidence (the next run folder { run, dir } the reviewer saves PNGs into); all four are null when there is no UI check. Returns { planSection, tasks, architecture, unresolvedRefs, fallbackUsed, uiCheck, design, designMd, evidence }, or null for an unknown phase. Called by /specmanager-build before dispatching the reviewer; pass it to the reviewer verbatim.",
     inputSchema: z.object({ featureId: z.string(), phase: z.string() }),
 }, async ({ featureId, phase }) => ok(await getSpecSlice(featureId, phase, PROJECT_DIR)));
+server.registerTool("get_lessons", {
+    title: "Get project lessons",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Project lessons parsed from every walkthrough's `### Project lessons`, newest first. `repo` keeps that repo's lessons only; `paths` (the files you will touch, repo-relative, leading `./` stripped) keeps lessons whose path is `.`, the exact file, or a directory prefix of one. Paths match only within the same repo: `paths` without `repo` returns no lessons. Repo alone ⇒ all of that repo's lessons; no query ⇒ all lessons. Returns { lessons, malformed } — malformed bullets are never matched.",
+    inputSchema: z.object({ repo: z.string().optional(), paths: z.array(z.string()).optional() }),
+}, async ({ repo, paths }) => {
+    try {
+        const { lessons, malformed } = await listLessons(PROJECT_DIR);
+        return ok({ lessons: matchLessons(lessons, { repo, paths }), malformed });
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("upstream_lessons", {
+    title: "Draft or record upstream SpecManager lessons",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Without `record`: draft an issue for the plugin repo from the feature's walkthrough `### SpecManager lessons`, scrubbed of project names, paths, emails and URLs; `text` re-checks the owner's edited body. Returns { repo, already, title, body, count, leaks } — `repo` is plugin.json `repository`, `already` the recorded outcome or null, and a non-empty `leaks` blocks the send. With `record`: store the outcome once in tasks.json meta.upstreamLessons ({ outcome, at, issueUrl? }); `sent` requires the created issue's `issueUrl`, `declined` (owner said no) and `unavailable` (gh missing or not signed in) take none; a second record for the feature is refused. This tool never sends anything itself.",
+    inputSchema: z.object({
+        featureId: z.string(),
+        text: z.string().optional(),
+        record: z.object({ outcome: UpstreamOutcomeSchema, issueUrl: z.string().optional() }).optional(),
+    }),
+}, async ({ featureId, text: body, record }) => {
+    try {
+        if (record)
+            return ok(await recordUpstream(featureId, record, PROJECT_DIR));
+        return ok(await draftUpstream(featureId, body, PROJECT_DIR));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
 server.registerTool("record_ui_evidence", {
     title: "Record a reviewer's UI evidence",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

@@ -29,6 +29,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
 import { initProject, createFeature, createDocument, setStatus, writeDocument, listDocuments, readDocumentById, } from "./core/index.js";
+import { renderBlock, LESSON_INDEX_MAX } from "./core/claude-md.js";
 // Mirror of MarkdownEditor.tsx's remarkStringifyOptionsCtx — keep in lockstep.
 const STRINGIFY_OPTIONS = {
     bullet: "-",
@@ -154,8 +155,39 @@ async function amendSequenceLeavesNothingStale() {
     assert(reread.body.includes("<!-- --- -->") && !/^---$/m.test(reread.body) && reread.body.includes("<p>below</p>"), "design body's column-0 --- comes back defanged, with the content below it intact");
     await fs.rm(root, { recursive: true, force: true });
 }
+/** The rendered block's `### Project lessons` lines, up to the next heading or block end. */
+function lessonSection(block) {
+    const lines = block.split("\n");
+    const start = lines.indexOf("### Project lessons");
+    if (start < 0)
+        return null;
+    const end = lines.findIndex((l, i) => i > start && (l.startsWith("**Rules:**") || l.startsWith("#")));
+    return lines.slice(start + 1, end);
+}
+/** R19: CLAUDE.md indexes the newest 20 lessons, counts the rest, and omits the section when there are none. */
+async function lessonIndexIsCapped() {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-lessons-"));
+    await initProject(root);
+    const feature = await createFeature("Lesson index", root);
+    assert(lessonSection(await renderBlock(root)) === null, "with 0 lessons the block has no Project lessons section");
+    const day = (n) => `2026-01-${String(n).padStart(2, "0")}`;
+    const bullets = Array.from({ length: LESSON_INDEX_MAX + 2 }, (_, i) => `- **Lesson ${i + 1}** · ${day(i + 1)} · repo-a · \`src/f${i + 1}.ts\` — Fact ${i + 1}.`);
+    const body = ["# Walkthrough", "", "## Lessons learned", "", "### Project lessons", "", ...bullets, "- not a lesson", ""].join("\n");
+    const wt = await createDocument({ featureId: feature.id, stage: "walkthrough", phase: "default", title: "Walkthrough", body }, root);
+    const id = wt.frontmatter.id;
+    const section = lessonSection(await renderBlock(root));
+    assert(section !== null, "with 22 lessons the block has a Project lessons section");
+    const entries = section.filter((l) => l.startsWith("- ") && !l.startsWith("- +"));
+    assert(entries.length === LESSON_INDEX_MAX, `the index lists exactly ${LESSON_INDEX_MAX} lessons (${entries.length})`);
+    assert(entries[0] === `- Lesson 22 — repo-a \`src/f22.ts\` (${id})` && entries[19] === `- Lesson 3 — repo-a \`src/f3.ts\` (${id})`, "index lines are newest first, in the `- <title> — <repo> `<paths>` (<docId>)` format");
+    assert(section.includes("- +2 more — get_lessons"), "the 2 lessons past the cap become one `- +2 more — get_lessons` line");
+    assert(!section.some((l) => l.includes("not a lesson")), "malformed entries are skipped");
+    assert(section.filter((l) => l.trim()).at(-1) === "_Full text: get_lessons._", "the section ends with `_Full text: get_lessons._`");
+    await fs.rm(root, { recursive: true, force: true });
+}
 async function main() {
     await amendSequenceLeavesNothingStale();
+    await lessonIndexIsCapped();
     const projectRoot = await findSpecsRoot();
     const specsDir = path.join(projectRoot, ".claude", "specs", "features");
     const files = await walkMarkdown(specsDir);
