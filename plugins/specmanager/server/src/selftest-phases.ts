@@ -239,6 +239,29 @@ async function main(): Promise<void> {
   const round = PolishFileSchema.parse({ rounds: [{ phase: "core", run: "r1", createdAt: "t", suggestions: [{ id: "p1", rank: 1, reason: "x", screenshots: ["a.png"] }] }] });
   assert(round.rounds[0]!.picked === null && round.rounds[0]!.polishPhase === null, "an undecided round defaults picked and polishPhase to null");
 
+  // 13. A polish phase appended after build (create_task, then set_phase_meta)
+  //     comes last and leaves the existing phase order unchanged (R13).
+  const app = await createFeature("Polish appended", root);
+  await createTask({ featureId: app.id, title: "Spike", phase: "spike", complexity: 1 }, root);
+  await createTask({ featureId: app.id, title: "Screens", phase: "screens", complexity: 2 }, root);
+  await createTask({ featureId: app.id, title: "API", phase: "api", complexity: 1 }, root);
+  await setPhaseMeta(app.id, "spike", { testCommand: "npm test", kind: "spike" }, root);
+  const before = (await listPhases(app.id, root)).map((p) => `${p.order}:${p.name}:${p.kind}`);
+  await createTask({ featureId: app.id, title: "Tighten header", phase: "screens-polish", complexity: 1 }, root);
+  await createTask({ featureId: app.id, title: "Trim copy", phase: "screens-polish", complexity: 1 }, root);
+  await setPhaseMeta(app.id, "screens-polish", { testCommand: "npm test", kind: "polish" }, root);
+  const after = await listPhases(app.id, root);
+  assert(
+    after.slice(0, before.length).map((p) => `${p.order}:${p.name}:${p.kind}`).join(",") === before.join(","),
+    "appending a polish phase leaves the existing phases' order and kinds unchanged"
+  );
+  const last = after[after.length - 1]!;
+  assert(
+    after.length === before.length + 1 && last.name === "screens-polish" && last.order === before.length,
+    "the polish phase comes last"
+  );
+  assert(last.kind === "polish" && last.taskCount === 2, "the appended phase has kind polish and its tasks");
+
   console.log("\nAll Phase 7.A assertions passed.");
   console.log(`Inspect the tmp project at: ${root}`);
 }
