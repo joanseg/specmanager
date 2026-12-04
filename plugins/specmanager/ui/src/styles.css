@@ -2474,6 +2474,26 @@ label.handoff-item { cursor: pointer; }
   box-shadow: 0 0 0 1px var(--outline-variant);
 }
 .sug__caret { width: 14px; text-align: center; font-size: 0.786rem; color: var(--on-surface-variant); }
+/* The open row: captures at the evidence tile size (.ev-tile, 236px), indented under the reason. */
+.pol__detail {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.2rem 1rem 0.6rem 60px;
+}
+.pol__links {
+  display: flex;
+  gap: 1.1rem;
+  flex-wrap: wrap;
+  padding: 0 1rem 0.9rem 60px;
+  font-size: 0.857rem;
+}
+.pol__links a { color: var(--primary); text-decoration: none; }
+.pol__links a:hover { text-decoration: underline; }
+.pol__links a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 2px; }
+@media (max-width: 760px) {
+  .pol__detail, .pol__links { padding-left: 14px; }
+}
 
 /* Issue rows: severity, run-wide number (no pins), text, affected cells in mono. */
 .ev-issues {

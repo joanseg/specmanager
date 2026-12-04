@@ -301,7 +301,7 @@ function IssueList({ issues, view }: { issues: NumberedIssue[]; view: StateView 
 }
 
 /** A lazy 236px-tall image at its true aspect; clicking opens it full size in a new tab. */
-function Tile({
+export function Tile({
   src,
   file,
   tone,

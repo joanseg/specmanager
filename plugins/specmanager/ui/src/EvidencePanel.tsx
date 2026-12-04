@@ -103,7 +103,7 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
                 <div className="banner banner--warn ev-banner">{needsYouLine(check, current)}</div>
               )}
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
-              {round && <PolishList featureId={featureId} round={round} />}
+              {round && <PolishList featureId={featureId} round={round} manifest={current.manifest} />}
               {check && !check.matrix && <LegacyNote />}
               <StateBlocks
                 featureId={featureId}
