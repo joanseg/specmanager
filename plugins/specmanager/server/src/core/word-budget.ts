@@ -13,7 +13,7 @@
 import fs from "node:fs/promises";
 import { designMdPath, projectRoot } from "./paths.js";
 import { syncDesignMd } from "./design-md.js";
-import { plainText, SCREEN_RE } from "./spec-slice.js";
+import { indexDesignScreens, plainText, SCREEN_RE } from "./spec-slice.js";
 
 export const DEFAULT_WORD_BUDGET = 40;
 
@@ -241,4 +241,23 @@ export function screenWordCounts(html: string): { n: number; words: number; exem
     const end = opens[i + 1]?.index ?? html.length;
     return { n: i + 1, ...walkScreen(html, start, end) };
   });
+}
+
+export interface MockupBudgetCheck {
+  wordBudget: number;
+  screens: { n: number; title: string; words: number }[];
+  /** One `screen <n> "<title>": <w> words > budget <b>` line per screen over budget. */
+  over: string[];
+}
+
+/** Each screen's count against the mockup's own budget meta; null when it has none. */
+export function checkMockupBudget(html: string): MockupBudgetCheck | null {
+  const wordBudget = mockupWordBudget(html);
+  if (wordBudget === null) return null;
+  const titles = indexDesignScreens(html);
+  const screens = screenWordCounts(html).map(({ n, words }) => ({ n, title: titles[n - 1]!.title, words }));
+  const over = screens
+    .filter((s) => s.words > wordBudget)
+    .map((s) => `screen ${s.n} "${s.title}": ${s.words} words > budget ${wordBudget}`);
+  return { wordBudget, screens, over };
 }

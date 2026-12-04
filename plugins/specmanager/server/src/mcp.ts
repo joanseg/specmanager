@@ -54,7 +54,7 @@ import {
   writeResearchDoc,
   handoffStudyItems,
 } from "./core/index.js";
-import { readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
+import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 
 const PROJECT_DIR =
   process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
@@ -227,7 +227,7 @@ server.registerTool(
     title: "Create a draft design brief",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     description:
-      "Create a draft design doc (stacked high-fi screen mockups) in the design stage. Body is one self-contained HTML document — rendered screens + explanatory notes. Wraps create_document with stage=\"design\", defangs any `---` at column 0 (gray-matter collision), and rejects bodies larger than 5MB. Writes to design/mockups.html.",
+      "Create a draft design doc (stacked high-fi screen mockups) in the design stage. Body is one self-contained HTML document — rendered screens + explanatory notes. Wraps create_document with stage=\"design\", defangs any `---` at column 0 (gray-matter collision), and rejects bodies larger than 5MB. When the body carries `<meta name=\"sm-word-budget\" content=\"<n>\">`, refuses it if any `sm-screen` has more than <n> visible words (text inside `[data-sm-exempt]` and `[data-sm-disclosed]` excluded), one line per screen: `screen <n> \"<title>\": <w> words > budget <b>`; on success the ack adds `wordBudget` and `screens` (n, title, words). No meta ⇒ no check. Writes to design/mockups.html.",
     inputSchema: z.object({
       featureId: z.string(),
       title: z.string().min(1),
@@ -243,13 +243,18 @@ server.registerTool(
         `design brief body is ${bytes} bytes — cap is ${DESIGN_BRIEF_MAX_BYTES}. Refer to large screenshots by repo-relative path instead of inlining as data: URIs.`
       );
     }
+    const clean = sanitizeDesignBriefBody(body);
+    const budget = checkMockupBudget(clean);
+    if (budget && budget.over.length > 0) {
+      return fail(`mockup over its word budget — cut text and call again:\n${budget.over.join("\n")}`);
+    }
     try {
       const d = await createDocument(
         {
           featureId,
           stage: "design",
           title,
-          body: sanitizeDesignBriefBody(body),
+          body: clean,
           dependsOn,
           basedOn,
           generatedBy: "agent",
@@ -257,7 +262,8 @@ server.registerTool(
         PROJECT_DIR
       );
       await writeManifest(PROJECT_DIR);
-      return ok(docAck(d));
+      const ack = docAck(d);
+      return ok(budget ? { ...ack, wordBudget: budget.wordBudget, screens: budget.screens } : ack);
     } catch (err) {
       return fail((err as Error).message);
     }
