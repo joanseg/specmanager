@@ -56,7 +56,14 @@ When you **synthesize** starter tokens (ladder tier 3, because DESIGN.md was thi
 
 ## Determine the screen set
 
-From the PRD flows, list every distinct screen/state the feature introduces — including empty, loading, and error states where they matter. Typically 2–6 screens. Don't pad; don't omit a state the user will actually hit. Show each state once: a light/dark or web/iOS twin only when it differs in more than colour.
+From the PRD flows, list every distinct screen/state the feature introduces — including empty, loading, and error states where they matter. Typically 2–6 screens. Don't pad; don't omit a state the user will actually hit. Show each state once: a light/dark or web/iOS twin only when it differs in more than colour. Each disclosed state (below) is its own screen.
+
+## Minimal UI
+
+- **Word budget.** Call `design_style()` before drawing and write its `wordBudget` into `<head>` as `<meta name="sm-word-budget" content="<n>">`. A screen's visible words, minus `data-sm-exempt` and `data-sm-disclosed` text, must not exceed it.
+- **One visible line per decision.** Anything more goes behind a tooltip, an expandable row or a bottom sheet; the screen's `sm-note` says which disclosure each detail uses.
+- **Disclosed states.** Draw each one (tooltip open, row expanded, sheet up) as its own `sm-screen`, with the detail wrapped in `data-sm-disclosed` and the note `<h2>` naming the state, e.g. "Fee row expanded".
+- **Exempt text.** Mark fees, consent and legal text `data-sm-exempt`. It is always visible and never disclosed.
 
 ## Produce the file
 
@@ -98,6 +105,8 @@ create_design_brief({
   basedOn: { "<prdId>": <prdVersion>, ...(archId ? { "<archId>": <archVersion> } : {}) }
 })
 ```
+
+If it refuses a screen as over budget (`screen <n> "<title>": <w> words > budget <b>`), cut that screen's text or move detail into a disclosed state, then call it again. Never raise the budget in the meta or mark ordinary copy exempt to pass.
 
 ## Don't
 - Don't write a prose "design brief" — design the actual screens. Notes are secondary to the mockups.
