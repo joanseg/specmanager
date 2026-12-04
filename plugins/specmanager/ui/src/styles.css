@@ -2424,6 +2424,7 @@ label.handoff-item { cursor: pointer; }
   overflow: hidden;
   background: var(--surface-container-low);
 }
+.pol__head + .pol__list { margin-top: 0.85rem; } /* "None picked" has no sub-line */
 .pol__item { border-top: 1px solid var(--outline-variant); }
 .pol__item:first-child { border-top: 0; }
 .pol__item--open { background: var(--surface-container); }
@@ -2474,6 +2475,45 @@ label.handoff-item { cursor: pointer; }
   box-shadow: 0 0 0 1px var(--outline-variant);
 }
 .sug__caret { width: 14px; text-align: center; font-size: 0.786rem; color: var(--on-surface-variant); }
+.pol__pill--picked {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.pol__pill--quiet { color: var(--on-surface-variant); border-color: var(--outline-variant); background: transparent; }
+.pol__link { color: var(--primary); text-decoration: none; }
+.pol__link:hover { text-decoration: underline; }
+.pol__link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 2px; }
+/* Signature: a picked row carries a 3px --primary rule, a --primary rank and a filled check. */
+.sug--picked { position: relative; }
+.sug--picked::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--primary);
+}
+.sug--picked .sug__rank { color: var(--primary); }
+.sug__tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+/* "n not picked": a quiet row whose rank column holds the caret. */
+.sug--fold { padding: 0.6rem 1rem 0.6rem 0; }
+.sug--fold .sug__rank { font-size: 12px; color: var(--on-surface-variant); }
+.sug--fold .sug__reason { font-size: 0.893rem; color: var(--on-surface-variant); }
 /* The open row: captures at the evidence tile size (.ev-tile, 236px), indented under the reason. */
 .pol__detail {
   display: flex;
