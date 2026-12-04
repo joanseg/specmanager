@@ -1,11 +1,56 @@
 import { useState } from "react";
 import { evidenceImageUrl } from "./api";
 import { Tile } from "./EvidenceStates";
-import { PolishFile, PolishRound, PolishSuggestion, UiEvidenceCell, UiEvidenceManifest } from "./types";
+import { BacklogItem, PolishFile, PolishRound, PolishSuggestion, UiEvidenceCell, UiEvidenceManifest } from "./types";
 
 /** The round recorded for this phase and run, if any; the section renders only for it. */
 export function roundFor(polish: PolishFile | null, phase: string, run: string): PolishRound | null {
   return polish?.rounds.find((r) => r.phase === phase && r.run === run) ?? null;
+}
+
+/** Backlog items found reviewing this phase and run (a polish phase, round already used), in rank order. */
+export function backlogFor(polish: PolishFile | null, phase: string, run: string): BacklogItem[] {
+  return (polish?.backlog ?? []).filter((b) => b.phase === phase && b.run === run).sort((a, b) => a.rank - b.rank);
+}
+
+/** Ideas found after the polish round: read-only rows under a quiet "Round used" pill (design screen 4). */
+export function BacklogList({
+  featureId,
+  phase,
+  run,
+  items,
+  manifest,
+}: {
+  featureId: string;
+  phase: string;
+  run: string;
+  items: BacklogItem[];
+  manifest: UiEvidenceManifest;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const url = (file: string): string => evidenceImageUrl(featureId, phase, run, file);
+  return (
+    <section className="pol" aria-labelledby="pol-backlog-title">
+      <div className="pol__head">
+        <h3 className="pol__title" id="pol-backlog-title">Backlog</h3>
+        <span className="pol__pill pol__pill--quiet">Round used</span>
+      </div>
+      <p className="pol__sub">Found after the polish round. Saved for later, not built.</p>
+      <ol className="pol__list">
+        {items.map((s) => (
+          <SuggestionRow
+            key={s.id}
+            suggestion={s}
+            picked={false}
+            open={openId === s.id}
+            onToggle={() => setOpenId(openId === s.id ? null : s.id)}
+            url={url}
+            manifest={manifest}
+          />
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 interface PolishListProps {
@@ -81,7 +126,8 @@ function SubLine({ round, featureId }: { round: PolishRound; featureId: string }
 }
 
 /** One ranked row: the whole row is a toggle; open, its thumbnails give way to the full-size detail (design screen 2).
- * A picked row carries the 3px --primary rule, a --primary rank and a filled check (design screen 3). */
+ * A picked row carries the 3px --primary rule, a --primary rank and a filled check (design screen 3).
+ * Once a thumbnail fails to load, the row shows a placeholder tile and no longer expands (design screen 4). */
 function SuggestionRow({
   suggestion,
   picked,
@@ -97,22 +143,46 @@ function SuggestionRow({
   url: (file: string) => string;
   manifest: UiEvidenceManifest;
 }) {
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const expandable = missing.size === 0;
+  const isOpen = open && expandable;
+  const content = (
+    <>
+      <span className="sug__rank">{suggestion.rank}</span>
+      {picked && <span className="sug__tick" role="img" aria-label="Picked">✓</span>}
+      <span className="sug__reason">{suggestion.reason}</span>
+      {!isOpen && (
+        <span className="sug__thumbs">
+          {suggestion.screenshots.map((file) =>
+            missing.has(file) ? (
+              <span key={file} className="sug__thumb sug__thumb--missing">Image no longer on disk</span>
+            ) : (
+              <img
+                key={file}
+                className="sug__thumb"
+                src={url(file)}
+                alt=""
+                loading="lazy"
+                onError={() => setMissing((m) => new Set(m).add(file))}
+              />
+            )
+          )}
+        </span>
+      )}
+      {expandable && <span className="sug__caret" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>}
+    </>
+  );
+  const cls = `sug${picked ? " sug--picked" : ""}`;
   return (
-    <li className={`pol__item${open ? " pol__item--open" : ""}`}>
-      <button type="button" className={`sug${picked ? " sug--picked" : ""}`} aria-expanded={open} onClick={onToggle}>
-        <span className="sug__rank">{suggestion.rank}</span>
-        {picked && <span className="sug__tick" role="img" aria-label="Picked">✓</span>}
-        <span className="sug__reason">{suggestion.reason}</span>
-        {!open && (
-          <span className="sug__thumbs">
-            {suggestion.screenshots.map((file) => (
-              <img key={file} className="sug__thumb" src={url(file)} alt="" loading="lazy" />
-            ))}
-          </span>
-        )}
-        <span className="sug__caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
-      </button>
-      {open && <SuggestionDetail suggestion={suggestion} manifest={manifest} url={url} />}
+    <li className={`pol__item${isOpen ? " pol__item--open" : ""}`}>
+      {expandable ? (
+        <button type="button" className={cls} aria-expanded={isOpen} onClick={onToggle}>
+          {content}
+        </button>
+      ) : (
+        <div className={`${cls} sug--static`}>{content}</div>
+      )}
+      {isOpen && <SuggestionDetail suggestion={suggestion} manifest={manifest} url={url} />}
     </li>
   );
 }

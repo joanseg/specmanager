@@ -14,7 +14,7 @@ import {
 } from "./evidenceParts";
 import { EmptyEvidence, LegacyNote, LoadingEvidence, UnknownTarget } from "./EvidenceNotices";
 import { StateBlocks, stateViews } from "./EvidenceStates";
-import PolishList, { roundFor } from "./PolishList";
+import PolishList, { BacklogList, backlogFor, roundFor } from "./PolishList";
 import { EvidenceRun, FeatureRow, PhaseEvidence, PhaseUiCheck, PolishFile, UiCheck, UiVerdict } from "./types";
 
 interface EvidencePanelProps {
@@ -69,6 +69,7 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
   const latest = runs[runs.length - 1];
   const current = runs.find((r) => r.run === picked) ?? latest;
   const round = current ? roundFor(polish, phase, current.run) : null;
+  const backlog = current ? backlogFor(polish, phase, current.run) : [];
 
   return (
     <div className="panel-backdrop" onClick={onClose}>
@@ -104,6 +105,15 @@ export default function EvidencePanel({ featureId, phase, feature, onClose, onOp
               )}
               <SummaryBand feature={feature} phase={phase} check={check} runs={runs} run={current} />
               {round && <PolishList featureId={featureId} round={round} manifest={current.manifest} />}
+              {backlog.length > 0 && (
+                <BacklogList
+                  featureId={featureId}
+                  phase={phase}
+                  run={current.run}
+                  items={backlog}
+                  manifest={current.manifest}
+                />
+              )}
               {check && !check.matrix && <LegacyNote />}
               <StateBlocks
                 featureId={featureId}
