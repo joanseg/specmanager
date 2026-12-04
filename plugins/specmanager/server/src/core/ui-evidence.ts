@@ -262,7 +262,7 @@ export async function recordUiEvidence(
 }
 
 /** A run folder's manifest, or null when absent or invalid. */
-async function readManifest(runDir: string): Promise<UiEvidenceManifest | null> {
+export async function readManifest(runDir: string): Promise<UiEvidenceManifest | null> {
   try {
     const raw = JSON.parse(await fs.readFile(path.join(runDir, MANIFEST_FILE), "utf8"));
     const parsed = UiEvidenceManifestSchema.safeParse(raw);
