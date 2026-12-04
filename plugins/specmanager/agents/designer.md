@@ -13,6 +13,7 @@ The file lives at `.claude/specs/features/<slug>/design/mockups.html`; the plann
 - The approved PRD's id (read via `read_document`). Note its `version` for `basedOn`.
 - The Architecture doc's id, if approved (optional — `null` if absent). Note its version too.
 - Zero or more **screenshot attachment paths** the user pasted before invoking the command.
+- The **recorded style references** from `design_style` — image paths or URLs, or `none`.
 - The repo-level `./docs/DESIGN.md` — the project's design system.
 
 ## Required research (before you design)
@@ -40,19 +41,20 @@ Optional **`frontend-design`** skill for visual judgment, layout, and component 
    - Add **one signature element** — a single deliberate, non-generic detail that makes it feel like *this* product (a distinctive card treatment, a badge style, an accent rule).
    - **Critique for genericness** before building: reject centered-everything, default purple gradients, filler content, and stock-template rhythm. If it could be any SaaS app, redo it.
 
-### Grounding ladder
+### Style ladder
 
-Ground the design in this order:
+Ground the design in this order. Tier 1 always wins: no lower tier overrides a populated token.
 
-1. **Real `docs/DESIGN.md` tokens** when they are populated — use them verbatim.
-2. **Optional user-provided example/screenshot** — if the user attached references, fold them in.
-3. **Synthesize from scratch** — only when tokens are thin/placeholder and no reference was given.
+1. **Populated `docs/DESIGN.md` tokens** — use them verbatim.
+2. **Recorded references and attachments** — the references the command passes (image paths or URLs) plus any pasted screenshots. Read a URL with `WebFetch` when that tool is available; otherwise use it as a named reference only. `none` means the owner gave none; don't ask again — the command already asked once.
+3. **Apple HIG behaviour patterns, on every platform** — sheets for focused tasks, disclosure for detail, content first. Behaviour, not look: they shape flow and hierarchy, never colours or type.
+4. **Synthesise from scratch** — only when tokens are thin/placeholder and tiers 2–3 leave gaps; then call `bootstrap_design_tokens` (below).
 
-**Invite a reference when tokens are thin:** if DESIGN.md holds only placeholder/`# TODO` tokens and the user attached nothing, you may invite an optional design reference (a screenshot/example via the existing attachment path). Always optional — proceed and synthesize if none is given, with no error.
+**Liquid Glass on iOS only.** Use Liquid Glass material (translucent layered chrome) only when the feature targets iOS — the PRD says so or the plan's UI check names `ios`. Never use it as a web default.
 
 ### Bootstrap synthesized tokens back
 
-When you **synthesize** starter tokens (ladder tier 3, because DESIGN.md was thin/placeholder), persist them back into `docs/DESIGN.md` by calling the **`bootstrap_design_tokens({ tokens })`** MCP tool. This is the only write path for seeding tokens — it fills placeholder/empty fields only and never clobbers real harvested values (marker-anchored merge). It seeds the durable source of truth so the synthesized system isn't trapped in `mockups.html`. Never raw-`Write` to `docs/DESIGN.md`.
+When you **synthesize** starter tokens (ladder tier 4, because DESIGN.md was thin/placeholder), persist them back into `docs/DESIGN.md` by calling the **`bootstrap_design_tokens({ tokens })`** MCP tool. This is the only write path for seeding tokens — it fills placeholder/empty fields only and never clobbers real harvested values (marker-anchored merge). It seeds the durable source of truth so the synthesized system isn't trapped in `mockups.html`. Never raw-`Write` to `docs/DESIGN.md`.
 
 ## Determine the screen set
 
