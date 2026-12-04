@@ -13,6 +13,7 @@
 import fs from "node:fs/promises";
 import { designMdPath, projectRoot } from "./paths.js";
 import { syncDesignMd } from "./design-md.js";
+import { plainText, SCREEN_RE } from "./spec-slice.js";
 
 export const DEFAULT_WORD_BUDGET = 40;
 
@@ -136,4 +137,108 @@ export async function writeStylePrefs(
   }
   await fs.writeFile(file, next, "utf8");
   return toPrefs(file, parseBlock(blockBody(next)!));
+}
+
+// ---------------------------------------------------------------------------
+// Mockup word counts (R3, R4). Regex tag walker, no DOM.
+
+const META_RE = /<meta\b[^>]*>/gi;
+const TAG_RE = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)\b[^>]*?(\/?)>/g;
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const RAW = new Set(["script", "style", "template"]);
+const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "code", "em", "i", "kbd", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time", "u", "var"]);
+
+function attr(tag: string, name: string): string | null {
+  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+}
+
+function hasFlag(tag: string, name: string): boolean {
+  return new RegExp(`\\s${name}(?=[\\s=/>])`, "i").test(tag);
+}
+
+/** The budget a mockup declares in `<meta name="sm-word-budget" content="<n>">`, or null. */
+export function mockupWordBudget(html: string): number | null {
+  for (const m of html.matchAll(META_RE)) {
+    if (attr(m[0], "name")?.toLowerCase() !== "sm-word-budget") continue;
+    const n = Number((attr(m[0], "content") ?? "").trim());
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+function countWords(text: string): number {
+  const t = plainText(text);
+  return t ? t.split(" ").length : 0;
+}
+
+interface Frame {
+  name: string;
+  skip: boolean;
+  /** The enclosing exempt subtree's text buffer; `owner` flushes it on close. */
+  buf: string[] | null;
+  owner: boolean;
+}
+
+/**
+ * Walk one `sm-screen` from just after its open tag until it closes (or `end`).
+ * Counted text excludes `[data-sm-exempt]`, `[data-sm-disclosed]` and raw-text
+ * elements; each outermost exempt subtree's text is returned in `exempt`.
+ */
+function walkScreen(html: string, start: number, end: number): { words: number; exempt: string[] } {
+  const counted: string[] = [];
+  const exempt: string[] = [];
+  const stack: Frame[] = [{ name: "section", skip: false, buf: null, owner: false }];
+  const top = () => stack[stack.length - 1]!;
+  const emit = (text: string) => {
+    const f = top();
+    if (!f.skip) counted.push(text);
+    else f.buf?.push(text);
+  };
+  const re = new RegExp(TAG_RE.source, "g");
+  re.lastIndex = start;
+  let pos = start;
+  let m: RegExpExecArray | null;
+  while (stack.length > 0 && (m = re.exec(html)) && m.index < end) {
+    if (!RAW.has(top().name)) emit(html.slice(pos, m.index));
+    pos = m.index + m[0].length;
+    const [tag, closing, rawName, selfClose] = m;
+    if (!rawName) continue;
+    const name = rawName.toLowerCase();
+    if (RAW.has(top().name) && name !== top().name) continue;
+    if (!INLINE.has(name)) emit(" ");
+    if (closing) {
+      const i = stack.map((f) => f.name).lastIndexOf(name);
+      if (i === -1) continue;
+      while (stack.length > i) {
+        const f = stack.pop()!;
+        if (f.owner) {
+          const t = plainText(f.buf!.join(""));
+          if (t) exempt.push(t);
+        }
+      }
+      continue;
+    }
+    if (VOID.has(name) || selfClose) continue;
+    const parent = top();
+    if (parent.skip) stack.push({ name, skip: true, buf: parent.buf, owner: false });
+    else if (hasFlag(tag, "data-sm-exempt")) stack.push({ name, skip: true, buf: [], owner: true });
+    else if (hasFlag(tag, "data-sm-disclosed")) stack.push({ name, skip: true, buf: null, owner: false });
+    else stack.push({ name, skip: false, buf: null, owner: false });
+  }
+  return { words: countWords(counted.join("")), exempt };
+}
+
+/**
+ * Per `sm-screen` (numbered as `indexDesignScreens` numbers them): the count of
+ * visible words outside `[data-sm-exempt]` and `[data-sm-disclosed]`, and the
+ * plain text of each exempt element.
+ */
+export function screenWordCounts(html: string): { n: number; words: number; exempt: string[] }[] {
+  const opens = [...html.matchAll(new RegExp(SCREEN_RE.source, "gi"))];
+  return opens.map((m, i) => {
+    const start = m.index! + m[0].length;
+    const end = opens[i + 1]?.index ?? html.length;
+    return { n: i + 1, ...walkScreen(html, start, end) };
+  });
 }

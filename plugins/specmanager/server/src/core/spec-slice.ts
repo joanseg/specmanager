@@ -237,13 +237,13 @@ export interface SpecSliceDesign {
   screens: { n: number; title: string }[];
 }
 
-const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
+export const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
 // An `sm-note` section, but never the trailing `sm-open-questions` note.
 const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'](?![^"']*\bsm-open-questions\b)[^"']*\bsm-note\b[^"']*["'][^>]*>/i;
 const H2_RE = /<h2\b[^>]*>([\s\S]*?)<\/h2>/i;
 
 /** Inner HTML to plain text: tags dropped, common entities decoded, whitespace collapsed. */
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return html
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/g, " ")
