@@ -352,6 +352,58 @@ other files and are untouched.
 | INV-97n | `planner.md` | **add** | `min:1, max:1` | A re-run resumes from the first doc with no polish amendment (R14). |
 | INV-97o | `planner.md` | **add** | `min:1, max:1` | Don't: every amended doc after the PRD passes `basedOn` (R14). |
 
+### Part M, continued — `INV-98`…`INV-103`: split lessons
+
+**Phase** `lessons` · **Prompt tasks:** snippet `656eb86`, `task-038` (`7913258`), `task-039`
+(`63904b1`), `task-040` (`daacff5`) · recorded by `task-041` (row 3.12).
+
+`INV-98` is snippet parity: the harness reads the block after the `---` line of
+`docs/agent-snippets/project-lesson.md` and counts it verbatim in its three carriers,
+`min == max == 3`. A carrier that drifts, or a snippet edited without its carriers, turns it red.
+Every other row is single-file, `min:1, max:1`, one per clause that can be deleted on its own,
+built by `polishRows()`. The mutation pass turns every row red. Checked on disk too: deleting the
+"A worktree with no origin…" line from `builder.md` failed `INV-98` (got 2), deleting the leaks
+clause failed `INV-103m`, deleting "untagged → Project lessons." failed `INV-99e`; restoring each
+with `git checkout` passed. No new `basedOn` line in `planner.md`, so `INV-11` stays within its
+cap of 9; `INV-37` and `INV-41` are untouched.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-98 | `walkthrough-writer.md` + `builder.md` + `planner.md` | **add** | `min:3, max:3` | The `project-lesson.md` block appears verbatim in all three carriers (R17). |
+| INV-99a | `walkthrough-writer.md` | **add** | `min:1, max:1` | `### Project lessons`, then `### SpecManager lessons` (R16). |
+| INV-99b | `walkthrough-writer.md` | **add** | `min:1, max:1` | Build-log events are sorted only by their tag (R20). |
+| INV-99c | `walkthrough-writer.md` | **add** | `min:1, max:1` | `[project]` → Project lessons (R20). |
+| INV-99d | `walkthrough-writer.md` | **add** | `min:1, max:1` | `[tool]` → SpecManager lessons (R20). |
+| INV-99e | `walkthrough-writer.md` | **add** | `min:1, max:1` | Untagged → Project lessons (R20). |
+| INV-99f | `walkthrough-writer.md` | **add** | `min:1, max:1` | Manual run: every lesson is a project lesson (R20). |
+| INV-99g | `walkthrough-writer.md` | **add** | `min:1, max:1` | Each project lesson is one fact in the canonical format (R17). |
+| INV-100a | `specmanager-walkthrough.md` | **add** | `min:1, max:1` | Manual run: lessons draw on commits and `meta.blocked` only (R20). |
+| INV-100b | `specmanager-walkthrough.md` | **add** | `min:1, max:1` | Manual run: no tags, every lesson under `### Project lessons` (R20). |
+| INV-101a | `builder.md` | **add** | `min:1, max:1` | `get_lessons` is in the frontmatter `tools:` (R18). |
+| INV-101b | `builder.md` | **add** | `min:1, max:1` | Call `get_lessons` with repo and files before the first edit (R18). |
+| INV-101c | `builder.md` | **add** | `min:1, max:1` | `repo` computed as in the entry; follow what comes back (R18). |
+| INV-102a | `planner.md` | **add** | `min:1, max:1` | Call `get_lessons` for the Affected-components paths (R18). |
+| INV-102b | `planner.md` | **add** | `min:1, max:1` | `repo` computed as in the entry (R18). |
+| INV-102c | `planner.md` | **add** | `min:1, max:1` | Cite matching lesson titles in the affected task's Notes (R18). |
+| INV-103a | `specmanager-build.md` | **add** | `min:1, max:1` | 6d: tag each line when written, never later (R20). |
+| INV-103b | `specmanager-build.md` | **add** | `min:1, max:1` | `[tool]` = friction from SpecManager itself (R20). |
+| INV-103c | `specmanager-build.md` | **add** | `min:1, max:1` | `[project]` = everything else (R20). |
+| INV-103d | `specmanager-build.md` | **add** | `min:1, max:1` | 8.3 passes the build log with its tags kept (R20). |
+| INV-103e | `specmanager-build.md` | **add** | `min:1, max:1` | 8.3: `[tool]` lines feed `### SpecManager lessons` (R20). |
+| INV-103f | `specmanager-build.md` | **add** | `min:1, max:1` | Step 8.3b exists: last phase only, never blocks (R21). |
+| INV-103g | `specmanager-build.md` | **add** | `min:1, max:1` | 8.3b runs only when `get_next_phase` returns `null` (R21). |
+| INV-103h | `specmanager-build.md` | **add** | `min:1, max:1` | Skip when `already` is non-null or `count === 0` (R21). |
+| INV-103i | `specmanager-build.md` | **add** | `min:1, max:1` | No repo or failing `gh` records `unavailable` (R23). |
+| INV-103j | `specmanager-build.md` | **add** | `min:1, max:1` | **Keep in walkthroughs** is the recommended answer (R21). |
+| INV-103k | `specmanager-build.md` | **add** | `min:1, max:1` | Keep or cancel records `declined` (R23). |
+| INV-103l | `specmanager-build.md` | **add** | `min:1, max:1` | Preview shows `title` and `body` verbatim (R22). |
+| INV-103m | `specmanager-build.md` | **add** | `min:1, max:1` | A non-empty `leaks` blocks the send until the re-check is clean (R22). |
+| INV-103n | `specmanager-build.md` | **add** | `min:1, max:1` | Open duplicates checked with `gh issue list` (R22). |
+| INV-103o | `specmanager-build.md` | **add** | `min:1, max:1` | A failed create records `unavailable` (R23). |
+| INV-103p | `specmanager-build.md` | **add** | `min:1, max:1` | The main session sends, never a builder; an issue, never a PR (R21). |
+| INV-103q | `specmanager-build.md` | **add** | `min:1, max:1` | The lessons stay in the walkthroughs and the pipeline continues (R23). |
+| INV-103r | `specmanager-build.md` | **add** | `min:1, max:1` | The step 9 report covers upstream lessons (R21). |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)

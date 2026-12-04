@@ -38,12 +38,16 @@
 // INV-94a…g for the design and loop commands' style-references question,
 // then INV-95a…j for the read-only polisher, INV-96a…q for build step 7c
 // (polish after the verdict, one round, the owner pick, the planner
-// dispatch) and INV-97a…o for the planner's polish mode.
+// dispatch) and INV-97a…o for the planner's polish mode, then INV-98 for
+// project-lesson snippet parity (3 carriers) and INV-99a…g, INV-100a/b,
+// INV-101a…c, INV-102a…c and INV-103a…r for the split lessons (tagged build
+// log, Project/SpecManager lessons, get_lessons, upstream step 8.3b).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
 // INV-79a…f, INV-81a…c, INV-85a/b, INV-86a…i, INV-87a…d, INV-88a…c, INV-89a…g, INV-90a…c,
-// INV-91a…h, INV-92a…k, INV-93a…i, INV-94a…g, INV-95a…j, INV-96a…q, INV-97a…o, and
+// INV-91a…h, INV-92a…k, INV-93a…i, INV-94a…g, INV-95a…j, INV-96a…q, INV-97a…o, INV-99a…g, INV-100a/b,
+// INV-101a…c, INV-102a…c, INV-103a…r, and
 // the pre-existing INV-15a/b)
 // because the reconciliation calls for one pattern per independently
 // deletable clause: a single whole-block pattern stays green when all but
@@ -82,17 +86,22 @@ const PLUGIN_ROOT = path.resolve(here, "..", ".."); // .../plugins/specmanager
 /** Plugin-root-relative path of the canonical P&L case method snippet. */
 const PL_CASE_METHOD_SNIPPET = "../../docs/agent-snippets/pl-case-method.md";
 
-/** The snippet's carried block: everything after its `---` line, minus the
+/** Plugin-root-relative path of the canonical project-lesson entry snippet. */
+const PROJECT_LESSON_SNIPPET = "../../docs/agent-snippets/project-lesson.md";
+
+/** A snippet's carried block: everything after its `---` line, minus the
  * one blank line that follows it, trailing whitespace trimmed. INV-78 counts
- * it in the snippet and in researcher.md. */
-function plCaseMethodBlock(): string {
-  const raw = readFileSync(path.join(PLUGIN_ROOT, PL_CASE_METHOD_SNIPPET), "utf8");
+ * the P&L block in the snippet and in researcher.md; INV-98 counts the
+ * project-lesson block in its three carriers. */
+function snippetBlock(relPath: string): string {
+  const raw = readFileSync(path.join(PLUGIN_ROOT, relPath), "utf8");
   const marker = "\n---\n\n";
   const at = raw.indexOf(marker);
-  if (at === -1) throw new Error(`FAIL: no \`---\` line in ${PL_CASE_METHOD_SNIPPET}`);
+  if (at === -1) throw new Error(`FAIL: no \`---\` line in ${relPath}`);
   return raw.slice(at + marker.length).trimEnd();
 }
-const PL_CASE_METHOD_BLOCK = plCaseMethodBlock();
+const PL_CASE_METHOD_BLOCK = snippetBlock(PL_CASE_METHOD_SNIPPET);
+const PROJECT_LESSON_BLOCK = snippetBlock(PROJECT_LESSON_SNIPPET);
 
 export interface PromptInvariant {
   /** Stable id, e.g. "INV-1". */
@@ -2176,10 +2185,96 @@ const INVARIANTS: PromptInvariant[] = [
       "in polish mode every amended doc after the PRD passes `basedOn`",
     ],
   ]),
+  // ---- Part M — INV-98…INV-103: split lessons ----
+  // INV-98 — project-lesson snippet parity. The block after the snippet's
+  // `---` line must appear verbatim in each of its three carriers
+  // (min == max == 3): a carrier that drifts from the snippet, or a snippet
+  // edited without its carriers, drops a carrier out of the count.
+  {
+    id: "INV-98",
+    what: "project-lesson snippet parity — the block after the snippet's `---` line appears verbatim in walkthrough-writer, builder and planner",
+    pattern: PROJECT_LESSON_BLOCK,
+    files: ["agents/walkthrough-writer.md", "agents/builder.md", "agents/planner.md"],
+    min: 3,
+    max: 3,
+  },
+  ...polishRows("INV-99", "agents/walkthrough-writer.md", [
+    [
+      "Project lessons, then SpecManager lessons, after Git strategy (R16)",
+      "Then **`### Project lessons`**, then **`### SpecManager lessons`**.",
+    ],
+    ["build-log events are sorted only by their tag (R20)", "Sort build-log events only by their tag:"],
+    ["`[project]` → Project lessons (R20)", "`[project]` → Project lessons"],
+    ["`[tool]` → SpecManager lessons (R20)", "MCP) → SpecManager lessons"],
+    ["untagged → Project lessons (R20)", "untagged → Project lessons."],
+    [
+      "a manual run makes every lesson a project lesson (R20)",
+      "Manual run (no build log): every lesson is a project lesson.",
+    ],
+    ["each project lesson is one fact in the canonical format (R17)", "Each project lesson is one fact, in this format:"],
+  ]),
+  ...polishRows("INV-100", "commands/specmanager-walkthrough.md", [
+    [
+      "a manual run's lessons draw on commits and `meta.blocked` only (R20)",
+      "its `## Lessons learned` draws on the phase commits and `meta.blocked` notes only",
+    ],
+    [
+      "a manual run puts every lesson under Project lessons (R20)",
+      "with no `[project]`/`[tool]` tags every lesson goes under `### Project lessons`",
+    ],
+  ]),
+  ...polishRows("INV-101", "agents/builder.md", [
+    ["the builder's tools include `get_lessons` (R18)", /^tools: .*mcp__plugin_specmanager_specmanager__get_lessons\b.*$/gm],
+    [
+      "the builder calls `get_lessons` with its repo and files before its first edit (R18)",
+      "Before your first edit, call `get_lessons({ repo, paths: <the files you will edit> })`",
+    ],
+    ["the builder computes `repo` as in the entry (R18)", "with `repo` computed as in the entry below, and follow what comes back."],
+  ]),
+  ...polishRows("INV-102", "agents/planner.md", [
+    [
+      "the planner calls `get_lessons` for the Affected-components paths (R18)",
+      "Call `get_lessons({ repo, paths: <the Architecture's Affected-components paths> })`",
+    ],
+    ["the planner computes `repo` as in the entry (R18)", "with `repo` computed as in the entry below; cite"],
+    [
+      "the planner cites matching lesson titles in task Notes (R18)",
+      "cite each matching lesson's title in the Notes of the task it affects.",
+    ],
+  ]),
+  ...polishRows("INV-103", "commands/specmanager-build.md", [
+    ["6d tags each log line as written, never later (R20)", "Tag each line when you write it, never later"],
+    ["`[tool]` is friction from SpecManager itself (R20)", "`[tool]` for friction from SpecManager itself"],
+    ["`[project]` is everything else (R20)", "`[project]` for everything else"],
+    ["8.3 passes the build log with its tags (R20)", "the step-6d build log, tags kept"],
+    ["8.3 routes `[tool]` lines to SpecManager lessons (R20)", "`[tool]` lines feed its `### SpecManager lessons`"],
+    ["8.3b exists: last phase only, never blocks (R21)", "**8.3b — Upstream lessons (last phase only; never blocks).**"],
+    ["8.3b runs only when no phase is left (R21)", "Run it only when `get_next_phase({ featureId })` now returns `null`."],
+    ["8.3b skips when already recorded or count 0 (R21)", "Skip silently when `already` is non-null or `count === 0`."],
+    [
+      "missing repo or failing gh records `unavailable` (R23)",
+      'If `repo` is null, `gh auth status` fails or `gh repo view <repo>` fails, record `upstream_lessons({ featureId, record: { outcome: "unavailable" } })`',
+    ],
+    ["Keep in walkthroughs is the recommended answer (R21)", "**Keep in walkthroughs** *(recommended)*"],
+    ["Keep or cancel records `declined` (R23)", "Keep or cancel records `declined`"],
+    ["Preview shows title and body verbatim (R22)", "show `title` and `body` verbatim"],
+    [
+      "a non-empty `leaks` blocks the send (R22)",
+      "a non-empty `leaks` blocks the send until the owner edits and the re-check is clean",
+    ],
+    ["open duplicates are checked with `gh issue list` (R22)", "`gh issue list --repo <repo> --state open"],
+    ["a failed create records `unavailable` (R23)", "a failed create records `unavailable`"],
+    ["the parent sends, never a builder; an issue, never a PR (R21)", "never a builder; an issue only, never a PR"],
+    [
+      "lessons stay in the walkthroughs and the pipeline continues (R23)",
+      "In every case the lessons stay in the walkthroughs and the pipeline continues.",
+    ],
+    ["the step 9 report covers upstream lessons (R21)", "**Upstream lessons (step 8.3b, last phase only):**"],
+  ]),
 ];
 
-/** Part M polish rows: one `min:1, max:1` single-file row per deletable
- * clause, lettered a, b, c… after `prefix`. */
+/** Part M single-file rows: one `min:1, max:1` row per deletable clause,
+ * lettered a, b, c… after `prefix`. */
 function polishRows(
   prefix: string,
   file: string,
