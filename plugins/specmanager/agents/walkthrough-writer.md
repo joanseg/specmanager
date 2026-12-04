@@ -51,6 +51,17 @@ Cap: ≤200 non-blank lines for the whole doc. The stakeholder guide is your doc
 
 It opens with **`### Git strategy`** (keep this exact heading — the managed CLAUDE.md block mirrors it and later builds read it): from the build log, the strategy proposed, what the user changed, and why — branch, base, commit granularity, message style, push policy. Manual run (no build log): derive the branch from the phase commits (`git branch --contains <sha>`) and the commit-message pattern, and say the proposal is unknown.
 
+Then **`### Project lessons`**, then **`### SpecManager lessons`**. Sort build-log events only by their tag: `[project]` → Project lessons, `[tool]` (friction from SpecManager itself — gate, slice, prompts, MCP) → SpecManager lessons, untagged → Project lessons. Manual run (no build log): every lesson is a project lesson. Each project lesson is one fact, in this format:
+
+**Project lesson entry.** One line per lesson:
+
+`- **<title, ≤8 words>** · <YYYY-MM-DD> · <repo> · \`<path>\`[, \`<path>\`…] — <one fact>`
+
+- `<repo>` is the last segment of `git remote get-url origin` without `.git`; with no origin, the basename of `git rev-parse --show-toplevel`.
+- Paths are repo-relative. A directory ends in `/`; `.` means the whole repo.
+- A worktree with no origin gets its own basename, so its lessons won't match the main checkout's.
+- SpecManager lessons are free bullets with no tags.
+
 ### Adapt to the project (don't hard-code SpecManager)
 
 Detect the project's real commands before writing: read `package.json` scripts / `CLAUDE.md` / build files and use *those* — never assume a fixed `npm run …` set. Include the plugin reinstall + `/reload-plugins` dance only when the feature under build is itself a Claude Code plugin; otherwise use that project's start/run/verify steps. The section structure (1–9) is constant; only the commands inside Build and Install/run change.
