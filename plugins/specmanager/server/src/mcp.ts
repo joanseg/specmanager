@@ -36,6 +36,8 @@ import {
   getSpecSlice,
   recordUiEvidence,
   getUiEvidence,
+  recordPolish,
+  PolishSuggestionSchema,
   setPhaseMeta,
   PhaseKindSchema,
   PrerequisiteSchema,
@@ -276,7 +278,7 @@ server.registerTool(
     title: "Replace a document body",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     description:
-      "Replace a document's body / metadata; bumps version. Pass baseVersion for optimistic concurrency.",
+      "Replace a document's body / metadata; bumps version. Pass baseVersion for optimistic concurrency. A design doc's body gets the same treatment as create_design_brief: refused over 5MB, `---` at column 0 defanged.",
     inputSchema: z.object({
       id: z.string(),
       body: z.string().optional(),
@@ -527,6 +529,31 @@ server.registerTool(
         boardPath: `/#/evidence/${encodeURIComponent(featureId)}/${encodeURIComponent(p.phase)}`,
       }))
     );
+  }
+);
+
+server.registerTool(
+  "record_polish",
+  {
+    title: "Record a polish step",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Record one polish step for a source phase in features/<slug>/polish.json — the only writer of polish.json. Pass at least one of: `suggestions` (the polisher's ranked list from evidence run `run`: ≤8 items, ids p1–p8, unique ranks, a one-line reason ≤160 chars, every screenshot a cell PNG in that run's manifest), `picked` (the owner's chosen ids from the round), `polishPhase` (the phase the planner appended for the picks). One round per phase: suggestions for a phase that already has a round, or for a `kind: \"polish\"` phase, go to the backlog. Returns { path, round, backlogged }.",
+    inputSchema: z.object({
+      featureId: z.string(),
+      phase: z.string().min(1),
+      run: z.string().regex(/^r[1-9]\d*$/),
+      suggestions: z.array(PolishSuggestionSchema).optional(),
+      picked: z.array(z.string()).optional(),
+      polishPhase: z.string().min(1).optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      return ok(await recordPolish(input, PROJECT_DIR));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
   }
 );
 
