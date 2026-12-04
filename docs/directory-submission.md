@@ -269,15 +269,16 @@ These are suggestions. You sign the form, so check each one against `plugins/spe
 | Portal question | Suggested answer | Why |
 |---|---|---|
 | Does the plugin read or store personal data? | **No.** It has no accounts and collects nothing about the person using it. If the form asks more broadly about user data or files, say: it reads and writes project documents (specs, tasks, a block in `CLAUDE.md`, `docs/DESIGN.md`) as files in the user's own repository, and nowhere else. | "Writes files in your project." and "Keeps small state files." Both bullets describe files on the user's machine only. |
-| Does it send data to services other than its declared connectors? | **No.** The plugin declares no remote connector; its one MCP server is a local program. | "Sends no data anywhere. The plugin makes no model or API calls of its own and has no telemetry or analytics." |
-| How long does it keep data? | **It keeps none.** Nothing reaches the publisher, so there is nothing to retain. The documents stay in the user's repository until the user deletes them. | "Sends no data anywhere." plus "Keeps small state files.", which lists the pidfile and the cache files under `.claude/specs/.cache/`, all local. |
+| Does it send data to services other than its declared connectors? | **No.** The plugin declares no remote connector; its one MCP server is a local program. | "Sends no data on its own. The plugin makes no model or API calls of its own and has no telemetry or analytics." The one opt-in exception is described in the free-text facts below. |
+| How long does it keep data? | **It keeps none.** Nothing reaches the publisher, so there is nothing to retain. The documents stay in the user's repository until the user deletes them. | "Sends no data on its own." plus "Keeps small state files.", which lists the pidfile and the cache files under `.claude/specs/.cache/`, all local. |
 | Is it intended for people under 18? | **No.** It is a tool for people running software projects. | The README's opening paragraph. This one is a statement of your intent, not a fact about the code. |
 
-If the form has a free-text box, state these three facts there. None of them changes an answer above, but a reviewer will find all three in the source and should not find them undisclosed:
+If the form has a free-text box, state these four facts there. None of them changes an answer above, but a reviewer will find all three in the source and should not find them undisclosed:
 
 - Dependencies are downloaded from the npm registry when the plugin is installed. ("Installs dependencies.") Claude Code does this, from the lockfile; no user data is involved.
-- The architecture agent's prompt tells Claude it may look up public library documentation with the session's own web tools (Context7 or web fetch). That runs inside the user's Claude session under the user's permissions; the plugin's code makes no request. (Last sentence of "Sends no data anywhere.")
+- The architecture agent's prompt tells Claude it may look up public library documentation with the session's own web tools (Context7 or web fetch). That runs inside the user's Claude session under the user's permissions; the plugin's code makes no request. The designer may likewise read reference URLs the user gave it. ("Sends no data on its own.")
 - During a build Claude makes local git commits and never pushes. ("Edits code and commits during a build.")
+- After a feature's last phase, the build command may offer to send that feature's anonymised SpecManager lessons to the plugin's own GitHub repository as one issue. It is off unless the user picks it and sees the exact text first, and Claude sends it with the user's own `gh` login; the plugin's code makes no request. ("Can open one GitHub issue, only if you choose to.")
 
 What would change an answer:
 
