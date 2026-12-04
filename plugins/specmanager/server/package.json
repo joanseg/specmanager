@@ -25,6 +25,7 @@
     "selftest-specslice": "node dist/selftest-specslice.js",
     "selftest-research": "node dist/selftest-research.js",
     "selftest-evidence": "node dist/selftest-evidence.js",
+    "selftest-lessons": "node dist/selftest-lessons.js",
     "evidence-fixture": "node dist/evidence-fixture.js",
     "smoke-mcp": "node dist/smoke-mcp.js"
   },
