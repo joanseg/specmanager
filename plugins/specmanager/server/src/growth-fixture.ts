@@ -22,6 +22,7 @@ import {
   createFeature,
   createDocument,
   setStatus,
+  setFeatureProduct,
 } from "./core/index.js";
 import type { ScorecardChannel } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
@@ -135,9 +136,6 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
     return (await writePlay({ id: p.frontmatter.id, body }, root)).frontmatter.id;
   };
 
-  await play(pesso, "Balance charts changelog", "changelog", "", {
-    origin: { kind: "ship", featureId: "feat-balance-charts", walkthroughId: "wt-balance-charts-001", template: "changelog" },
-  });
   const idea = await play(pesso, "Request money with a link", "x", "One link, and anyone can pay you.");
   const draftId = await draft(sm, "README growth section", "github", "Your specs already say what shipped. Growth mode turns that into posts.", README_SECTION);
   const conflict = await draft(pesso, "Payment links quickstart", "docs", "Take a payment in five minutes.", "## Create a link\n\nOne call returns a link you can share.\n");
@@ -148,11 +146,13 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
 }
 
 /**
- * Ship a feature for real: a feature, a `final` walkthrough, then its approval. With more than
- * one product and no lessons to match on, the approval leaves a pending entry for the strip.
+ * Ship a feature for real: a feature, a `final` walkthrough, then its approval. With a product
+ * picked first the approval adds its three ship ideas; with none, and more than one product and
+ * no lessons to match on, it leaves a pending entry for the strip.
  */
-async function ship(title: string, root: string): Promise<string> {
+async function ship(title: string, root: string, productId?: string): Promise<string> {
   const feature = await createFeature(title, root);
+  if (productId) await setFeatureProduct(feature.id, productId, root);
   const wt = await createDocument(
     { featureId: feature.id, stage: "walkthrough", phase: "final", title: `${title} walkthrough`, body: `## What shipped\n\n${title}.\n` },
     root
@@ -190,6 +190,7 @@ async function main(): Promise<void> {
   const sm = await seedSpecManager(mainRoot);
   await createProduct({ title: "Field Notes", site: "https://fieldnotes.example", repos: [], code: "FN" }, mainRoot);
   const ids = await seedPlays(pesso, sm, mainRoot);
+  await ship("Balance charts", mainRoot, pesso);
   for (const title of PENDING) await ship(title, mainRoot);
   await seedPesso(oneRoot);
   await seedPesso(manyRoot);
@@ -219,6 +220,8 @@ async function main(): Promise<void> {
     ],
     ["panel-approved", g, `mockup 9; press "Send USD by email" (${ids.approved})`],
     ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
+    ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
+    ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
     ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
     ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
     ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { growthSlugFromHash } from "./ModeToggle";
 import PendingStrip from "./PendingStrip";
-import PlayCard from "./PlayCard";
+import PlayCard, { MarkTitles } from "./PlayCard";
 import ScorecardStrip from "./ScorecardStrip";
 import { PendingShip, PLAY_STATUSES, PlayStatus, PlaySummary, ProductSummary } from "./types";
 
@@ -75,10 +75,12 @@ function EmptyColumn({ status, loopCmd }: { status: PlayStatus; loopCmd: string 
 function PlayColumns({
   shown,
   loopCmd,
+  titles,
   onOpenPlay,
 }: {
   shown: ProductSummary[];
   loopCmd: string;
+  titles: MarkTitles;
   onOpenPlay: (id: string) => void;
 }) {
   const cols = playsByStatus(shown);
@@ -96,7 +98,7 @@ function PlayColumns({
             <EmptyColumn status={s} loopCmd={loopCmd} />
           ) : (
             cols[s].map((item) => (
-              <PlayCard key={item.play.id} play={item.play} product={item.product} onOpen={onOpenPlay} />
+              <PlayCard key={item.play.id} play={item.play} product={item.product} titles={titles} onOpen={onOpenPlay} />
             ))
           )}
         </div>
@@ -109,10 +111,13 @@ function PlayColumns({
 export default function GrowthBoard({
   products,
   pendingShips,
+  featureTitle,
   onOpenPlay,
   onShowFeature,
 }: {
   products: ProductSummary[];
+  /** A feature's title by id (the Builder board's rows), for the shipped-origin mark. */
+  featureTitle: (featureId: string) => string;
   /** Shipped features waiting for a product; shown for every filter setting. */
   pendingShips: PendingShip[];
   onOpenPlay: (id: string) => void;
@@ -122,11 +127,12 @@ export default function GrowthBoard({
   const [filter, setFilter] = useProductFilter(products);
   const shown = filter ? products.filter((p) => p.slug === filter) : products;
   const loopSlug = shown.length === 1 ? shown[0]!.slug : "<product>";
+  const titles: MarkTitles = { feature: featureTitle };
   return (
     <>
       <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />
       <PendingStrip pending={pendingShips} products={products} onShowFeature={onShowFeature} />
-      <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} onOpenPlay={onOpenPlay} />
+      <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} titles={titles} onOpenPlay={onOpenPlay} />
     </>
   );
 }

@@ -2998,6 +2998,20 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   border: 1.5px solid var(--primary);
   flex-shrink: 0;
 }
+/* Marks right of the top line, each with a native title (mockup 3). */
+.play__marks {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--on-surface-variant);
+}
+.play__mark { display: inline-flex; align-items: center; gap: 3px; }
+.play__marks .ic { width: 12px; height: 12px; flex-shrink: 0; }
+.play__marks + .play__status { margin-left: 0; }
+.play-origin { margin-top: 0.5rem; }
 .card--button.play--approved { border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant)); }
 /* Below 640px the column heads are hidden, so each card names its status. */
 @media (max-width: 639px) {

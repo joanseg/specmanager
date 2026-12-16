@@ -4,11 +4,15 @@ import { fetchPlay, postPlayStatus, putPlay } from "./api";
 import { CHANNEL_PRESETS, channelLabel } from "./growthLabels";
 import { PanelMessage, SaveBanners, SaveState, useEscClose } from "./panelParts";
 import { STATUS_BADGE } from "./PlayCard";
-import { PlayFull, ProductSummary } from "./types";
+import { PlayFull, PlayOrigin, ProductSummary } from "./types";
 
 interface PlayPanelProps {
   playId: string;
   product: ProductSummary | undefined;
+  /** A feature's title by id, for the shipped-origin link. */
+  featureTitle: (featureId: string) => string;
+  /** Opens a feature document (the shipped feature's walkthrough) in its own panel. */
+  onOpenDoc: (docId: string) => void;
   onClose: () => void;
 }
 
@@ -53,12 +57,38 @@ function HoldLine({ slug }: { slug: string }) {
   );
 }
 
+/** Where the play came from, as a link: a shipped feature's walkthrough. */
+function OriginLink({
+  origin,
+  featureTitle,
+  onOpenDoc,
+}: {
+  origin: PlayOrigin | undefined;
+  featureTitle: (featureId: string) => string;
+  onOpenDoc: (docId: string) => void;
+}) {
+  if (origin?.kind !== "ship") return null;
+  const title = featureTitle(origin.featureId);
+  return (
+    <button
+      type="button"
+      className="chip-origin play-origin"
+      title={`From shipped feature: ${title}\nClick to open its walkthrough`}
+      onClick={() => onOpenDoc(origin.walkthroughId)}
+    >
+      <span className="ring" />
+      <span className="chip-origin__text">from shipped {title}</span>
+      <span className="meta">· walkthrough</span>
+    </button>
+  );
+}
+
 /**
  * Card panel for one play (mockups 8 and 9): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
  * Plain-text channels get a plain text box in the editor's slot, saved exactly as typed:
  * the markdown editor would escape `#tag`, `_` and bare URLs and collapse blank lines.
  */
-export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) {
+export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, onClose }: PlayPanelProps) {
   const [play, setPlay] = useState<PlayFull | null>(null);
   const [body, setBody] = useState("");
   const [hook, setHook] = useState("");
@@ -142,6 +172,7 @@ export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) 
               <span className={STATUS_BADGE[play.status]}>{play.status}</span>
               {product && <span className="badge badge--kind" title={product.title}>{product.code}</span>}
             </div>
+            <OriginLink origin={play.origin} featureTitle={featureTitle} onOpenDoc={onOpenDoc} />
           </div>
           <div className="panel__header-actions">
             {frozen ? (

@@ -442,6 +442,10 @@ export default function App() {
   const openResearchDoc = useCallback((id: string) => setOpenDoc({ id, source: "research" }), []);
   const closeDoc = useCallback(() => setOpenDoc(null), []);
   const closePlay = useCallback(() => setOpenPlay(null), []);
+  const openPlayOrigin = useCallback((docId: string) => {
+    setOpenPlay(null);
+    setOpenDoc({ id: docId, source: "feature" });
+  }, []);
   const openBuildFor = useCallback((featureId: string, title: string) => {
     setOpenBuild({ featureId, title });
   }, []);
@@ -537,6 +541,7 @@ export default function App() {
     );
   }
   if (!board) return <main className="state">Loading…</main>;
+  const featureTitle = (id: string): string => board.features.find((f) => f.id === id)?.title ?? id;
 
   return (
     <main className="board">
@@ -579,6 +584,7 @@ export default function App() {
             <GrowthBoard
               products={products}
               pendingShips={pendingShips}
+              featureTitle={featureTitle}
               onOpenPlay={setOpenPlay}
               onShowFeature={showFeature}
             />
@@ -658,6 +664,8 @@ export default function App() {
         <PlayPanel
           playId={openPlay}
           product={products?.find((p) => p.plays.some((x) => x.id === openPlay))}
+          featureTitle={featureTitle}
+          onOpenDoc={openPlayOrigin}
           onClose={closePlay}
         />
       )}
