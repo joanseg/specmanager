@@ -119,7 +119,10 @@ export default function PlayCard({
         <span className="badge badge--kind" title={product.title}>{product.code}</span>
         <span className="play__ch">{channelLabel(play.channel)}</span>
         <PlayMarks play={play} titles={titles} />
-        <span className={`play__status ${STATUS_BADGE[play.status]}`}>{play.status}</span>
+        {/* Shown below 640px only; a measured card's worked badge already says where it stands. */}
+        {!(play.status === "measured" && play.worked !== null) && (
+          <span className={`play__status ${STATUS_BADGE[play.status]}`}>{play.status}</span>
+        )}
       </span>
       <span className="card__title">{play.title}</span>
       {approved && (
