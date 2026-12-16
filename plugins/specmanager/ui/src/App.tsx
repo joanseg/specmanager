@@ -470,6 +470,9 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [setMode]);
+  const openProduct = useCallback((slug: string) => {
+    window.location.hash = `#growth/${encodeURIComponent(slug)}`;
+  }, []);
   const showFeature = useCallback((featureId: string) => {
     setMode("builder");
     setFocusFeature(featureId);
@@ -508,8 +511,8 @@ export default function App() {
     };
   }, []);
 
-  // Builder needs studies only for origin chips, so it fetches them only when a feature has an origin.
-  const needsStudies = mode === "researcher" || !!board?.features.some((f) => f.origin);
+  // Builder needs studies and products only for origin chips, so it fetches each only when a feature has that origin.
+  const needsStudies = mode === "researcher" || !!board?.features.some((f) => f.origin && "studyId" in f.origin);
   useEffect(() => {
     if (!needsStudies) return;
     fetchStudies()
@@ -518,15 +521,16 @@ export default function App() {
   }, [needsStudies, tick]);
 
   const growth = mode === "growth";
+  const needsProducts = growth || !!board?.features.some((f) => f.origin && "productId" in f.origin);
   useEffect(() => {
-    if (!growth) return;
+    if (!needsProducts) return;
     fetchProducts()
       .then((o) => {
         setProducts(o.products);
         setPendingShips(o.pendingShips);
       })
       .catch((err: Error) => setError(err.message));
-  }, [growth, growthTick]);
+  }, [needsProducts, growthTick]);
 
   useEffect(() => {
     if (mode !== "builder" || !focusFeature) return;
@@ -631,8 +635,10 @@ export default function App() {
                 {row.origin && (
                   <OriginChip
                     origin={row.origin}
-                    study={studies?.find((s) => s.id === row.origin!.studyId)}
+                    studies={studies}
+                    products={products}
                     onOpen={openResearchDoc}
+                    onOpenProduct={openProduct}
                   />
                 )}
               </div>

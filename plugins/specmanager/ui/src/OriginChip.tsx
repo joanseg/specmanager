@@ -1,16 +1,16 @@
-import { FeatureOrigin, StudySummary } from "./types";
+import { FeatureOrigin, GrowthOrigin, ProductSummary, StudyOrigin, StudySummary } from "./types";
 
 /**
  * Research provenance pill on a Builder row label (design screen 6).
  * Keyed by the stable `S<n>` item id rather than `#rank`, since ranks can change on re-synthesis.
  * Switches to the "strategy updated · vA→vB" variant when the strategy has moved past the handoff version.
  */
-export default function OriginChip({
+function StudyOriginChip({
   origin,
   study,
   onOpen,
 }: {
-  origin: FeatureOrigin;
+  origin: StudyOrigin;
   study?: StudySummary;
   onOpen: (strategyId: string) => void;
 }) {
@@ -36,5 +36,65 @@ export default function OriginChip({
       <span className="chip-origin__text">{updated ? "strategy updated" : `from ${studyTitle}`}</span>
       <span className="meta">· {updated ? `v${origin.strategyVersion}→v${current}` : origin.itemId}</span>
     </button>
+  );
+}
+
+/** The product slug inside a product id (`product-<slug>`). */
+function productSlugOf(productId: string): string {
+  return productId.replace(/^product-/, "");
+}
+
+/**
+ * Growth provenance pill (not drawn): "from <product> tracking gap", keyed by the gap's check id.
+ * Opens the product in Growth mode.
+ */
+function GrowthOriginChip({
+  origin,
+  product,
+  onOpenProduct,
+}: {
+  origin: GrowthOrigin;
+  product?: ProductSummary;
+  onOpenProduct: (slug: string) => void;
+}) {
+  const slug = product?.slug ?? productSlugOf(origin.productId);
+  const title = product?.title ?? slug;
+  const tooltip = [
+    `From ${title} tracking gap ${origin.gapId} (${origin.item})`,
+    `Handed off from the profile at v${origin.profileVersion}.`,
+    `Click to open ${title} in Growth`,
+  ].join("\n");
+  return (
+    <button type="button" className="chip-origin" onClick={() => onOpenProduct(slug)} title={tooltip}>
+      <span className="ring" />
+      <span className="chip-origin__text">from {title} tracking gap</span>
+      <span className="meta">· {origin.gapId}</span>
+    </button>
+  );
+}
+
+/** A Builder row's provenance pill: a study handoff or a growth tracking gap. */
+export default function OriginChip({
+  origin,
+  studies,
+  products,
+  onOpen,
+  onOpenProduct,
+}: {
+  origin: FeatureOrigin;
+  studies: StudySummary[] | null;
+  products: ProductSummary[] | null;
+  onOpen: (strategyId: string) => void;
+  onOpenProduct: (slug: string) => void;
+}) {
+  if ("studyId" in origin) {
+    return <StudyOriginChip origin={origin} study={studies?.find((s) => s.id === origin.studyId)} onOpen={onOpen} />;
+  }
+  return (
+    <GrowthOriginChip
+      origin={origin}
+      product={products?.find((p) => p.id === origin.productId)}
+      onOpenProduct={onOpenProduct}
+    />
   );
 }

@@ -90,7 +90,7 @@ export interface PhaseRollup {
 }
 
 // Provenance of a feature handed off from a study's strategy build list.
-export interface FeatureOrigin {
+export interface StudyOrigin {
   studyId: string;
   strategyId: string;
   strategyVersion: number;
@@ -98,6 +98,17 @@ export interface FeatureOrigin {
   itemId: string;
   item: string;
 }
+
+// Provenance of a feature handed off from a growth product's tracking gap (a check id).
+export interface GrowthOrigin {
+  productId: string;
+  gapId: string;
+  item: string;
+  profileVersion: number;
+}
+
+// Mirror of core FeatureOrigin; narrow with `"studyId" in origin`.
+export type FeatureOrigin = StudyOrigin | GrowthOrigin;
 
 export interface FeatureRow {
   id: string;
