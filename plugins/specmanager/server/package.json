@@ -26,6 +26,7 @@
     "selftest-research": "node dist/selftest-research.js",
     "selftest-evidence": "node dist/selftest-evidence.js",
     "selftest-lessons": "node dist/selftest-lessons.js",
+    "selftest-growth": "node dist/selftest-growth.js",
     "evidence-fixture": "node dist/evidence-fixture.js",
     "smoke-mcp": "node dist/smoke-mcp.js"
   },
