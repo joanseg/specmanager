@@ -58,6 +58,8 @@ interface MarkdownEditorProps {
   readOnly: boolean;
   /** Tag table cells reading exactly `missing` with `.miss` (research findings tables). */
   markMissing?: boolean;
+  /** Drop the approved-doc hint when read-only; the caller shows its own (a posted play). */
+  noReadOnlyHint?: boolean;
   onChange: (next: string) => void;
 }
 
@@ -118,7 +120,7 @@ function runAction(editor: Editor, action: ToolbarAction, payload?: unknown): vo
  * byte-clean markdown matching the corpus conventions (`-` bullets, fenced
  * code, GFM tables), which is what selftest-roundtrip guards.
  */
-export default function MarkdownEditor({ value, readOnly, markMissing, onChange }: MarkdownEditorProps) {
+export default function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, onChange }: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const onChangeRef = useRef(onChange);
@@ -253,9 +255,11 @@ export default function MarkdownEditor({ value, readOnly, markMissing, onChange 
   return (
     <div className="md-editor">
       {readOnly ? (
-        <div className="ro-hint">
-          <span className="dot" /> Approved — read-only. Choose <b>Edit</b> to reopen as a draft and format.
-        </div>
+        !noReadOnlyHint && (
+          <div className="ro-hint">
+            <span className="dot" /> Approved — read-only. Choose <b>Edit</b> to reopen as a draft and format.
+          </div>
+        )
       ) : (
         <MarkdownToolbar
           onAction={onAction}

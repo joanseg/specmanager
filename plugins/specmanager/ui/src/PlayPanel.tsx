@@ -4,6 +4,7 @@ import { fetchPlay, postPlayStatus, putPlay } from "./api";
 import { CHANNEL_PRESETS, channelLabel } from "./growthLabels";
 import { PanelMessage, SaveBanners, SaveState, useEscClose } from "./panelParts";
 import { STATUS_BADGE } from "./PlayCard";
+import { PostedHint, PublishedBand } from "./PlayResult";
 import { PlayFull, PlayOrigin, ProductSummary } from "./types";
 
 interface PlayPanelProps {
@@ -59,6 +60,18 @@ function HoldLine({ slug }: { slug: string }) {
   );
 }
 
+/** A posted play's hook as static text; the channel is in the crumb (mockup 11). */
+function StaticHook({ hook }: { hook: string }) {
+  return (
+    <div className="play-fields">
+      <div className="field field--hook field--static">
+        <label>Hook</label>
+        <div className="input">{hook}</div>
+      </div>
+    </div>
+  );
+}
+
 /** Where the play came from, as a link: a shipped feature's walkthrough, or a fan-out child's parent play. */
 function OriginLink({
   origin,
@@ -104,7 +117,7 @@ function OriginLink({
 }
 
 /**
- * Card panel for one play (mockups 8 and 9): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
+ * Card panel for one play (mockups 8–10): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
  * Plain-text channels get a plain text box in the editor's slot, saved exactly as typed:
  * the markdown editor would escape `#tag`, `_` and bare URLs and collapse blank lines.
  */
@@ -228,6 +241,9 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
         </header>
 
         {approved && product && <HoldLine slug={product.slug} />}
+        {play.status === "published" && product && (
+          <PublishedBand play={play} summary={product.plays.find((p) => p.id === play.id)} slug={product.slug} />
+        )}
 
         <SaveBanners
           save={save}
@@ -236,32 +252,37 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
           onDismiss={() => setSave({ kind: "idle" })}
         />
 
-        <div className="play-fields">
-          <div className="field field--ch">
-            <label htmlFor="play-channel">Channel</label>
-            <select
-              id="play-channel"
-              className="input input--select"
-              value={channel}
-              disabled={frozen}
-              onChange={(e) => setChannel(e.currentTarget.value)}
-            >
-              {channelOptions(product, play.channel).map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
-            </select>
+        {frozen ? (
+          <>
+            <StaticHook hook={play.hook} />
+            <PostedHint />
+          </>
+        ) : (
+          <div className="play-fields">
+            <div className="field field--ch">
+              <label htmlFor="play-channel">Channel</label>
+              <select
+                id="play-channel"
+                className="input input--select"
+                value={channel}
+                onChange={(e) => setChannel(e.currentTarget.value)}
+              >
+                {channelOptions(product, play.channel).map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field field--hook">
+              <label htmlFor="play-hook">Hook</label>
+              <input
+                id="play-hook"
+                className="input"
+                value={hook}
+                onInput={(e) => setHook(e.currentTarget.value)}
+              />
+            </div>
           </div>
-          <div className="field field--hook">
-            <label htmlFor="play-hook">Hook</label>
-            <input
-              id="play-hook"
-              className="input"
-              value={hook}
-              readOnly={frozen}
-              onInput={(e) => setHook(e.currentTarget.value)}
-            />
-          </div>
-        </div>
+        )}
 
         <div className="panel__body panel__body--cols-1">
           <div className="panel__editor">
@@ -274,7 +295,7 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
                 onInput={(e) => setBody(e.currentTarget.value)}
               />
             ) : (
-              <MarkdownEditor key={play.id} value={body} readOnly={frozen} onChange={setBody} />
+              <MarkdownEditor key={play.id} value={body} readOnly={frozen} noReadOnlyHint onChange={setBody} />
             )}
           </div>
         </div>

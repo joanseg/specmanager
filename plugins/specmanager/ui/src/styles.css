@@ -3199,6 +3199,60 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 .hold__cmd { font-family: var(--font-mono); font-size: inherit; text-underline-offset: 2px; overflow-wrap: anywhere; text-align: left; }
 .hold__note { margin-left: auto; color: var(--on-surface-variant); }
+/* Posted play (mockup 10): the result band on the .ev-summary pattern, then the read-only text. */
+.res {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.2rem;
+  padding: 1.1rem 1.25rem;
+  border-bottom: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+}
+.res__main { flex: 1 1 15rem; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.res__link {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.res__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--on-surface-variant);
+}
+.res__due {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--on-surface);
+}
+.res__due .ring {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  flex-shrink: 0;
+}
+.res__due--due { color: var(--tertiary); }
+.res__due--due .ring { border-color: var(--tertiary); }
+.res__cmd { font-family: var(--font-mono); font-size: inherit; text-underline-offset: 2px; overflow-wrap: anywhere; text-align: left; }
+.field--static .input {
+  background: transparent;
+  border-color: transparent;
+  padding-left: 0;
+  min-height: 0;
+  color: var(--on-surface-variant);
+}
 /* Plain text box for plain-text channels: the text saved exactly as typed. */
 .plain-text {
   display: block;

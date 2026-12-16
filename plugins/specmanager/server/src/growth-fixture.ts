@@ -24,6 +24,9 @@ import {
   setStatus,
   setFeatureProduct,
   createGrowthDoc,
+  confirmPlay,
+  recordPublish,
+  readPlayById,
 } from "./core/index.js";
 import type { ScorecardChannel } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
@@ -128,6 +131,24 @@ Type their email, pick the amount, done. Their money waits under their_name@ unt
 https://pesso.xyz/send
 `;
 
+/**
+ * Take an approved play through the board-less consent chain (confirm, then record the post),
+ * as the publish step does, then move the publication date back `daysAgo` days in the file.
+ */
+async function publish(
+  id: string,
+  url: string,
+  daysAgo: number,
+  root: string,
+  connector?: string
+): Promise<void> {
+  const play = await readPlayById(id, root);
+  await confirmPlay({ id, baseVersion: play.frontmatter.version }, root);
+  const rec = await recordPublish({ id, url, via: connector ? "connector" : "manual", connector }, root);
+  const text = await fs.readFile(rec.filePath, "utf8");
+  await fs.writeFile(rec.filePath, text.replaceAll(rec.frontmatter.publication!.at, ago(daysAgo)), "utf8");
+}
+
 /** Plays in the columns; returns the ids the printed states point at. */
 async function seedPlays(pesso: string, sm: string, root: string): Promise<Record<string, string>> {
   const play = (productId: string, title: string, ch: string, hook: string, extra = {}) =>
@@ -143,6 +164,16 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   const plain = await draft(pesso, "Send home without a wallet", "x", "Their email is enough.", THREAD);
   const approved = await draft(pesso, "Send USD by email", "x", "All you need is their email.", SEND_BY_EMAIL);
   await setPlayApproval(approved, true, root);
+  // Published: a docs guide still inside its 30-day window, and an X post past its 7 days.
+  const posted = async (productId: string, title: string, ch: string, hook: string, body: string) => {
+    const id = await draft(productId, title, ch, hook, body);
+    await setPlayApproval(id, true, root);
+    return id;
+  };
+  const published = await posted(pesso, "Payment links guide", "docs", "Take a payment in five minutes.", "## Create a link\n\nOne call returns a link you can share.\n");
+  await publish(published, "https://docs.pesso.xyz/guides/payment-links", 9, root);
+  const due = await posted(pesso, "Fees, side by side", "x", "See the fee before you send.", "Every fee, before you send.\n\npesso.xyz/fees\n");
+  await publish(due, "https://x.com/pesso/status/1867000000000000000", 10, root, "X");
   // Formats: a launch play with only a date (scheduledFor), and two fan-out children of the approved play.
   const launch = await play(pesso, "Pesso on Product Hunt", "product-hunt", "Send dollars with an email.", {
     origin: { kind: "launch", venue: "product-hunt" },
@@ -151,7 +182,17 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   const fanout = { origin: { kind: "fanout", parentId: approved } };
   const child = await play(pesso, "Send USD by email, for LinkedIn", "linkedin", "All you need is their email.", fanout);
   await play(pesso, "Send USD by email, the long version", "blog", "All you need is their email.", fanout);
-  return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved, launch: launch.frontmatter.id, child: child.frontmatter.id };
+  return {
+    idea: idea.frontmatter.id,
+    draft: draftId,
+    conflict,
+    plain,
+    approved,
+    published,
+    due,
+    launch: launch.frontmatter.id,
+    child: child.frontmatter.id,
+  };
 }
 
 const RESEARCH_NOTE = `## What moved
@@ -250,6 +291,8 @@ async function main(): Promise<void> {
     ],
     ["panel-approved", g, `mockup 9; press "Send USD by email" (${ids.approved})`],
     ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
+    ["panel-published", g, `mockup 10; press "Payment links guide" (${ids.published})`],
+    ["panel-published-due", g, `mockup 10; press "Fees, side by side" (${ids.due}), measure date already passed`],
     ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
     ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],
