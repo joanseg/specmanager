@@ -4,7 +4,7 @@ import { fetchPlay, postPlayStatus, putPlay } from "./api";
 import { CHANNEL_PRESETS, channelLabel } from "./growthLabels";
 import { PanelMessage, SaveBanners, SaveState, useEscClose } from "./panelParts";
 import { STATUS_BADGE } from "./PlayCard";
-import { PostedHint, PublishedBand } from "./PlayResult";
+import { MeasuredBand, PostedHint, PublishedBand } from "./PlayResult";
 import { PlayFull, PlayOrigin, ProductSummary } from "./types";
 
 interface PlayPanelProps {
@@ -117,7 +117,7 @@ function OriginLink({
 }
 
 /**
- * Card panel for one play (mockups 8–10): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
+ * Card panel for one play (mockups 8–11): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
  * Plain-text channels get a plain text box in the editor's slot, saved exactly as typed:
  * the markdown editor would escape `#tag`, `_` and bare URLs and collapse blank lines.
  */
@@ -244,6 +244,7 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
         {play.status === "published" && product && (
           <PublishedBand play={play} summary={product.plays.find((p) => p.id === play.id)} slug={product.slug} />
         )}
+        {play.status === "measured" && <MeasuredBand play={play} />}
 
         <SaveBanners
           save={save}

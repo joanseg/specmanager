@@ -26,8 +26,10 @@ import {
   createGrowthDoc,
   confirmPlay,
   recordPublish,
+  recordResult,
   readPlayById,
 } from "./core/index.js";
+import type { RecordResultInput } from "./core/index.js";
 import type { ScorecardChannel } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 import type { BoardServer } from "./board-server.js";
@@ -145,8 +147,19 @@ async function publish(
   const play = await readPlayById(id, root);
   await confirmPlay({ id, baseVersion: play.frontmatter.version }, root);
   const rec = await recordPublish({ id, url, via: connector ? "connector" : "manual", connector }, root);
-  const text = await fs.readFile(rec.filePath, "utf8");
-  await fs.writeFile(rec.filePath, text.replaceAll(rec.frontmatter.publication!.at, ago(daysAgo)), "utf8");
+  await backdate(rec.filePath, rec.frontmatter.publication!.at, daysAgo);
+}
+
+/** Move a timestamp in a play's file back to `daysAgo` days, everywhere it appears. */
+async function backdate(filePath: string, at: string, daysAgo: number): Promise<void> {
+  const text = await fs.readFile(filePath, "utf8");
+  await fs.writeFile(filePath, text.replaceAll(at, ago(daysAgo)), "utf8");
+}
+
+/** Record a published play's result as the measure step does, dated `daysAgo` days back. */
+async function measure(result: RecordResultInput, daysAgo: number, root: string): Promise<void> {
+  const rec = await recordResult(result, root);
+  await backdate(rec.filePath, rec.frontmatter.result!.at, daysAgo);
 }
 
 /** Plays in the columns; returns the ids the printed states point at. */
@@ -174,6 +187,26 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   await publish(published, "https://docs.pesso.xyz/guides/payment-links", 9, root);
   const due = await posted(pesso, "Fees, side by side", "x", "See the fee before you send.", "Every fee, before you send.\n\npesso.xyz/fees\n");
   await publish(due, "https://x.com/pesso/status/1867000000000000000", 10, root, "X");
+  // Measured: two earlier SEO pages give the channel a usual (median 620 visits) for the third;
+  // a first GitHub result has no usual; a LinkedIn post that did not work carries a typed number.
+  const seoPages: [string, number, number][] = [
+    ["Fees explained page", 540, 80],
+    ["Send to Mexico page", 700, 50],
+  ];
+  for (const [title, visits, days] of seoPages) {
+    const id = await posted(pesso, title, "seo", "Send dollars home and see the fee first.", `## ${title}\n`);
+    await publish(id, `https://pesso.xyz/${title.toLowerCase().replaceAll(" ", "-")}`, days + 30, root);
+    await measure({ id, metrics: { visits }, source: "PostHog", worked: visits > 600 }, days, root);
+  }
+  const measured = await posted(pesso, "Send money home page", "seo", "Send dollars home in minutes, and see the fee before you send.", "## Send money home with Pesso\n\nAdd dollars with Apple Pay, then send them to a bank account. You see the rate and every fee before you confirm.\n");
+  await publish(measured, "https://pesso.xyz/send-money-home", 43, root);
+  await measure({ id: measured, metrics: { visits: 1840, signups: 37 }, source: "PostHog", worked: true, note: "Three times the usual SEO page." }, 13, root);
+  const noUsual = await posted(sm, "v1.10 release notes", "github", "Minimal UIs and split lessons.", "## v1.10\n\nMinimal UIs, review polish and split lessons.\n");
+  await publish(noUsual, "https://github.com/specmanager/specmanager/releases/tag/v1.10.0", 12, root, "GitHub");
+  await measure({ id: noUsual, metrics: { stars: 38 }, source: "GitHub", worked: true }, 4, root);
+  const notWorked = await posted(pesso, "Request money with a link, LinkedIn", "linkedin", "One link, and anyone can pay you.", "One link, and anyone can pay you.\n\npesso.xyz/request\n");
+  await publish(notWorked, "https://www.linkedin.com/feed/update/urn:li:activity:7270000000000000000", 15, root);
+  await measure({ id: notWorked, metrics: { impressions: 140 }, source: "owner (typed)", worked: false, note: "Few impressions; LinkedIn reach was low that week." }, 7, root);
   // Unrecorded: confirmed for posting, no link recorded yet; it stays in Approved.
   const unrecorded = await posted(pesso, "Pay a request with Apple Pay", "linkedin", "Pay in two taps.", "Pay a request in two taps with Apple Pay.\n");
   await confirmPlay({ id: unrecorded, baseVersion: (await readPlayById(unrecorded, root)).frontmatter.version }, root);
@@ -194,6 +227,9 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
     published,
     due,
     unrecorded,
+    measured,
+    noUsual,
+    notWorked,
     launch: launch.frontmatter.id,
     child: child.frontmatter.id,
   };
@@ -300,6 +336,9 @@ async function main(): Promise<void> {
     ["card-published", g, 'mockup 3; the clock and date on "Payment links guide" in Published'],
     ["card-published-due", g, 'mockup 3; the clock and date in the due colour on "Fees, side by side"'],
     ["unrecorded", g, `no mockup; "Pay a request with Apple Pay" is confirmed with no link yet, still in Approved (${ids.unrecorded})`],
+    ["panel-measured", g, `mockup 11; press "Send money home page" (${ids.measured}): 1,840 visits, worked, bars against the SEO usual of 620`],
+    ["panel-measured-no-usual", g, `mockup 11; press "v1.10 release notes" (${ids.noUsual}), the first GitHub result, so no bars`],
+    ["panel-measured-not-worked", g, `mockup 11; press "Request money with a link, LinkedIn" (${ids.notWorked}): grey chip, typed by you`],
     ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
     ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],

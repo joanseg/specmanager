@@ -346,6 +346,8 @@ export interface PlaySummary {
   worked: boolean | null;
   measureDueAt: string | null;
   due: boolean;
+  /** The channel's usual result on the same metric; null when fewer than two earlier results exist. */
+  usual: number | null;
 }
 
 export interface PlayStamp {
@@ -375,6 +377,7 @@ export interface PlayFull {
   updatedAt: string;
   body: string;
   plainText: boolean;
+  usual: number | null;
   filePath: string;
 }
 

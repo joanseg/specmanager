@@ -3247,6 +3247,38 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .res__due--due { color: var(--tertiary); }
 .res__due--due .ring { border-color: var(--tertiary); }
 .res__cmd { font-family: var(--font-mono); font-size: inherit; text-underline-offset: 2px; overflow-wrap: anywhere; text-align: left; }
+/* Measured play (mockup 11): the number, the worked chip, and bars against the channel's usual. */
+.res__big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; }
+.res__big b {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.res__big small { font-size: 0.9rem; color: var(--on-surface-variant); font-weight: 500; }
+.res__big .verdict { align-self: center; }
+.verdict--not {
+  color: var(--on-surface-variant);
+  border-color: var(--outline-variant);
+  background: transparent;
+}
+.verdict--not::before { box-shadow: none; }
+.res__note { margin: 0; font-size: 0.82rem; color: var(--on-surface-variant); }
+.cmp { flex: 1 1 15rem; display: flex; flex-direction: column; justify-content: center; gap: 0.6rem; min-width: 0; }
+.cmp__row {
+  display: grid;
+  grid-template-columns: 5.6rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+  color: var(--on-surface-variant);
+}
+.cmp__lbl { overflow-wrap: anywhere; }
+.cmp__track { display: block; height: 10px; }
+.cmp__bar { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--outline); }
+.cmp__bar--this { background: var(--primary); }
+.cmp__val { font-family: var(--font-mono); font-size: 0.74rem; color: var(--on-surface); text-align: right; }
 .field--static .input {
   background: transparent;
   border-color: transparent;
