@@ -3,18 +3,25 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
 import {
+  DEFAULT_PHASE,
+  Feature,
   GeneratedBy,
   PlayFrontmatter,
   PlayFrontmatterSchema,
   PlayOrigin,
   PlayRecord,
   PlayStatus,
+  ProductProfile,
 } from "./types.js";
 import { productPlaysDir, projectRoot } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
 import { findFeatureById, uniqueSlug, writeFeature } from "./features.js";
 import { events } from "./events.js";
 import { listProducts, productSlug, readProduct } from "./growth.js";
+import { listDocuments } from "./documents.js";
+import { listPhases } from "./phases.js";
+import { isFeatureShipped } from "./shipped.js";
+import { listLessons } from "./lessons.js";
 
 /** Play id for a product slug and a play slug. */
 export function playId(productSlug: string, playSlug: string): string {
@@ -293,4 +300,88 @@ export async function setFeatureProduct(
   await writeFeature({ ...feature, growthProduct: productId }, root);
   events.emit({ type: "feature.updated", featureId });
   return { created: [] };
+}
+
+/** The approved walkthrough that shipped a feature (the `final` roll-up, else the only phase's), or null. */
+async function shippingWalkthroughId(featureId: string, root: string): Promise<string | null> {
+  const [docs, phases] = await Promise.all([listDocuments({ featureId, stage: "walkthrough" }, root), listPhases(featureId, root)]);
+  const fms = docs.map((d) => d.frontmatter);
+  if (!isFeatureShipped(fms, phases)) return null;
+  const approved = fms.filter((d) => d.status === "approved");
+  const final = approved.find((d) => d.phase === "final");
+  if (final) return final.id;
+  return approved.find((d) => (d.phase ?? DEFAULT_PHASE) === phases[0]!.name)?.id ?? null;
+}
+
+/**
+ * The product a shipped feature's ideas go to, in order: `growthProduct` (when the product still
+ * exists); the only product; the one product whose repo names cover every repo tag in the
+ * feature's lessons. `skip` when `growthProduct` is null or there are no products; `pending` otherwise.
+ */
+async function shipProduct(feature: Feature, root: string): Promise<ProductProfile | "skip" | "pending"> {
+  if (feature.growthProduct === null) return "skip";
+  const products = await listProducts(root);
+  const named = products.find((p) => p.id === feature.growthProduct);
+  if (named) return named;
+  if (products.length === 0) return "skip";
+  if (products.length === 1) return products[0]!;
+  const tags = new Set((await listLessons(root)).lessons.filter((l) => l.featureId === feature.id).map((l) => l.repo));
+  if (tags.size === 0) return "pending";
+  const covering = products.filter((p) => [...tags].every((t) => p.repos.some((r) => r.name === t)));
+  return covering.length === 1 ? covering[0]! : "pending";
+}
+
+/** Channels the ship templates never use for the launch post. */
+const NOT_LAUNCH = new Set(["changelog", "short-video"]);
+
+/** The three ship-to-content ideas for a product: template, channel and title. */
+function shipIdeas(product: ProductProfile, title: string): Array<{ template: string; channel: string; title: string }> {
+  const launch = product.recommendations.find((r) => !NOT_LAUNCH.has(r.channel))?.channel ?? "blog";
+  return [
+    { template: "changelog", channel: "changelog", title: `Changelog: ${title}` },
+    { template: "launch-post", channel: launch, title: `Launch post: ${title}` },
+    { template: "demo-script", channel: "short-video", title: `Demo script: ${title}` },
+  ];
+}
+
+/**
+ * Ship-to-content (R18): when a feature has shipped, add three empty ideas with a `ship` origin
+ * to its product, idempotent per feature and template. Not shipped, `growthProduct: null` or zero
+ * products creates nothing; a feature with no certain product, or whose product is unaudited,
+ * returns `pending`.
+ */
+export async function shipToContent(
+  featureId: string,
+  root = projectRoot()
+): Promise<{ created: PlayRecord[]; pending: boolean }> {
+  const feature = await findFeatureById(featureId, root);
+  if (!feature) throw new Error(`Feature not found: ${featureId}`);
+  const walkthroughId = await shippingWalkthroughId(featureId, root);
+  if (!walkthroughId) return { created: [], pending: false };
+  const product = await shipProduct(feature, root);
+  if (product === "skip") return { created: [], pending: false };
+  if (product === "pending" || !product.auditedAt) return { created: [], pending: true };
+
+  const existing = new Set(
+    (await listPlays(product.id, root))
+      .map((p) => p.frontmatter.origin)
+      .filter((o): o is Extract<PlayOrigin, { kind: "ship" }> => o?.kind === "ship" && o.featureId === featureId)
+      .map((o) => o.template)
+  );
+  const created: PlayRecord[] = [];
+  for (const idea of shipIdeas(product, feature.title)) {
+    if (existing.has(idea.template)) continue;
+    created.push(
+      await createPlay(
+        {
+          productId: product.id,
+          title: idea.title,
+          channel: idea.channel,
+          origin: { kind: "ship", featureId, walkthroughId, template: idea.template },
+        },
+        root
+      )
+    );
+  }
+  return { created, pending: false };
 }
