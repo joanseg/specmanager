@@ -1,12 +1,23 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { fetchBoard, fetchStudies, openWebSocket } from "./api";
+import { fetchBoard, fetchProducts, fetchStudies, openWebSocket } from "./api";
 import DocPanel from "./DocPanel";
 import BuildPanel from "./BuildPanel";
 import EvidencePanel from "./EvidencePanel";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
 import ResearchBoard from "./ResearchBoard";
-import { Board, Column, DocCard, FeatureRow, PhaseRollup, Stage, STAGES, StudySummary, TaskCounts } from "./types";
+import {
+  Board,
+  Column,
+  DocCard,
+  FeatureRow,
+  PhaseRollup,
+  ProductSummary,
+  Stage,
+  STAGES,
+  StudySummary,
+  TaskCounts,
+} from "./types";
 
 const DEFAULT_PHASE = "default";
 const FINAL_PHASE = "final";
@@ -405,6 +416,7 @@ export default function App() {
   const [openBuild, setOpenBuild] = useState<{ featureId: string; title: string } | null>(null);
   const [mode, setMode] = useMode();
   const [studies, setStudies] = useState<StudySummary[] | null>(null);
+  const [products, setProducts] = useState<ProductSummary[] | null>(null);
   const [tick, setTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
   const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
@@ -474,6 +486,14 @@ export default function App() {
       .catch((err: Error) => setError(err.message));
   }, [needsStudies, tick]);
 
+  const growth = mode === "growth";
+  useEffect(() => {
+    if (!growth) return;
+    fetchProducts()
+      .then((o) => setProducts(o.products))
+      .catch((err: Error) => setError(err.message));
+  }, [growth, tick]);
+
   useEffect(() => {
     if (mode !== "builder" || !focusFeature) return;
     document.getElementById(`feature-${focusFeature}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -515,6 +535,10 @@ export default function App() {
           <span className="board__count">
             {mode === "builder"
               ? plural(board.features.length, "feature", "features")
+              : mode === "growth"
+              ? products
+                ? plural(products.length, "product", "products")
+                : "…"
               : studies
               ? plural(studies.length, "study", "studies")
               : "…"}
@@ -523,7 +547,9 @@ export default function App() {
         </div>
       </header>
 
-      {mode === "researcher" ? (
+      {mode === "growth" ? (
+        products?.length === 0 && <section className="empty"><p>No products yet.</p></section>
+      ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (
         <section className="empty">

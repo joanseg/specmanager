@@ -1,15 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 
-export type Mode = "builder" | "researcher";
+export type Mode = "builder" | "researcher" | "growth";
 
 const MODES: { id: Mode; label: string; glyph: string }[] = [
   { id: "builder", label: "Builder", glyph: "▦" },
   { id: "researcher", label: "Researcher", glyph: "◎" },
+  { id: "growth", label: "Growth", glyph: "↗" },
 ];
 const STORAGE_KEY = "specmanager.mode";
 
 function parseMode(value: string | null | undefined): Mode | null {
-  return value === "builder" || value === "researcher" ? value : null;
+  if (value === "builder" || value === "researcher" || value === "growth") return value;
+  return value?.startsWith("growth/") ? "growth" : null;
+}
+
+/** The product slug of a narrowed Growth hash (`#growth/<slug>`), or null. */
+export function growthSlugFromHash(): string | null {
+  const m = window.location.hash.match(/^#growth\/(.+)$/);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]!);
+  } catch {
+    return null;
+  }
 }
 
 function readStoredMode(): Mode | null {
@@ -38,12 +51,13 @@ function initialMode(): Mode {
   return parseMode(window.location.hash.slice(1)) ?? readStoredMode() ?? "builder";
 }
 
-/** Board mode held in the URL hash (#builder / #researcher), mirrored to localStorage. */
+/** Board mode held in the URL hash (#builder / #researcher / #growth[/<slug>]), mirrored to localStorage. */
 export function useMode(): [Mode, (mode: Mode) => void] {
   const [mode, setMode] = useState<Mode>(initialMode);
 
   useEffect(() => {
-    if (window.location.hash !== `#${mode}` && !(mode === "builder" && isEvidenceHash())) {
+    const keep = (mode === "builder" && isEvidenceHash()) || (mode === "growth" && growthSlugFromHash() !== null);
+    if (window.location.hash !== `#${mode}` && !keep) {
       window.history.replaceState(null, "", `#${mode}`);
     }
     storeMode(mode);
@@ -61,9 +75,9 @@ export function useMode(): [Mode, (mode: Mode) => void] {
   return [mode, setMode];
 }
 
-/** Two-segment Builder | Researcher tablist with Left/Right arrow navigation. */
+/** Three-segment Builder | Researcher | Growth tablist with Left/Right arrow navigation. */
 export default function ModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
-  const refs = useRef<Record<Mode, HTMLButtonElement | null>>({ builder: null, researcher: null });
+  const refs = useRef<Record<Mode, HTMLButtonElement | null>>({ builder: null, researcher: null, growth: null });
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;

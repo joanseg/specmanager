@@ -61,6 +61,7 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-md);
   margin: 0 calc(var(--margin) * -1) var(--space-lg);
   padding: var(--space-md) var(--margin);
