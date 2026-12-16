@@ -10,6 +10,7 @@ import WebSocket from "ws";
 
 import {
   createFeature,
+  createGrowthDoc,
   createPlay,
   createProduct,
   createDocument,
@@ -302,6 +303,20 @@ async function growthChecks(board: BoardServer, root: string): Promise<void> {
     const res = await fetch(`${api}/api/growth/plays/${id}/${route}`, { method: "POST" });
     assert(res.status === 404, `no /${route} route on the board (404)`);
   }
+
+  type Doc = { id: string; version: number; title: string; body: string; generatedBy: string };
+  const note = await createGrowthDoc({ productId, kind: "research", title: "What works", body: "# Niche\n" }, root);
+  const docUrl = `${api}/api/growth/docs/${note.frontmatter.id}`;
+  const docRead = await call<Doc>(docUrl);
+  assert(docRead.status === 200 && docRead.json.body === "# Niche\n" && docRead.json.version === 1, "GET /api/growth/docs/:id → the doc and its body");
+  const docSaved = await call<Doc>(docUrl, "PUT", { body: "# Niche v2\n", baseVersion: 1 });
+  assert(docSaved.status === 200 && docSaved.json.version === 2 && docSaved.json.generatedBy === "human", "PUT /api/growth/docs/:id saves as a human edit, v2");
+  assert((await call<Doc>(docUrl)).json.body === "# Niche v2\n", "a saved growth doc reads back");
+  const docStale = await call<{ error: string }>(docUrl, "PUT", { body: "late", baseVersion: 1 });
+  assert(docStale.status === 409, "PUT a growth doc with a stale baseVersion → 409");
+  assert((await call<{ error: string }>(`${api}/api/growth/docs/gdoc-acme-wallet-nope`)).status === 404, "GET an unknown growth doc → 404");
+  assert((await call<{ error: string }>(`${api}/api/growth/docs/gdoc-acme-wallet-nope`, "PUT", { body: "x" })).status === 404, "PUT an unknown growth doc → 404");
+  assert((await call<{ error: string }>(`${api}/api/growth/docs/nope`)).status === 404, "GET a non-gdoc id → 404");
 
   await sleep(500); // let the route writes' own file.changed events flush first
   const changed = await awaitFileChanged(

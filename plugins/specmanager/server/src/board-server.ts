@@ -13,10 +13,13 @@ import {
   checkGate,
   createStudy,
   growthOverview,
+  GrowthDocRecord,
   isPlainTextChannel,
   PlayRecord,
+  readGrowthDocById,
   readPlayById,
   setPlayApproval,
+  writeGrowthDoc,
   writePlay,
   handoffStudyItems,
   listStudySummaries,
@@ -80,6 +83,11 @@ function growthError(reply: FastifyReply, err: unknown): { error: string } {
 /** A play as the board reads it: frontmatter, the exact body, and whether it is plain text. */
 function playPayload(p: PlayRecord) {
   return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
+}
+
+/** A growth doc as the board reads it: frontmatter, body and file path. */
+function growthDocPayload(d: GrowthDocRecord) {
+  return { ...d.frontmatter, body: d.body, filePath: d.filePath };
 }
 
 /**
@@ -469,6 +477,30 @@ export async function startBoardServer(opts: {
       }
       try {
         return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+      } catch (err) {
+        return growthError(reply, err);
+      }
+    }
+  );
+
+  app.get<{ Params: { id: string } }>("/api/growth/docs/:id", async (req, reply) => {
+    try {
+      return growthDocPayload(await readGrowthDocById(req.params.id, root));
+    } catch (err) {
+      return growthError(reply, err);
+    }
+  });
+
+  app.put<{ Params: { id: string }; Body: { body?: string; title?: string; baseVersion?: number } }>(
+    "/api/growth/docs/:id",
+    async (req, reply) => {
+      const b = req.body ?? {};
+      try {
+        const updated = await writeGrowthDoc(
+          { id: req.params.id, body: b.body, title: b.title, baseVersion: b.baseVersion, generatedBy: "human" },
+          root
+        );
+        return growthDocPayload(updated);
       } catch (err) {
         return growthError(reply, err);
       }
