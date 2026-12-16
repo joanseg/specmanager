@@ -339,6 +339,8 @@ async function main(): Promise<void> {
     ["panel-measured", g, `mockup 11; press "Send money home page" (${ids.measured}): 1,840 visits, worked, bars against the SEO usual of 620`],
     ["panel-measured-no-usual", g, `mockup 11; press "v1.10 release notes" (${ids.noUsual}), the first GitHub result, so no bars`],
     ["panel-measured-not-worked", g, `mockup 11; press "Request money with a link, LinkedIn" (${ids.notWorked}): grey chip, typed by you`],
+    ["card-worked", g, 'mockup 3; the "worked" badge on "Send money home page" in Measured'],
+    ["card-not-worked", g, 'mockup 3; the plain "didn\'t work" badge on "Request money with a link, LinkedIn"'],
     ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
     ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],

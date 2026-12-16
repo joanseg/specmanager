@@ -72,6 +72,14 @@ function PlayMarks({ play, titles }: { play: PlaySummary; titles: MarkTitles }) 
       </span>
     );
   }
+  if (play.status === "measured" && play.worked !== null) {
+    const text = play.worked ? "Worked, as you marked it in Claude" : "Didn't work, as you marked it in Claude";
+    marks.push(
+      <span key="worked" className={play.worked ? "badge badge--approved" : "badge"} title={text}>
+        {play.worked ? "worked" : "didn't work"}
+      </span>
+    );
+  }
   if (marks.length === 0) return null;
   return <span className="play__marks">{marks}</span>;
 }
@@ -81,7 +89,7 @@ export const STATUS_BADGE: Record<PlayStatus, string> = {
   drafted: "badge badge--draft",
   approved: "badge badge--approved",
   published: "badge badge--pub",
-  measured: "badge",
+  measured: "badge badge--pub",
 };
 
 /**
