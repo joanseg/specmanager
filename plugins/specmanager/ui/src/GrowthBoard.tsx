@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { growthSlugFromHash } from "./ModeToggle";
+import PendingStrip from "./PendingStrip";
 import PlayCard from "./PlayCard";
 import ScorecardStrip from "./ScorecardStrip";
-import { PLAY_STATUSES, PlayStatus, PlaySummary, ProductSummary } from "./types";
+import { PendingShip, PLAY_STATUSES, PlayStatus, PlaySummary, ProductSummary } from "./types";
 
 export const COLUMN_LABEL: Record<PlayStatus, string> = {
   idea: "Ideas",
@@ -104,14 +105,19 @@ function PlayColumns({
   );
 }
 
-/** Growth mode: the scorecard strip (with the product filter) above the play columns. */
+/** Growth mode: the scorecard strip (with the product filter), the pending strip, then the play columns. */
 export default function GrowthBoard({
   products,
-  onOpenPlay = () => {},
+  pendingShips,
+  onOpenPlay,
+  onShowFeature,
 }: {
   products: ProductSummary[];
-  /** Opens the play's card panel; the panel lands with the PlayPanel rows. */
-  onOpenPlay?: (id: string) => void;
+  /** Shipped features waiting for a product; shown for every filter setting. */
+  pendingShips: PendingShip[];
+  onOpenPlay: (id: string) => void;
+  /** Jumps to a feature's Builder row. */
+  onShowFeature: (featureId: string) => void;
 }) {
   const [filter, setFilter] = useProductFilter(products);
   const shown = filter ? products.filter((p) => p.slug === filter) : products;
@@ -119,6 +125,7 @@ export default function GrowthBoard({
   return (
     <>
       <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />
+      <PendingStrip pending={pendingShips} products={products} onShowFeature={onShowFeature} />
       <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} onOpenPlay={onOpenPlay} />
     </>
   );

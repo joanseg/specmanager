@@ -1,9 +1,9 @@
 // Growth fixture: tmp projects that seed every Growth-mode UI-check state, served on
 // 127.0.0.1:4398 for the reviewer's UI check (plan row 2.22).
 //
-// Three boards: the main one (two audited products, Pesso and SpecManager, plus one with no
-// audit yet, and plays in the columns), one with a single product right after init, and one
-// with no product. Prints one URL per state with what to press. Serves until Ctrl-C, then
+// Four boards: the main one (two audited products, Pesso and SpecManager, plus one with no
+// audit yet, plays in the columns and two shipped features waiting for a product), one with a
+// single product right after init, one with no product, and one with six waiting features. Prints one URL per state with what to press. Serves until Ctrl-C, then
 // deletes the tmp projects.
 //
 // Usage: node dist/growth-fixture.js
@@ -19,6 +19,9 @@ import {
   createPlay,
   writePlay,
   setPlayApproval,
+  createFeature,
+  createDocument,
+  setStatus,
 } from "./core/index.js";
 import type { ScorecardChannel } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
@@ -144,6 +147,24 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved };
 }
 
+/**
+ * Ship a feature for real: a feature, a `final` walkthrough, then its approval. With more than
+ * one product and no lessons to match on, the approval leaves a pending entry for the strip.
+ */
+async function ship(title: string, root: string): Promise<string> {
+  const feature = await createFeature(title, root);
+  const wt = await createDocument(
+    { featureId: feature.id, stage: "walkthrough", phase: "final", title: `${title} walkthrough`, body: `## What shipped\n\n${title}.\n` },
+    root
+  );
+  await setStatus(wt.frontmatter.id, "approved", root);
+  return feature.id;
+}
+
+/** Shipped features no product matched: two on the main board (mockup 12), six on the pending-many board. */
+const PENDING = ["Pesso balance charts", "Stop-gate fixes"];
+const PENDING_MANY = [...PENDING, "Payment links", "Send by email", "Board host check", "Weekly digest"];
+
 async function project(base: string, name: string): Promise<string> {
   const root = path.join(base, name);
   await fs.mkdir(root, { recursive: true });
@@ -162,17 +183,23 @@ async function main(): Promise<void> {
   const mainRoot = await project(base, "growth-fixture");
   const oneRoot = await project(base, "growth-fixture-one");
   const emptyRoot = await project(base, "growth-fixture-empty");
+  const manyRoot = await project(base, "growth-fixture-pending");
   process.env.SPECMANAGER_PROJECT_DIR = mainRoot;
 
   const pesso = await seedPesso(mainRoot);
   const sm = await seedSpecManager(mainRoot);
   await createProduct({ title: "Field Notes", site: "https://fieldnotes.example", repos: [], code: "FN" }, mainRoot);
   const ids = await seedPlays(pesso, sm, mainRoot);
+  for (const title of PENDING) await ship(title, mainRoot);
   await seedPesso(oneRoot);
+  await seedPesso(manyRoot);
+  await seedSpecManager(manyRoot);
+  for (const title of PENDING_MANY) await ship(title, manyRoot);
 
   const board = await serve(mainRoot, PORT);
   const one = await serve(oneRoot, PORT - 2);
   const empty = await serve(emptyRoot, PORT - 1);
+  const many = await serve(manyRoot, PORT - 3);
   const g = `${board.url}/#growth`;
   const states: [string, string, string][] = [
     ["empty", `${empty.url}/#growth`, "mockup 1"],
@@ -192,6 +219,10 @@ async function main(): Promise<void> {
     ],
     ["panel-approved", g, `mockup 9; press "Send USD by email" (${ids.approved})`],
     ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
+    ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
+    ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
+    ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],
+    ["pending-error", g, "mockup 12; stop the fixture (Ctrl-C), then press a pill on the still-open page"],
   ];
 
   console.log(`tmp projects: ${base}`);
@@ -200,7 +231,7 @@ async function main(): Promise<void> {
   console.log("Ctrl-C to stop.");
 
   const stop = async (): Promise<void> => {
-    await Promise.all([board.stop(), one.stop(), empty.stop()]);
+    await Promise.all([board.stop(), one.stop(), empty.stop(), many.stop()]);
     await fs.rm(base, { recursive: true, force: true });
     process.exit(0);
   };

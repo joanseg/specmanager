@@ -237,6 +237,23 @@ export async function postPlayStatus(id: string, status: "approved" | "drafted")
   return (await res.json()) as PlayFull;
 }
 
+export interface FeatureProductResult {
+  featureId: string;
+  productId: string | null;
+  created: PlayFull[];
+}
+
+/** Pick a product for a shipped feature (its three ideas are created), or null for none. */
+export async function setFeatureProduct(featureId: string, productId: string | null): Promise<FeatureProductResult> {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/product`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ productId }),
+  });
+  if (!res.ok) throw new Error(await errorOf(res));
+  return (await res.json()) as FeatureProductResult;
+}
+
 export function openWebSocket(onEvent: (event: WsEvent) => void): () => void {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/ws`);

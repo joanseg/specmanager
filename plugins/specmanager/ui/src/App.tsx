@@ -15,6 +15,7 @@ import {
   DocCard,
   FeatureRow,
   PhaseRollup,
+  PendingShip,
   ProductSummary,
   Stage,
   STAGES,
@@ -408,8 +409,14 @@ function parseEvidenceHash(hash: string): { featureId: string; phase: string } |
   }
 }
 
-/** The events that change what Growth mode shows; only these refetch `/api/products`. */
-const GROWTH_EVENTS = new Set<WsEvent["type"]>(["product.created", "growth.updated", "play.created", "play.updated"]);
+/** The events that change what Growth mode shows; only these refetch `/api/products` (`feature.updated` moves the pending strip). */
+const GROWTH_EVENTS = new Set<WsEvent["type"]>([
+  "product.created",
+  "growth.updated",
+  "play.created",
+  "play.updated",
+  "feature.updated",
+]);
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -424,6 +431,7 @@ export default function App() {
   const [mode, setMode] = useMode();
   const [studies, setStudies] = useState<StudySummary[] | null>(null);
   const [products, setProducts] = useState<ProductSummary[] | null>(null);
+  const [pendingShips, setPendingShips] = useState<PendingShip[]>([]);
   const [tick, setTick] = useState(0);
   const [growthTick, setGrowthTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
@@ -506,7 +514,10 @@ export default function App() {
   useEffect(() => {
     if (!growth) return;
     fetchProducts()
-      .then((o) => setProducts(o.products))
+      .then((o) => {
+        setProducts(o.products);
+        setPendingShips(o.pendingShips);
+      })
       .catch((err: Error) => setError(err.message));
   }, [growth, growthTick]);
 
@@ -564,7 +575,14 @@ export default function App() {
       </header>
 
       {mode === "growth" ? (
-        products && (products.length === 0 ? <EmptyGrowth /> : <GrowthBoard products={products} onOpenPlay={setOpenPlay} />)
+        products && (products.length === 0 ? <EmptyGrowth /> : (
+            <GrowthBoard
+              products={products}
+              pendingShips={pendingShips}
+              onOpenPlay={setOpenPlay}
+              onShowFeature={showFeature}
+            />
+          ))
       ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (

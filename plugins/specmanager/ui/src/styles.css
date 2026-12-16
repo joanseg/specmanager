@@ -3003,6 +3003,66 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 @media (max-width: 639px) {
   .play__status { display: inline-flex; }
 }
+/* Pending strip (mockup 12): shipped features waiting for a product. The --tertiary tint
+ * (6% fill, 40% border) has no token (Plan open question 1); amber is the board's "waiting" hue. */
+.pending {
+  margin-bottom: 28px;
+  border: 1px solid color-mix(in srgb, var(--tertiary) 40%, var(--outline-variant));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tertiary) 6%, transparent);
+  overflow: hidden;
+}
+.pending__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.pending__head b { font-weight: 500; }
+.pending__head span:last-child {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--on-surface-variant);
+}
+.pending__head .ring {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--tertiary);
+  flex-shrink: 0;
+}
+.pending__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--outline-variant);
+  font-size: 0.85rem;
+}
+.pending__row:last-child { border-bottom: 0; }
+.pending__feat { text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.pending__feat:hover { text-decoration: underline; }
+.pending .pick { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.pending__row .handoff__result { margin-bottom: 0; }
+.pending__row .handoff__result--error { flex-basis: 100%; }
+.pending__more {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  padding: 0.45rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--on-surface-variant);
+}
+.pending__more:hover { color: var(--on-surface); }
+.pending__more:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 /* Play panel (mockups 8 and 9): channel and hook above the text. */
 .play-fields {
   display: flex;

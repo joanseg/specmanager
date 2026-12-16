@@ -397,13 +397,22 @@ export interface ProductSummary {
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
 }
 
+/** A shipped feature no product matched, waiting for the owner's pick (`growth/pending.json`). */
+export interface PendingShip {
+  featureId: string;
+  walkthroughId: string;
+  at: string;
+  title: string;
+}
+
 export interface GrowthOverview {
   products: ProductSummary[];
-  pendingShips: unknown[];
+  pendingShips: PendingShip[];
 }
 
 export type WsEvent =
   | { type: "feature.created"; featureId: string }
+  | { type: "feature.updated"; featureId: string }
   | { type: "study.created"; studyId: string }
   | { type: "research.created"; documentId: string; studyId: string }
   | { type: "research.updated"; documentId: string; studyId: string; version: number }
