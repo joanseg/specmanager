@@ -286,6 +286,48 @@ export async function setPlayApproval(id: string, approved: boolean, root = proj
 }
 
 /**
+ * Publish consent, step 1 (R19): the owner said "post now" to this exact text. Needs `approved`,
+ * `baseVersion` equal to the current version, and the approval hash equal to the body's hash.
+ * A hash mismatch means the file changed outside core: the play returns to Drafted and the call
+ * fails. On success stamps `confirmation { at, version, bodyHash }` and returns the exact body.
+ */
+export async function confirmPlay(input: { id: string; baseVersion: number }, root = projectRoot()): Promise<PlayRecord> {
+  const current = await readPlayById(input.id, root);
+  const fm = current.frontmatter;
+  if (fm.status !== "approved") {
+    throw new Error(`Play ${input.id} is ${fm.status}; only an approved play can be confirmed for posting`);
+  }
+  if (input.baseVersion !== fm.version) {
+    throw new Error(`version conflict: play ${input.id} is at v${fm.version}, confirm expected v${input.baseVersion}`);
+  }
+  const bodyHash = playBodyHash(current.body);
+  const version = fm.version + 1;
+  const now = nowIso();
+  if (fm.approval?.bodyHash !== bodyHash) {
+    const frontmatter = PlayFrontmatterSchema.parse({
+      ...fm,
+      status: "drafted",
+      approval: undefined,
+      confirmation: undefined,
+      version,
+      updatedAt: now,
+    });
+    await writePlayFile(current.filePath, frontmatter, current.body);
+    events.emit({ type: "play.updated", playId: fm.id, productId: fm.productId, version });
+    throw new Error(`Play ${input.id} changed after approval (the text is not what was approved); it is back in Drafted for review`);
+  }
+  const frontmatter = PlayFrontmatterSchema.parse({
+    ...fm,
+    confirmation: { at: now, version, bodyHash },
+    version,
+    updatedAt: now,
+  });
+  await writePlayFile(current.filePath, frontmatter, current.body);
+  events.emit({ type: "play.updated", playId: fm.id, productId: fm.productId, version });
+  return { frontmatter, body: current.body, filePath: current.filePath };
+}
+
+/**
  * Set a feature's growth product: a product id, or null for "none, skip". A product id must name
  * an audited product, and a shipped feature then gets its three ideas (`shipToContent`); null
  * clears the feature's pending entry.
