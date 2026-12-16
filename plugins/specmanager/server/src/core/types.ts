@@ -139,6 +139,118 @@ export const ResearchDocFrontmatterSchema = z
   });
 export type ResearchDocFrontmatter = z.infer<typeof ResearchDocFrontmatterSchema>;
 
+// Growth mode, under .claude/specs/growth/<product-slug>/. Preset channel ids;
+// any other non-empty string is a custom channel, as `docType` works.
+export const CHANNEL_PRESETS = [
+  "seo",
+  "docs",
+  "blog",
+  "changelog",
+  "github",
+  "x",
+  "linkedin",
+  "youtube",
+  "short-video",
+  "newsletter",
+  "discord",
+  "product-hunt",
+  "hacker-news",
+  "directories",
+  "ai-assistants",
+] as const;
+
+/** Scorecard `history` keeps at most this many entries; the writer trims, the schema does not. */
+export const GROWTH_HISTORY_CAP = 26;
+
+export const GROWTH_AREAS = ["analytics", "seo", "channels", "connected", "positioning"] as const;
+
+export const AuditCheckSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  result: z.enum(["ok", "gap", "unknown"]),
+  evidence: z.string(),
+});
+export type AuditCheck = z.infer<typeof AuditCheckSchema>;
+
+export const AuditAreaSchema = z.object({
+  summary: z.string().default(""),
+  checks: z.array(AuditCheckSchema).default([]),
+});
+export type AuditArea = z.infer<typeof AuditAreaSchema>;
+
+const emptyArea = () => ({ summary: "", checks: [] });
+
+// `profile.json`. The 2–3 recommendations rule is enforced by `writeGrowthProfile`,
+// not here, so an unaudited or hand-edited file still parses. `auditedAt` is null until the first audit.
+export const ProductProfileSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  title: z.string(),
+  code: z.string().regex(/^[A-Z]{2,4}$/),
+  site: z.string(),
+  // `sourcePath` is relative to the project root's parent, as the repo sidecar is.
+  repos: z.array(z.object({ name: z.string(), sourcePath: z.string() })).default([]),
+  audience: z.string().default(""),
+  pitch: z.string().default(""),
+  areas: z
+    .object({
+      analytics: AuditAreaSchema.default(emptyArea),
+      seo: AuditAreaSchema.default(emptyArea),
+      channels: AuditAreaSchema.default(emptyArea),
+      connected: AuditAreaSchema.default(emptyArea),
+      positioning: AuditAreaSchema.default(emptyArea),
+    })
+    .default(() => ({
+      analytics: emptyArea(),
+      seo: emptyArea(),
+      channels: emptyArea(),
+      connected: emptyArea(),
+      positioning: emptyArea(),
+    })),
+  recommendations: z.array(z.object({ channel: z.string().min(1), reason: z.string() })).default([]),
+  competitors: z.array(z.object({ name: z.string(), url: z.string() })).default([]),
+  version: z.number().int().nonnegative().default(1),
+  createdAt: z.string(),
+  auditedAt: z.string().nullable().default(null),
+});
+export type ProductProfile = z.infer<typeof ProductProfileSchema>;
+
+export const ChannelMetricSchema = z.object({
+  label: z.string(),
+  value: z.number(),
+  asOf: z.string(),
+  source: z.string(),
+});
+export type ChannelMetric = z.infer<typeof ChannelMetricSchema>;
+
+// `lastPostAt` from a public page is set only when the page shows a date.
+export const ScorecardChannelSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().optional(),
+  url: z.string().nullable().default(null),
+  connector: z
+    .object({ name: z.string(), read: z.boolean(), post: z.boolean() })
+    .nullable()
+    .default(null),
+  lastPostAt: z.string().nullable().default(null),
+  lastPostSource: z.enum(["connector", "public"]).nullable().default(null),
+  metric: ChannelMetricSchema.nullable().default(null),
+});
+export type ScorecardChannel = z.infer<typeof ScorecardChannelSchema>;
+
+// `scorecard.json`. `history` holds earlier metric values keyed by channel id.
+export const ScorecardSchema = z.object({
+  productId: z.string(),
+  version: z.number().int().nonnegative().default(1),
+  checkedAt: z.string().nullable().default(null),
+  channels: z.array(ScorecardChannelSchema).default([]),
+  analytics: z.array(z.object({ tool: z.string(), connector: z.string().nullable() })).default([]),
+  history: z
+    .array(z.object({ at: z.string(), values: z.record(z.string(), z.number()) }))
+    .default([]),
+});
+export type Scorecard = z.infer<typeof ScorecardSchema>;
+
 export interface ResearchDocRecord {
   frontmatter: ResearchDocFrontmatter;
   body: string;
