@@ -2388,6 +2388,29 @@ const INVARIANTS: PromptInvariant[] = [
     ["the ship step picks the product with set_feature_product (R18)", "Call `set_feature_product({ featureId, productId })`"],
     ["the ship step dispatches no marketer job (R18)", "The ship step dispatches no `marketer` job"],
   ]),
+  // ---- Part N — INV-112: the publish step (plan 2.54) ----
+  // The guard that keeps a post behind one owner answer about one play's
+  // exact text. Never weaken a row to make a count pass (plan, risks).
+  ...polishRows("INV-112", "commands/specmanager-growth.md", [
+    ["publish runs in the main session, never in a marketer job (R19)", "never in a `marketer` job"],
+    ["the session's tools are re-read on every run (R20)", "Re-read this session's tool names now, on every run"],
+    ["unrecorded plays are asked about before any approved play (R19)", "Ask about each one before any approved play"],
+    ["each unrecorded play gets the question \"was this posted?\" (R19)", "**was this posted?**"],
+    ["an unrecorded play is never posted before that answer (R19)", "Never post an unrecorded play before this answer"],
+    ["product, channel, connector and account are shown before the question (R19)", "print before the question"],
+    ["the exact text is shown in full before the question (R19)", "the full text, exactly as stored, in a fenced block"],
+    ["one play per question, nothing batched (R19)", "one play per question, nothing batched"],
+    [
+      "post now: confirm_play, then the body it returned, then record_publish, in that order (R19, R20)",
+      /Call `confirm_play\([^\n]*\)` before any post\.[^\n]*post the `body` that call returned[^\n]*Then call `record_publish\(\{ id, via: "connector"[^\n]*right after the post\./g,
+    ],
+    ["the post is the returned body, never the session's own copy (R20)", "never your own copy and never an edited one"],
+    [
+      "manual path: the pasted link, then confirm_play and record_publish via manual (R20)",
+      'call `confirm_play({ id, baseVersion })` and `record_publish({ id, via: "manual"',
+    ],
+    ["manual path with no link records nothing (R20)", "With no link, record nothing"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
