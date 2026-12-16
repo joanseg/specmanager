@@ -12,6 +12,12 @@ import {
   buildManifest,
   checkGate,
   createStudy,
+  growthOverview,
+  isPlainTextChannel,
+  PlayRecord,
+  readPlayById,
+  setPlayApproval,
+  writePlay,
   handoffStudyItems,
   listStudySummaries,
   readResearchDocById,
@@ -60,6 +66,19 @@ function researchError(reply: FastifyReply, err: unknown): { error: string } {
     message.startsWith("not a study id");
   reply.code(message.startsWith("version conflict") ? 409 : notFound ? 404 : 400);
   return { error: message };
+}
+
+/** Map a growth core error to 409 (version conflict), 404 (not found or not an id) or 400. */
+function growthError(reply: FastifyReply, err: unknown): { error: string } {
+  const message = (err as Error).message;
+  const notFound = /not found/i.test(message) || message.startsWith("Not a ");
+  reply.code(message.startsWith("version conflict") ? 409 : notFound ? 404 : 400);
+  return { error: message };
+}
+
+/** A play as the board reads it: frontmatter, the exact body, and whether it is plain text. */
+function playPayload(p: PlayRecord) {
+  return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
 }
 
 export interface BoardServer {
@@ -378,6 +397,64 @@ export async function startBoardServer(opts: {
         return await handoffStudyItems({ studyId: req.params.id, itemIds }, root);
       } catch (err) {
         return researchError(reply, err);
+      }
+    }
+  );
+
+  // Growth mode — same core calls (and so the same events) as the MCP tools. There is no
+  // route that confirms, publishes or records a result: the board only edits and approves.
+  app.get<{ Querystring: { productId?: string } }>("/api/products", async (req, reply) => {
+    try {
+      return await growthOverview(req.query.productId, root);
+    } catch (err) {
+      return growthError(reply, err);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>("/api/growth/plays/:id", async (req, reply) => {
+    try {
+      return playPayload(await readPlayById(req.params.id, root));
+    } catch (err) {
+      return growthError(reply, err);
+    }
+  });
+
+  app.put<{
+    Params: { id: string };
+    Body: { body?: string; title?: string; hook?: string; channel?: string; baseVersion?: number };
+  }>("/api/growth/plays/:id", async (req, reply) => {
+    const b = req.body ?? {};
+    try {
+      const updated = await writePlay(
+        {
+          id: req.params.id,
+          body: b.body,
+          title: b.title,
+          hook: b.hook,
+          channel: b.channel,
+          baseVersion: b.baseVersion,
+          generatedBy: "human",
+        },
+        root
+      );
+      return playPayload(updated);
+    } catch (err) {
+      return growthError(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: { status?: string } }>(
+    "/api/growth/plays/:id/status",
+    async (req, reply) => {
+      const status = req.body?.status;
+      if (status !== "approved" && status !== "drafted") {
+        reply.code(400);
+        return { error: `status must be "approved" or "drafted", got ${JSON.stringify(status ?? null)}` };
+      }
+      try {
+        return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+      } catch (err) {
+        return growthError(reply, err);
       }
     }
   );
