@@ -179,6 +179,7 @@ export const CHANNEL_PRESETS = [
 export const GROWTH_HISTORY_CAP = 26;
 
 export const GROWTH_AREAS = ["analytics", "seo", "channels", "connected", "positioning"] as const;
+export type GrowthArea = (typeof GROWTH_AREAS)[number];
 
 export const AuditCheckSchema = z.object({
   id: z.string().min(1),

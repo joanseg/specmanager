@@ -1,7 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+  GROWTH_AREAS,
   GROWTH_HISTORY_CAP,
+  GrowthArea,
+  Feature,
   GeneratedBy,
   GrowthDocFrontmatterSchema,
   GrowthDocKind,
@@ -25,7 +28,7 @@ import {
   projectRoot,
 } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
-import { ensureSpecsRoot, listFeatures, uniqueSlug } from "./features.js";
+import { createFeature, ensureSpecsRoot, listFeatures, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
 import { readDoc, writeDoc } from "./frontmatter.js";
 import { hasBody, isMeasureDue, listPlays, playSummary, PlaySummary } from "./plays.js";
@@ -166,12 +169,30 @@ export function channelState(channel: ScorecardChannel, plays: ChannelPlay[], no
   return channel.connector ? "connected" : "present";
 }
 
-/** One product read once; a later phase adds handed-off gaps. */
+/** A tracking gap handed off to Builder: the gap's check id and the feature it became. */
+export interface GapHandoff {
+  gapId: string;
+  featureId: string;
+  slug: string;
+}
+
+/** One product read once, with the gaps already handed off. */
 export interface ProductState {
   profile: ProductProfile;
   scorecard: Scorecard;
   plays: PlayRecord[];
   docs: GrowthDocRecord[];
+  handoffs: GapHandoff[];
+}
+
+/** A profile check with result `gap`, keyed by its check id, and the feature it became (null until handed off). */
+export interface GapSummary {
+  id: string;
+  area: GrowthArea;
+  label: string;
+  evidence: string;
+  featureId: string | null;
+  slug: string | null;
 }
 
 /** The board's list view of one growth doc. */
@@ -193,7 +214,7 @@ export interface ProductSummary extends ProductProfile {
   channels: ChannelSummary[];
   plays: PlaySummary[];
   docs: GrowthDocSummary[];
-  gaps: unknown[];
+  gaps: GapSummary[];
   steps: GrowthStep[];
   nextStep: GrowthStep | null;
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
@@ -209,15 +230,45 @@ export interface GrowthOverview {
   pendingShips: PendingShipSummary[];
 }
 
-/** Read a product's profile, scorecard, plays and docs into one state. */
+/** Read a product's profile, scorecard, plays, docs and handed-off gaps into one state. */
 export async function readProductState(id: string, root = projectRoot()): Promise<ProductState> {
-  const [profile, scorecard, plays, docs] = await Promise.all([
+  const [profile, scorecard, plays, docs, features] = await Promise.all([
     readProduct(id, root),
     readScorecard(id, root),
     listPlays(id, root),
     listGrowthDocs(id, root),
+    listFeatures(root),
   ]);
-  return { profile, scorecard, plays, docs };
+  return { profile, scorecard, plays, docs, handoffs: gapHandoffs(profile.id, features) };
+}
+
+/** Features whose origin is a gap of this product. */
+function gapHandoffs(productId: string, features: Feature[]): GapHandoff[] {
+  return features.flatMap((f) =>
+    f.origin && "gapId" in f.origin && f.origin.productId === productId
+      ? [{ gapId: f.origin.gapId, featureId: f.id, slug: f.slug }]
+      : []
+  );
+}
+
+/** Every check with result `gap`, in area order; a repeated check id counts once. */
+export function productGaps(state: ProductState): GapSummary[] {
+  const gaps: GapSummary[] = [];
+  for (const area of GROWTH_AREAS) {
+    for (const check of state.profile.areas[area].checks) {
+      if (check.result !== "gap" || gaps.some((g) => g.id === check.id)) continue;
+      const handoff = state.handoffs.find((h) => h.gapId === check.id);
+      gaps.push({
+        id: check.id,
+        area,
+        label: check.label,
+        evidence: check.evidence,
+        featureId: handoff?.featureId ?? null,
+        slug: handoff?.slug ?? null,
+      });
+    }
+  }
+  return gaps;
 }
 
 /** The steps `nextGrowthStep` can pick; the rest of the command's steps are run by name. */
@@ -278,7 +329,7 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
       createdAt: fm.createdAt,
       updatedAt: fm.updatedAt,
     })),
-    gaps: [],
+    gaps: productGaps(state),
     steps,
     nextStep: steps[0] ?? null,
     waiting: {
@@ -573,4 +624,42 @@ export async function writeGrowthDoc(input: WriteGrowthDocInput, root = projectR
   await writeDoc(current.filePath, frontmatter, body, GrowthDocFrontmatterSchema);
   events.emit({ type: "growth.updated", productId: fm.productId });
   return { frontmatter, body, filePath: current.filePath };
+}
+
+// ---- Gap handoff to Builder (R28) ----
+
+export interface GapHandoffResult {
+  created: Feature[];
+  skipped: { gapId: string; featureId: string }[];
+}
+
+/**
+ * Create one draft Builder feature per picked gap, recording a growth `origin` on `feature.json`.
+ * Idempotent per `(origin.productId, origin.gapId)`: a gap already handed off is skipped.
+ * An id that is not a current gap of the product fails the whole call.
+ */
+export async function handoffGrowthGaps(
+  input: { productId: string; gapIds: string[] },
+  root = projectRoot()
+): Promise<GapHandoffResult> {
+  const state = await readProductState(input.productId, root);
+  const gaps = productGaps(state);
+  const unknown = input.gapIds.filter((id) => !gaps.some((g) => g.id === id));
+  if (unknown.length > 0) throw new Error(`not a gap of ${state.profile.id}: ${unknown.join(", ")}`);
+  const result: GapHandoffResult = { created: [], skipped: [] };
+  const done = new Map(state.handoffs.map((h) => [h.gapId, h.featureId]));
+  for (const gapId of input.gapIds) {
+    const existing = done.get(gapId);
+    if (existing) {
+      result.skipped.push({ gapId, featureId: existing });
+      continue;
+    }
+    const gap = gaps.find((g) => g.id === gapId)!;
+    const feature = await createFeature(gap.label, root, {
+      origin: { productId: state.profile.id, gapId, item: gap.label, profileVersion: state.profile.version },
+    });
+    done.set(gapId, feature.id);
+    result.created.push(feature);
+  }
+  return result;
 }
