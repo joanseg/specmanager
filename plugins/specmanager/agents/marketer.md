@@ -37,12 +37,20 @@ The job sections are added one by one; a job with no section here is not availab
 
 ### Job: audit
 
-**Inputs** the product id and the `Connected:` block. The block lists the connector names the owner's session offers, one per line, or `Connected: none`. **Writes** `profile.json` and `scorecard.json` through one `write_growth_profile` call.
+**Inputs** the product id and the `Connected:` block. The block holds tool names only, one line each:
+
+- `- web: <web tool names>`, or `- web: none` when the session has no web tool.
+- `- <server>: <tools>` for each connected server; the server is the connector.
+- `- connectors: none` when no server besides the web tools is connected.
+
+A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion; keep every play, note and digest.`
+
+**Writes** `profile.json` and `scorecard.json` through one `write_growth_profile` call.
 
 1. **Read the product.** `list_products({ productId })` gives its title, site, repos, profile and scorecard, and their versions. If the product is not found, stop and report it.
 2. **Read the repos** with your file tools. Each repo's `sourcePath` is relative to the project root's parent. Read the README, the product's PRDs under `.claude/specs/features/*/prd/` (read only), the analytics setup, and the page metadata, sitemap, robots file and structured data.
-3. **Read the live site** and its public channel pages with the session's web tool. With no web tool, still write the audit: every check that needs the site is `unknown`, with the site URL as its evidence, and the summary of each area holding such a check opens with "The site was not read: this session has no web tool."
-4. **Read connectors, never post.** For each connector in the `Connected:` block that maps to a channel or an analytics tool, you may call its read tools for the newest post date and one number. Never call a tool that posts, publishes, sends, schedules, likes or follows.
+3. **Read the live site** and its public channel pages with the tools on the `- web:` line. With `- web: none`, still write the audit: every check that needs the site is `unknown`, with the site URL as its evidence, and the summary of each area holding such a check opens with "The site was not read: this session has no web tool."
+4. **Read connectors, never post.** For each `- <server>:` line in the `Connected:` block that maps to a channel or an analytics tool, you may call its read tools for the newest post date and one number. Never call a tool that posts, publishes, sends, schedules, likes or follows.
 5. **Write the checks** below, then the scorecard, the audience, the pitch and the recommendations.
 6. **Persist** with one `write_growth_profile({ productId, profile, scorecard, baseVersion })`, where `baseVersion` is the profile version you read. On a version conflict, re-read and redo the audit's write; never overwrite blind.
 7. **Report** the product id, the new version, the ok / gap / unknown count per area, the recommendations, and whether the site was read.
@@ -62,7 +70,7 @@ The job sections are added one by one; a job with no section here is not availab
 
 - Every check carries `evidence`: a repo path (with a line when it helps) or a URL. A check with nothing found is a `gap` whose evidence names where you looked. Use `unknown` only when you could not look.
 - `channels.<id>`: one check per channel you found, and one per preset channel that fits the audience but has no page (a `gap`). `<id>` is a preset (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a short custom id.
-- `connected.<id>`: one check per channel or analytics tool, with the connector name as evidence. A channel or tool no listed connector can read is a `gap`.
+- `connected.<id>`: one check per channel or analytics tool, with the server name and its read tool as evidence. A channel or tool no listed server can read is a `gap`.
 - Positioning reads the product's PRDs and README. Write `audience` and `pitch` in one plain sentence each.
 
 **Scorecard.** One `channels` entry per channel check:
@@ -77,6 +85,6 @@ The job sections are added one by one; a job with no section here is not availab
 
 **Recommendations.** Write two or three `{ channel, reason }`, never fewer and never more. Each reason ties the channel to this product: its audience and what the audit found, naming the check id. Do not recommend a channel because it is popular in general.
 
-**Re-run.** An audit of an already audited product runs the same way and writes both files with `baseVersion`. Core keeps the previous numbers in `history`. It touches no play, note, digest or voice file.
+**Re-run.** The `Re-audit:` line marks a re-run. It runs the same way: read the current profile and scorecard versions and write both files with that `baseVersion`. Core keeps the previous numbers in `history`. It touches no play, note, digest or voice file.
 
 **Credentials.** The audit asks for no credential: no API key, login, token or password. A channel that needs one to read stays as its public page shows it.
