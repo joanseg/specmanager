@@ -25,7 +25,7 @@ import { nowIso, slugify } from "./ids.js";
 import { ensureSpecsRoot, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
 import { readDoc, writeDoc } from "./frontmatter.js";
-import { listPlays, playSummary, PlaySummary } from "./plays.js";
+import { hasBody, isMeasureDue, listPlays, playSummary, PlaySummary } from "./plays.js";
 
 /** Product id for a growth slug. */
 export function productId(slug: string): string {
@@ -191,8 +191,8 @@ export interface ProductSummary extends ProductProfile {
   plays: PlaySummary[];
   docs: GrowthDocSummary[];
   gaps: unknown[];
-  steps: unknown[];
-  nextStep: unknown | null;
+  steps: GrowthStep[];
+  nextStep: GrowthStep | null;
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
 }
 
@@ -212,6 +212,40 @@ export async function readProductState(id: string, root = projectRoot()): Promis
   return { profile, scorecard, plays, docs };
 }
 
+/** The steps `nextGrowthStep` can pick; the rest of the command's steps are run by name. */
+export type GrowthStep = "init" | "publish" | "measure" | "draft" | "research" | "plays";
+
+/** True when no research note exists, or a play was measured after the newest one. */
+function needsResearch(state: ProductState): boolean {
+  const notes = state.docs.filter((d) => d.frontmatter.kind === "research");
+  if (notes.length === 0) return true;
+  const newest = notes.map((d) => d.frontmatter.createdAt).sort().at(-1)!;
+  return state.plays.some((p) => p.frontmatter.result && Date.parse(p.frontmatter.result.at) > Date.parse(newest));
+}
+
+/**
+ * Every step whose rule matches, in rule order: no audit → init (alone); a confirmed but
+ * unpublished play, or an approved one → publish; a published play past its measure date →
+ * measure; an idea with an empty body → draft; no research note, or a play measured after the
+ * newest → research; `plays` when nothing else matches. Drafts waiting for approval are not a step.
+ */
+export function growthSteps(state: ProductState, now = new Date()): GrowthStep[] {
+  if (!state.profile.auditedAt) return ["init"];
+  const plays = state.plays;
+  const steps: GrowthStep[] = [];
+  const unrecorded = plays.some((p) => p.frontmatter.confirmation && !p.frontmatter.publication);
+  if (unrecorded || plays.some((p) => p.frontmatter.status === "approved")) steps.push("publish");
+  if (plays.some((p) => isMeasureDue(p, now))) steps.push("measure");
+  if (plays.some((p) => p.frontmatter.status === "idea" && !hasBody(p.body))) steps.push("draft");
+  if (needsResearch(state)) steps.push("research");
+  return steps.length > 0 ? steps : ["plays"];
+}
+
+/** The first matching step (see `growthSteps`). */
+export function nextGrowthStep(state: ProductState, now = new Date()): GrowthStep | null {
+  return growthSteps(state, now)[0] ?? null;
+}
+
 /** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
 export function summarizeProduct(state: ProductState, now = new Date()): ProductSummary {
   const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
@@ -223,10 +257,11 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
     recommended: recommended.has(ch.id),
   }));
   channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+  const steps = growthSteps(state, now);
   return {
     ...state.profile,
     channels,
-    plays: state.plays.map(playSummary),
+    plays: state.plays.map((p) => playSummary(p, now)),
     docs: state.docs.map(({ frontmatter: fm }) => ({
       id: fm.id,
       kind: fm.kind,
@@ -236,12 +271,12 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
       updatedAt: fm.updatedAt,
     })),
     gaps: [],
-    steps: [],
-    nextStep: null,
+    steps,
+    nextStep: steps[0] ?? null,
     waiting: {
       toApprove: plays.filter((p) => p.status === "drafted").length,
       toPublish: plays.filter((p) => p.status === "approved").length,
-      toMeasure: 0,
+      toMeasure: state.plays.filter((p) => isMeasureDue(p, now)).length,
       unrecorded: plays.filter((p) => p.confirmation && !p.publication).length,
     },
   };

@@ -34,7 +34,7 @@ export function isPlainTextChannel(channel: string): boolean {
   return !MARKDOWN_CHANNELS.has(channel);
 }
 
-/** The board's card view of one play; `measureDueAt`, `due` and `usual` are filled by the measure rows. */
+/** The board's card view of one play; `usual` is filled by the measure rows. */
 export interface PlaySummary {
   id: string;
   title: string;
@@ -50,7 +50,25 @@ export interface PlaySummary {
   due: boolean;
 }
 
-export function playSummary(play: PlayRecord): PlaySummary {
+/** Channels measured 30 days after publishing; every other channel at 7 days. */
+const SLOW_CHANNELS = new Set(["seo", "docs", "blog"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When a published play is due for measuring: 7 days after publishing, 30 for seo, docs and blog; null before publishing. */
+export function measureDueAt(play: PlayRecord): string | null {
+  const at = play.frontmatter.publication?.at;
+  if (!at) return null;
+  const days = SLOW_CHANNELS.has(play.frontmatter.channel) ? 30 : 7;
+  return new Date(Date.parse(at) + days * DAY_MS).toISOString();
+}
+
+/** True when a published (not yet measured) play has reached its measure date. */
+export function isMeasureDue(play: PlayRecord, now = new Date()): boolean {
+  const dueAt = measureDueAt(play);
+  return play.frontmatter.status === "published" && dueAt !== null && now.getTime() >= Date.parse(dueAt);
+}
+
+export function playSummary(play: PlayRecord, now = new Date()): PlaySummary {
   const fm = play.frontmatter;
   return {
     id: fm.id,
@@ -63,8 +81,8 @@ export function playSummary(play: PlayRecord): PlaySummary {
     scheduledFor: fm.scheduledFor ?? null,
     url: fm.publication?.url ?? null,
     worked: fm.result?.worked ?? null,
-    measureDueAt: null,
-    due: false,
+    measureDueAt: measureDueAt(play),
+    due: isMeasureDue(play, now),
   };
 }
 
