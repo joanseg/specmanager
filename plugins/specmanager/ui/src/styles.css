@@ -3093,6 +3093,19 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 .pf:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* Right-edge fade while the table has more to the right; gone at the end. */
+.pf-wrap { position: relative; }
+.pf-wrap--more::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 2.5rem;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: linear-gradient(to right, transparent, var(--surface));
+  pointer-events: none;
+}
 .pf__table { border-collapse: collapse; min-width: 100%; font-size: 0.8rem; }
 .pf__table th, .pf__table td {
   padding: 0.45rem 0.6rem;

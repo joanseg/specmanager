@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { ChannelSummary, ProductSummary } from "./types";
 import { channelLabel, daysSince, presetRank } from "./growthLabels";
 import { Pips, tileTitle } from "./ScorecardStrip";
@@ -34,11 +35,33 @@ function Cell({ channel }: { channel: ChannelSummary | undefined }) {
   );
 }
 
-/** Portfolio (R30, not drawn): one row per product, one column per channel, state and number. */
+/** True while the scroller has more to its right; follows scrolls and resizes. */
+function useMoreRight(ref: React.RefObject<HTMLDivElement | null>): [boolean, () => void] {
+  const [more, setMore] = useState(false);
+  const check = (): void => {
+    const el = ref.current;
+    if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return [more, check];
+}
+
+/** Portfolio (R30, not drawn): one row per product, one column per channel, state and number; a right-edge fade while more lies right. */
 export default function Portfolio({ products }: { products: ProductSummary[] }) {
   const channels = portfolioChannels(products);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const [more, onScroll] = useMoreRight(scroller);
   return (
-    <div className="pf" role="region" aria-label="Portfolio" tabIndex={0}>
+    <div className={`pf-wrap${more ? " pf-wrap--more" : ""}`}>
+    <div className="pf" role="region" aria-label="Portfolio" tabIndex={0} ref={scroller} onScroll={onScroll}>
       <table className="pf__table">
         <thead>
           <tr>
@@ -65,6 +88,7 @@ export default function Portfolio({ products }: { products: ProductSummary[] }) 
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }
