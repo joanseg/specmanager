@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout, launch, watch; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels; launch drafts a dated checklist play for each launch venue; watch writes a dated note on what competitors shipped and posted.
+description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout, launch, watch, gaps; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels; launch drafts a dated checklist play for each launch venue; watch writes a dated note on what competitors shipped and posted; gaps hands the tracking gaps the owner picks to Builder as draft features.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -18,8 +18,8 @@ This command runs in the main session, because it asks the owner questions. Ever
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
    - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
-   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch` or `watch`: see that step below.
-   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch` and `watch` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch`, `watch` or `gaps`: see that step below.
+   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch`, `watch` and `gaps` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
    - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
 3. **Check.** For `research`, `plays`, `draft`, `fanout`, `launch` and `watch`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` or `competitors` doc, new plays in Ideas, new launch plays in Drafted, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
@@ -126,6 +126,15 @@ The owner runs this step, weekly or whenever they want; the plugin never runs it
 2. Dispatch one `marketer` job: the product id, the job `watch` and the `Connected:` block.
 3. The note covers what each competitor in the profile shipped and posted since the last watch note. The next `research` job reads it.
 
+## Gaps
+
+A gap is an audit check whose result is `gap`, such as a missing sign-up event or sitemap. This step turns the gaps the owner picks into draft Builder features. It dispatches no `marketer` job.
+
+1. **List the gaps.** Call `list_products({ productId })` and read `gaps[]`. A gap with a `featureId` was already handed off: show it with its feature's slug and do not offer it again. With no gap left to offer, say so (and that a re-audit finds new ones) and stop.
+2. **Ask before handing off.** Print each open gap: its id, area, label and evidence. Then ask one `AskUserQuestion` question, `multiSelect: true`, one option per gap (the label as the option, the id and evidence as its description), **Which gaps should become build features?** More than four gaps: ask in groups of four, one question each. A gap the owner does not pick stays on the list for a later run.
+3. **Hand off.** Only after that answer, call `handoff_growth_gaps({ productId, gapIds })` once, with the picked ids only. With none picked, call nothing. A refusal names an id that is no longer a gap (a re-audit changed it): report it and stop; nothing was created.
+4. Each created feature is a draft with no documents, titled by its gap, with a growth origin. It goes on through `/specmanager-prd <slug>` like any other feature. A `skipped` id already had a feature: name it.
+
 ## Connected block
 
 Build it from the tool names this session lists, before dispatching. Write names only, never a token, key or account secret.
@@ -153,6 +162,7 @@ Connected:
 - For `fanout`: the parent, and each child's code, channel and hook; suggest `/specmanager-growth <slug> draft` to draft them.
 - For `launch`: the date, and each play's code and venue; they wait in Drafted for approval on the board, and nothing posts on the date.
 - For `watch`: the note's id and path, the window it covers, the moves found per competitor, and whether the web was read.
+- For `gaps`: each picked gap with the feature it became (id and slug) or the feature it already had, and the gaps left open; suggest `/specmanager-prd <slug>` for each new feature.
 - For `publish`: each play with what happened (posted through which connector, posted by the owner, skipped, or refused with the reason) and the link; any play left unrecorded.
 - For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.
@@ -165,3 +175,4 @@ Connected:
 - Don't write files under `.claude/specs/` directly. Products and audits are written only through the growth MCP tools.
 - Don't dispatch more than one `marketer` job per run, and don't run a second step after it. `/specmanager-growth-loop` runs research, plays and draft in one go.
 - Don't approve anything. Approving a play happens on the board.
+- Don't hand off a gap the owner did not pick in the Gaps question.
