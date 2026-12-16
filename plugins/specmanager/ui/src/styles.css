@@ -3059,6 +3059,7 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 .play__mark { display: inline-flex; align-items: center; gap: 3px; }
 .play__marks .ic { width: 12px; height: 12px; flex-shrink: 0; }
+.play__mark--due { color: var(--tertiary); }
 .play__marks + .play__status { margin-left: 0; }
 .play-origin { margin-top: 0.5rem; }
 .card--button.play--approved { border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant)); }

@@ -24,6 +24,16 @@ function Branch() {
   );
 }
 
+/** Measure due: a clock beside the date. */
+function Clock() {
+  return (
+    <svg className="ic" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6 3.6V6l1.7 1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Marks right of the card's top line (mockup 3), each with a native title. */
 function PlayMarks({ play, titles }: { play: PlaySummary; titles: MarkTitles }) {
   const origin = play.origin;
@@ -49,6 +59,16 @@ function PlayMarks({ play, titles }: { play: PlaySummary; titles: MarkTitles }) 
     marks.push(
       <span key="scheduled" className="play__mark" title={text}>
         {shortDate(play.scheduledFor)}
+      </span>
+    );
+  }
+  if (play.status === "published" && play.measureDueAt) {
+    const date = shortDate(play.measureDueAt);
+    const text = play.due ? `Measure was due ${date}; measure it from Claude` : `Measure due ${date}`;
+    marks.push(
+      <span key="due" className={`play__mark${play.due ? " play__mark--due" : ""}`} title={text} aria-label={text} role="img">
+        <Clock />
+        <span aria-hidden="true">{date}</span>
       </span>
     );
   }

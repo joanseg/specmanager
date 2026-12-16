@@ -174,6 +174,9 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   await publish(published, "https://docs.pesso.xyz/guides/payment-links", 9, root);
   const due = await posted(pesso, "Fees, side by side", "x", "See the fee before you send.", "Every fee, before you send.\n\npesso.xyz/fees\n");
   await publish(due, "https://x.com/pesso/status/1867000000000000000", 10, root, "X");
+  // Unrecorded: confirmed for posting, no link recorded yet; it stays in Approved.
+  const unrecorded = await posted(pesso, "Pay a request with Apple Pay", "linkedin", "Pay in two taps.", "Pay a request in two taps with Apple Pay.\n");
+  await confirmPlay({ id: unrecorded, baseVersion: (await readPlayById(unrecorded, root)).frontmatter.version }, root);
   // Formats: a launch play with only a date (scheduledFor), and two fan-out children of the approved play.
   const launch = await play(pesso, "Pesso on Product Hunt", "product-hunt", "Send dollars with an email.", {
     origin: { kind: "launch", venue: "product-hunt" },
@@ -190,6 +193,7 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
     approved,
     published,
     due,
+    unrecorded,
     launch: launch.frontmatter.id,
     child: child.frontmatter.id,
   };
@@ -293,6 +297,9 @@ async function main(): Promise<void> {
     ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
     ["panel-published", g, `mockup 10; press "Payment links guide" (${ids.published})`],
     ["panel-published-due", g, `mockup 10; press "Fees, side by side" (${ids.due}), measure date already passed`],
+    ["card-published", g, 'mockup 3; the clock and date on "Payment links guide" in Published'],
+    ["card-published-due", g, 'mockup 3; the clock and date in the due colour on "Fees, side by side"'],
+    ["unrecorded", g, `no mockup; "Pay a request with Apple Pay" is confirmed with no link yet, still in Approved (${ids.unrecorded})`],
     ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
     ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],
