@@ -45,8 +45,8 @@ function productSlugOf(productId: string): string {
 }
 
 /**
- * Growth provenance pill (not drawn): "from <product> tracking gap", keyed by the gap's check id.
- * Opens the product in Growth mode.
+ * Growth provenance pill (not drawn): "from <product> tracking gap"; the check id is in its title,
+ * since the 12rem row label has no room for it. Opens the product in Growth mode.
  */
 function GrowthOriginChip({
   origin,
@@ -65,10 +65,9 @@ function GrowthOriginChip({
     `Click to open ${title} in Growth`,
   ].join("\n");
   return (
-    <button type="button" className="chip-origin" onClick={() => onOpenProduct(slug)} title={tooltip}>
+    <button type="button" className="chip-origin chip-origin--growth" onClick={() => onOpenProduct(slug)} title={tooltip}>
       <span className="ring" />
       <span className="chip-origin__text">from {title} tracking gap</span>
-      <span className="meta">· {origin.gapId}</span>
     </button>
   );
 }

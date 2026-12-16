@@ -434,6 +434,8 @@ html, body, #root {
   transition: border-color 0.14s ease, color 0.14s ease;
 }
 .chip-origin__text { overflow: hidden; text-overflow: ellipsis; }
+/* Growth variant: "from <product> tracking gap" is longer than a study chip, so it wraps inside the row label. */
+.chip-origin--growth { white-space: normal; text-align: left; border-radius: var(--radius-md); }
 .chip-origin .ring {
   width: 0.42rem;
   height: 0.42rem;
