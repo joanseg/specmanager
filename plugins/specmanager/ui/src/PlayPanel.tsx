@@ -157,6 +157,7 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
   const frozen = play.status === "published" || play.status === "measured";
   const dirty = body !== play.body || hook !== play.hook || channel !== play.channel;
   const empty = play.body.trim() === "";
+  const placeholder = `Write the post here, or run /specmanager-growth ${product?.slug ?? play.productId} draft.`;
 
   const reload = async (): Promise<void> => {
     show(await fetchPlay(play.id));
@@ -290,12 +291,20 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
               <textarea
                 className="plain-text"
                 aria-label="Text"
+                placeholder={frozen ? undefined : placeholder}
                 value={body}
                 readOnly={frozen}
                 onInput={(e) => setBody(e.currentTarget.value)}
               />
             ) : (
-              <MarkdownEditor key={play.id} value={body} readOnly={frozen} noReadOnlyHint onChange={setBody} />
+              <MarkdownEditor
+                key={play.id}
+                value={body}
+                readOnly={frozen}
+                noReadOnlyHint
+                placeholder={frozen ? undefined : placeholder}
+                onChange={setBody}
+              />
             )}
           </div>
         </div>

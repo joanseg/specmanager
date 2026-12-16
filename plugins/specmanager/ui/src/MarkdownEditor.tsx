@@ -60,6 +60,8 @@ interface MarkdownEditorProps {
   markMissing?: boolean;
   /** Drop the approved-doc hint when read-only; the caller shows its own (a posted play). */
   noReadOnlyHint?: boolean;
+  /** One line shown in the empty document; never part of the markdown. */
+  placeholder?: string;
   onChange: (next: string) => void;
 }
 
@@ -80,6 +82,25 @@ const missingCells = $prose(
       },
     })
 );
+
+// Decoration only: marks the lone empty paragraph so CSS can draw the placeholder.
+function emptyPlaceholder(text: string) {
+  return $prose(
+    () =>
+      new Plugin({
+        props: {
+          decorations: (state) => {
+            const { doc } = state;
+            const only = doc.childCount === 1 ? doc.firstChild : null;
+            if (!only || only.type.name !== "paragraph" || only.content.size > 0) return null;
+            return DecorationSet.create(doc, [
+              Decoration.node(0, only.nodeSize, { class: "md-placeholder", "data-placeholder": text }),
+            ]);
+          },
+        },
+      })
+  );
+}
 
 // Maps a toolbar action to the Milkdown command it dispatches. Secondary
 // actions (bulletList/link/table/codeBlock) are wired in task-008.
@@ -120,7 +141,7 @@ function runAction(editor: Editor, action: ToolbarAction, payload?: unknown): vo
  * byte-clean markdown matching the corpus conventions (`-` bullets, fenced
  * code, GFM tables), which is what selftest-roundtrip guards.
  */
-export default function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, onChange }: MarkdownEditorProps) {
+export default function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, placeholder, onChange }: MarkdownEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const onChangeRef = useRef(onChange);
@@ -189,6 +210,7 @@ export default function MarkdownEditor({ value, readOnly, markMissing, noReadOnl
         )
       );
     if (markMissing) maker.use(missingCells);
+    if (placeholder) maker.use(emptyPlaceholder(placeholder));
     maker
       .create()
       .then((made) => {
