@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { fetchBoard, fetchProducts, fetchStudies, openWebSocket } from "./api";
 import DocPanel from "./DocPanel";
 import BuildPanel from "./BuildPanel";
+import EmptyGrowth from "./EmptyGrowth";
 import EvidencePanel from "./EvidencePanel";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
@@ -548,7 +549,7 @@ export default function App() {
       </header>
 
       {mode === "growth" ? (
-        products?.length === 0 && <section className="empty"><p>No products yet.</p></section>
+        products?.length === 0 && <EmptyGrowth />
       ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (
