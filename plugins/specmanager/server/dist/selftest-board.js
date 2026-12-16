@@ -6,7 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { createFeature, createPlay, createProduct, createDocument, createResearchDoc, createTask, featureDir, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeGrowthProfile, writeResearchDoc, } from "./core/index.js";
+import { confirmPlay, createFeature, createGrowthDoc, createPlay, createProduct, createDocument, createResearchDoc, createTask, featureDir, initProject, nextEvidenceRun, pidFilePath, readFeature, recordUiEvidence, setStatus, studyNotesDir, writeGrowthProfile, writeResearchDoc, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 function assert(cond, msg) {
     if (!cond)
@@ -193,13 +193,99 @@ async function growthChecks(board, root) {
     assert(back.status === 200 && back.json.status === "drafted", "POST status drafted → back to draft");
     const unknownStatus = await call(`${api}/api/growth/plays/play-acme-wallet-nope/status`, "POST", { status: "approved" });
     assert(unknownStatus.status === 404, "status on an unknown play → 404");
+    const reapproved = await call(statusUrl, "POST", { status: "approved" });
+    await confirmPlay({ id, baseVersion: reapproved.json.version }, root);
+    const confirmedPublish = await call(statusUrl, "POST", { status: "published" });
+    assert(confirmedPublish.status === 400, "status route still refuses published on a confirmed play (400)");
+    const stillApproved = (await call(`${api}/api/growth/plays/${id}`)).json;
+    assert(stillApproved.status === "approved" && stillApproved.publication === undefined, "the confirmed play stays approved and unpublished");
     for (const route of ["confirm", "publish", "result"]) {
         const res = await fetch(`${api}/api/growth/plays/${id}/${route}`, { method: "POST" });
         assert(res.status === 404, `no /${route} route on the board (404)`);
     }
+    const note = await createGrowthDoc({ productId, kind: "research", title: "What works", body: "# Niche\n" }, root);
+    const docUrl = `${api}/api/growth/docs/${note.frontmatter.id}`;
+    const docRead = await call(docUrl);
+    assert(docRead.status === 200 && docRead.json.body === "# Niche\n" && docRead.json.version === 1, "GET /api/growth/docs/:id → the doc and its body");
+    const docSaved = await call(docUrl, "PUT", { body: "# Niche v2\n", baseVersion: 1 });
+    assert(docSaved.status === 200 && docSaved.json.version === 2 && docSaved.json.generatedBy === "human", "PUT /api/growth/docs/:id saves as a human edit, v2");
+    assert((await call(docUrl)).json.body === "# Niche v2\n", "a saved growth doc reads back");
+    const docStale = await call(docUrl, "PUT", { body: "late", baseVersion: 1 });
+    assert(docStale.status === 409, "PUT a growth doc with a stale baseVersion → 409");
+    assert((await call(`${api}/api/growth/docs/gdoc-acme-wallet-nope`)).status === 404, "GET an unknown growth doc → 404");
+    assert((await call(`${api}/api/growth/docs/gdoc-acme-wallet-nope`, "PUT", { body: "x" })).status === 404, "PUT an unknown growth doc → 404");
+    assert((await call(`${api}/api/growth/docs/nope`)).status === 404, "GET a non-gdoc id → 404");
     await sleep(500); // let the route writes' own file.changed events flush first
     const changed = await awaitFileChanged(board.port, (p) => p.includes(`${path.sep}growth${path.sep}`), () => fs.appendFile(idea.filePath, "hand edit", "utf8"));
     assert(changed === idea.filePath, `WS file.changed fires for a play edited under growth/ (got ${changed})`);
+}
+/**
+ * Ship-to-content route: with two products a shipped feature waits in pendingShips; picking a
+ * product adds its three ideas and clears the entry, null skips it, an unknown feature is 404.
+ */
+async function shipChecks(board, root) {
+    const api = board.url;
+    const second = await createProduct({ title: "Beta Tool", site: "https://beta.example", repos: [] }, root);
+    await writeGrowthProfile({ productId: second.id, profile: { recommendations: [{ channel: "x", reason: "a" }, { channel: "blog", reason: "b" }] } }, root);
+    const ship = async (title) => {
+        const f = await createFeature(title, root);
+        const wt = await createDocument({ featureId: f.id, stage: "walkthrough", title: "Final", phase: "final" }, root);
+        await setStatus(wt.frontmatter.id, "approved", root);
+        return f;
+    };
+    const picked = await ship("Ship pick");
+    const skipped = await ship("Ship skip");
+    const waiting = await call(`${api}/api/products`);
+    assert(waiting.json.pendingShips.map((e) => e.title).join(",") === "Ship pick,Ship skip", "GET /api/products lists shipped features with no certain product in pendingShips");
+    const pick = await call(`${api}/api/features/${picked.id}/product`, "POST", { productId: second.id });
+    assert(pick.status === 200 && pick.json.created.map((p) => p.origin.template).join(",") === "changelog,launch-post,demo-script", "POST /api/features/:id/product with a product adds its three ship ideas");
+    assert((await readFeature(picked.slug, root)).growthProduct === second.id, "the pick is stored as growthProduct");
+    const skip = await call(`${api}/api/features/${skipped.id}/product`, "POST", { productId: null });
+    assert(skip.status === 200 && skip.json.created.length === 0, "POST /api/features/:id/product with null skips");
+    assert((await readFeature(skipped.slug, root)).growthProduct === null, "the skip is stored as growthProduct null");
+    const after = await call(`${api}/api/products`);
+    assert(after.json.pendingShips.length === 0, "a pick and a skip both clear pendingShips");
+    const unknown = await call(`${api}/api/features/feat-nope/product`, "POST", { productId: null });
+    assert(unknown.status === 404, "POST /api/features/:id/product on an unknown feature → 404");
+    const absent = await call(`${api}/api/features/${picked.id}/product`, "POST", {});
+    assert(absent.status === 400, "POST /api/features/:id/product without productId → 400");
+}
+/**
+ * Gap handoff route: a picked gap becomes a draft feature with a growth origin, a second pick is
+ * skipped, gaps[] names the feature, and bad input is 400 or 404.
+ */
+async function gapChecks(board, root) {
+    const api = board.url;
+    const p = await createProduct({ title: "Gap Co", site: "https://gap.example", repos: [] }, root);
+    const { profile } = await writeGrowthProfile({
+        productId: p.id,
+        profile: {
+            recommendations: [{ channel: "x", reason: "a" }, { channel: "blog", reason: "b" }],
+            areas: {
+                analytics: { summary: "", checks: [{ id: "no-conversion-events", label: "Track sign-ups", result: "gap", evidence: "no events" }] },
+                seo: { summary: "", checks: [{ id: "sitemap", label: "Sitemap", result: "ok", evidence: "present" }] },
+                channels: { summary: "", checks: [] },
+                connected: { summary: "", checks: [] },
+                positioning: { summary: "", checks: [] },
+            },
+        },
+    }, root);
+    const url = `${api}/api/products/${p.id}/gaps/handoff`;
+    const first = await call(url, "POST", { gapIds: ["no-conversion-events"] });
+    const made = first.json.created[0];
+    assert(first.status === 200 && first.json.created.length === 1 && made?.currentStage === "prd" &&
+        made.origin?.productId === p.id && made.origin.gapId === "no-conversion-events" &&
+        made.origin.item === "Track sign-ups" && made.origin.profileVersion === profile.version, "POST /api/products/:id/gaps/handoff creates a draft feature with a growth origin");
+    const again = await call(url, "POST", { gapIds: ["no-conversion-events"] });
+    assert(again.status === 200 && again.json.created.length === 0 && again.json.skipped[0]?.featureId === made?.id, "a second gap handoff is skipped with the existing feature");
+    const overview = await call(`${api}/api/products?productId=${p.id}`);
+    const gaps = overview.json.products[0]?.gaps ?? [];
+    assert(gaps.length === 1 && gaps[0].id === "no-conversion-events" && gaps[0].featureId === made?.id, "GET /api/products lists the gap with the feature it became (an ok check is not a gap)");
+    assert((await call(url, "POST", { gapIds: ["sitemap"] })).status === 400, "handing off a check that is not a gap → 400");
+    assert((await call(url, "POST", { gapIds: [] })).status === 400, "gap handoff with no gapIds → 400");
+    assert((await call(url, "POST", {})).status === 400, "gap handoff without gapIds → 400");
+    const unknown = await call(`${api}/api/products/product-nope/gaps/handoff`, "POST", { gapIds: ["x"] });
+    assert(unknown.status === 404, "gap handoff on an unknown product → 404");
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Raw GET that sends `rawPath` byte-for-byte (fetch would normalise `..`). */
@@ -637,6 +723,8 @@ async function main() {
         await researchChecks(board, root);
         await evidenceChecks(board, port, root);
         await growthChecks(board, root);
+        await shipChecks(board, root);
+        await gapChecks(board, root);
         console.log("\nPhase 2 board-server assertions passed.");
         console.log(`Inspect the tmp project at: ${root}`);
     }

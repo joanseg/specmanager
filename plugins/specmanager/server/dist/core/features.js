@@ -48,6 +48,11 @@ export async function findFeatureById(id, root = projectRoot()) {
     const list = await listFeatures(root);
     return list.find((f) => f.id === id) ?? null;
 }
+/** Overwrite a feature's `feature.json`. */
+export async function writeFeature(feature, root = projectRoot()) {
+    const clean = FeatureSchema.parse(feature);
+    await fs.writeFile(path.join(featureDir(clean.slug, root), "feature.json"), JSON.stringify(clean, null, 2), "utf8");
+}
 /** First of `base`, `base-2`, `base-3`… with no entry `<slug><ext>` under `parentDir`. */
 export async function uniqueSlug(base, parentDir, ext = "") {
     let slug = base;
@@ -62,7 +67,7 @@ export async function uniqueSlug(base, parentDir, ext = "") {
         slug = `${base}-${n++}`;
     }
 }
-/** Create a feature folder; `origin` records a research-study handoff on `feature.json`. */
+/** Create a feature folder; `origin` records a research-study or growth-gap handoff on `feature.json`. */
 export async function createFeature(title, root = projectRoot(), opts = {}) {
     await ensureSpecsRoot(root);
     const base = slugify(title);

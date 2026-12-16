@@ -6,7 +6,7 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { WebSocketServer } from "ws";
 import chokidar from "chokidar";
-import { buildManifest, checkGate, createStudy, growthOverview, isPlainTextChannel, readPlayById, setPlayApproval, writePlay, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, readPolish, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
+import { buildManifest, checkGate, createStudy, growthOverview, handoffGrowthGaps, isPlainTextChannel, playUsual, readGrowthDocById, readPlayById, setPlayApproval, writeGrowthDoc, writePlay, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, readPolish, reapStalePid, removePidFile, resolveEvidenceFile, setFeatureProduct, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/board-server.js → plugin root → ui/dist
 const UI_DIST = path.resolve(here, "..", "..", "ui", "dist");
@@ -29,8 +29,18 @@ function growthError(reply, err) {
     return { error: message };
 }
 /** A play as the board reads it: frontmatter, the exact body, and whether it is plain text. */
-function playPayload(p) {
-    return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
+async function playPayload(p, root) {
+    return {
+        ...p.frontmatter,
+        body: p.body,
+        plainText: isPlainTextChannel(p.frontmatter.channel),
+        usual: await playUsual(p, root),
+        filePath: p.filePath,
+    };
+}
+/** A growth doc as the board reads it: frontmatter, body and file path. */
+function growthDocPayload(d) {
+    return { ...d.frontmatter, body: d.body, filePath: d.filePath };
 }
 /**
  * True when a `Host` header names loopback (`127.0.0.1`, `localhost` or `[::1]`, any port).
@@ -309,7 +319,7 @@ export async function startBoardServer(opts = {}) {
     });
     app.get("/api/growth/plays/:id", async (req, reply) => {
         try {
-            return playPayload(await readPlayById(req.params.id, root));
+            return playPayload(await readPlayById(req.params.id, root), root);
         }
         catch (err) {
             return growthError(reply, err);
@@ -327,7 +337,7 @@ export async function startBoardServer(opts = {}) {
                 baseVersion: b.baseVersion,
                 generatedBy: "human",
             }, root);
-            return playPayload(updated);
+            return playPayload(updated, root);
         }
         catch (err) {
             return growthError(reply, err);
@@ -340,7 +350,55 @@ export async function startBoardServer(opts = {}) {
             return { error: `status must be "approved" or "drafted", got ${JSON.stringify(status ?? null)}` };
         }
         try {
-            return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+            return playPayload(await setPlayApproval(req.params.id, status === "approved", root), root);
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    app.get("/api/growth/docs/:id", async (req, reply) => {
+        try {
+            return growthDocPayload(await readGrowthDocById(req.params.id, root));
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    app.put("/api/growth/docs/:id", async (req, reply) => {
+        const b = req.body ?? {};
+        try {
+            const updated = await writeGrowthDoc({ id: req.params.id, body: b.body, title: b.title, baseVersion: b.baseVersion, generatedBy: "human" }, root);
+            return growthDocPayload(updated);
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    // Ship-to-content: pick a product for a feature (a shipped one gets its three ideas), or
+    // null for none; either resolves a pending ship.
+    app.post("/api/features/:id/product", async (req, reply) => {
+        const productId = req.body?.productId;
+        if (productId !== null && typeof productId !== "string") {
+            reply.code(400);
+            return { error: `productId must be a product id or null, got ${JSON.stringify(productId ?? "absent")}` };
+        }
+        try {
+            const { created } = await setFeatureProduct(req.params.id, productId, root);
+            return { featureId: req.params.id, productId, created: await Promise.all(created.map((p) => playPayload(p, root))) };
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    // Tracking gaps: one draft feature per picked gap, idempotent per product and gap.
+    app.post("/api/products/:id/gaps/handoff", async (req, reply) => {
+        const gapIds = req.body?.gapIds;
+        if (!Array.isArray(gapIds) || gapIds.length === 0 || !gapIds.every((g) => typeof g === "string")) {
+            reply.code(400);
+            return { error: "gapIds must be a non-empty array of gap ids" };
+        }
+        try {
+            return await handoffGrowthGaps({ productId: req.params.id, gapIds }, root);
         }
         catch (err) {
             return growthError(reply, err);

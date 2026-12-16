@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
-import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, createProduct, growthOverview, writeGrowthProfile, createPlay, readPlayById, writePlay, isPlainTextChannel, PlayOriginSchema, AuditAreaSchema, ScorecardChannelSchema, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
+import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, createProduct, growthOverview, writeGrowthProfile, createPlay, readPlayById, writePlay, confirmPlay, recordPublish, recordResult, playUsual, isPlainTextChannel, PlayOriginSchema, createGrowthDoc, readGrowthDocById, writeGrowthDoc, setFeatureProduct, handoffGrowthGaps, GROWTH_DOC_KIND, AuditAreaSchema, ScorecardChannelSchema, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
@@ -722,9 +722,14 @@ server.registerTool("write_growth_profile", {
 });
 // ---- Growth mode (plays) ----
 /** A play as the tools return it: frontmatter, the exact body, and whether it is plain text. */
-function playPayload(p) {
-    const fm = p.frontmatter;
-    return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(fm.channel), filePath: p.filePath };
+async function playPayload(p) {
+    return {
+        ...p.frontmatter,
+        body: p.body,
+        plainText: isPlainTextChannel(p.frontmatter.channel),
+        usual: await playUsual(p, PROJECT_DIR),
+        filePath: p.filePath,
+    };
 }
 server.registerTool("create_play", {
     title: "Create a growth play",
@@ -744,7 +749,7 @@ server.registerTool("create_play", {
     try {
         const p = await createPlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
         await writeManifest(PROJECT_DIR);
-        return ok(playPayload(p));
+        return ok(await playPayload(p));
     }
     catch (err) {
         return fail(err.message);
@@ -757,7 +762,7 @@ server.registerTool("read_play", {
     inputSchema: z.object({ id: z.string() }),
 }, async ({ id }) => {
     try {
-        return ok(playPayload(await readPlayById(id, PROJECT_DIR)));
+        return ok(await playPayload(await readPlayById(id, PROJECT_DIR)));
     }
     catch (err) {
         return fail(err.message);
@@ -779,7 +784,151 @@ server.registerTool("write_play", {
     try {
         const p = await writePlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
         await writeManifest(PROJECT_DIR);
-        return ok(playPayload(p));
+        return ok(await playPayload(p));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("confirm_play", {
+    title: "Confirm a play for posting",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Call only after the owner, shown the exact text, said to post this play. Needs an approved play, baseVersion equal to its current version, and a body still matching the approved text; if the text changed the play returns to drafted and the call fails. Stamps a confirmation (good for one hour) and returns the exact body: post that body, never your own copy, then call record_publish. This tool posts nothing.",
+    inputSchema: z.object({ id: z.string(), baseVersion: z.number().int().nonnegative() }),
+}, async (input) => {
+    try {
+        const p = await confirmPlay(input, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(await playPayload(p));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("record_publish", {
+    title: "Record a play as published",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Record that a confirmed play was posted: via connector (posted through a session connector, name it in connector) or manual (the owner posted it and pasted the link). Needs a confirm_play confirmation of the current text under one hour old and the post's url. The play moves to published and its text is frozen. This tool posts nothing.",
+    inputSchema: z.object({
+        id: z.string(),
+        via: z.enum(["connector", "manual"]),
+        url: z.string().min(1),
+        connector: z.string().optional(),
+    }),
+}, async (input) => {
+    try {
+        const p = await recordPublish(input, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(await playPayload(p));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("record_result", {
+    title: "Record a play's result",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Record a published play's result after the owner confirmed it: metrics (name → number, at least one), the source of the figures (n/a (unsourced) when none), worked (the owner's mark) and an optional note. Needs a published play; it moves to measured. The next research job reads the marks.",
+    inputSchema: z.object({
+        id: z.string(),
+        metrics: z.record(z.string(), z.number()),
+        source: z.string().min(1),
+        worked: z.boolean(),
+        note: z.string().optional(),
+    }),
+}, async (input) => {
+    try {
+        const p = await recordResult(input, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(await playPayload(p));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+// ---- Growth mode (docs) ----
+/** A growth doc as the tools return it: frontmatter, body and file path. */
+function growthDocPayload(d) {
+    return { ...d.frontmatter, body: d.body, filePath: d.filePath };
+}
+server.registerTool("create_growth_doc", {
+    title: "Create a growth doc",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Create a growth doc for an audited product: kind research, competitors or ai-visibility writes growth/<product>/notes/<yyyy-mm-dd>-<kind>.md; kind digest writes digests/<yyyy-mm-dd>.md; the id is gdoc-<product-slug>-<file-stem>. Kind voice writes the product's one growth/<product>/voice.md (id voice-<product-slug>), rewritten in place when it exists. Growth docs have no status and are never approved. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+        productId: z.string(),
+        kind: GROWTH_DOC_KIND,
+        title: z.string().min(1),
+        body: z.string().optional(),
+    }),
+}, async (input) => {
+    try {
+        const d = await createGrowthDoc({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(growthDocPayload(d));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("read_growth_doc", {
+    title: "Read a growth doc",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Read one growth doc by id (gdoc-<product-slug>-<file-stem>, or voice-<product-slug> for the voice file): frontmatter (kind, title, version) and body.",
+    inputSchema: z.object({ id: z.string() }),
+}, async ({ id }) => {
+    try {
+        return ok(growthDocPayload(await readGrowthDocById(id, PROJECT_DIR)));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("write_growth_doc", {
+    title: "Write a growth doc",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    description: "Update a growth doc's body or title in place; bumps version. Pass baseVersion (the version you read) for optimistic concurrency. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+        id: z.string(),
+        body: z.string().optional(),
+        title: z.string().min(1).optional(),
+        baseVersion: z.number().int().nonnegative().optional(),
+    }),
+}, async (input) => {
+    try {
+        const d = await writeGrowthDoc({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(growthDocPayload(d));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("set_feature_product", {
+    title: "Set a feature's growth product",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Set which growth product a feature's ship-to-content ideas go to: productId (an audited product) or null for none. When the feature has shipped, a product adds its three empty ideas (changelog, launch-post, demo-script), at most once per feature and template; null skips it. Either clears the feature's pending ship. No growth tool posts or approves anything.",
+    inputSchema: z.object({ featureId: z.string(), productId: z.string().nullable() }),
+}, async ({ featureId, productId }) => {
+    try {
+        const { created } = await setFeatureProduct(featureId, productId, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok({ featureId, productId, created: created.map(playPayload) });
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("handoff_growth_gaps", {
+    title: "Hand off growth tracking gaps to Builder",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Create one draft Builder feature per picked tracking gap of a product (a profile check with result gap; its id is the check id), recording origin { productId, gapId, item, profileVersion } on each. Idempotent per product and gap: an already handed-off gap is returned as skipped with its feature. An id that is not a current gap fails the whole call. The feature then follows /specmanager-prd. No growth tool posts or approves anything.",
+    inputSchema: z.object({ productId: z.string(), gapIds: z.array(z.string()).min(1) }),
+}, async ({ productId, gapIds }) => {
+    try {
+        const result = await handoffGrowthGaps({ productId, gapIds }, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(result);
     }
     catch (err) {
         return fail(err.message);

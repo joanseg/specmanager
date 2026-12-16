@@ -255,6 +255,75 @@ async function postHandoff(studyId, itemIds) {
     throw new Error(await errorOf(res));
   return await res.json();
 }
+async function fetchProducts(productId) {
+  const qs = "";
+  const res = await fetch(`/api/products${qs}`);
+  if (!res.ok)
+    throw new Error(`/api/products → ${res.status}`);
+  return await res.json();
+}
+async function fetchPlay(id) {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}`);
+  if (!res.ok)
+    throw new Error(`/api/growth/plays/${id} → ${res.status}`);
+  return await res.json();
+}
+async function putPlay(id, edit, baseVersion) {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...edit, baseVersion })
+  });
+  if (res.ok)
+    return { ok: true, play: await res.json() };
+  return { ok: false, status: res.status, error: await errorOf(res) };
+}
+async function postPlayStatus(id, status) {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}/status`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status })
+  });
+  if (!res.ok)
+    throw new Error(await errorOf(res));
+  return await res.json();
+}
+async function fetchGrowthDoc(id) {
+  const res = await fetch(`/api/growth/docs/${encodeURIComponent(id)}`);
+  if (!res.ok)
+    throw new Error(`/api/growth/docs/${id} → ${res.status}`);
+  return await res.json();
+}
+async function putGrowthDoc(id, body, baseVersion) {
+  const res = await fetch(`/api/growth/docs/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body, baseVersion })
+  });
+  if (res.ok)
+    return { ok: true, doc: await res.json() };
+  return { ok: false, status: res.status, error: await errorOf(res) };
+}
+async function setFeatureProduct(featureId, productId) {
+  const res = await fetch(`/api/features/${encodeURIComponent(featureId)}/product`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ productId })
+  });
+  if (!res.ok)
+    throw new Error(await errorOf(res));
+  return await res.json();
+}
+async function postGapHandoff(productId, gapIds) {
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}/gaps/handoff`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ gapIds })
+  });
+  if (!res.ok)
+    throw new Error(await errorOf(res));
+  return await res.json();
+}
 function openWebSocket(onEvent) {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/ws`);
@@ -459,7 +528,7 @@ function runAction(editor, action, payload) {
     }
   });
 }
-function MarkdownEditor({ value, readOnly, markMissing, onChange }) {
+function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, onChange }) {
   const hostRef = useRef(null);
   const editorRef = useRef(null);
   const onChangeRef = useRef(onChange);
@@ -565,7 +634,7 @@ function MarkdownEditor({ value, readOnly, markMissing, onChange }) {
     runAction(editor, action, payload);
   };
   return createVNode("div", { className: "md-editor", children: [
-    readOnly ? createVNode("div", { className: "ro-hint", children: [
+    readOnly ? !noReadOnlyHint && createVNode("div", { className: "ro-hint", children: [
       createVNode("span", { className: "dot" }),
       " Approved — read-only. Choose ",
       createVNode("b", { children: "Edit" }),
@@ -644,7 +713,7 @@ const CLI_CMD = '/specmanager-research "<idea>" new';
 function slugify(input) {
   return input.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "feature";
 }
-function copy$1(text) {
+function copy$2(text) {
   var _a;
   void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(text));
 }
@@ -712,7 +781,7 @@ function EmptyResearch() {
       createVNode("div", { className: "steps-bracket", children: createVNode("span", { children: "covered by /specmanager-research-loop · brief first" }) }),
       createVNode("div", { className: "start-block", children: [
         createVNode("div", { className: "start-block__lead", children: "Run everything before the interviews in one go:" }),
-        createVNode("button", { type: "button", className: "cmd cmd--loop", onClick: () => copy$1(LOOP_CMD), title: "copy to clipboard", children: LOOP_CMD }),
+        createVNode("button", { type: "button", className: "cmd cmd--loop", onClick: () => copy$2(LOOP_CMD), title: "copy to clipboard", children: LOOP_CMD }),
         createVNode("div", { className: "start-block__caption", children: [
           createVNode("b", { children: "asks first" }),
           " · brief → market → docs → plan → marketing → case · ",
@@ -722,13 +791,13 @@ function EmptyResearch() {
           " · approves nothing"
         ] }),
         createVNode("div", { className: "start-block__lead", children: "Or one step at a time:" }),
-        createVNode("button", { type: "button", className: "cmd cmd--dim", onClick: () => copy$1(CLI_CMD), title: "copy to clipboard", children: CLI_CMD })
+        createVNode("button", { type: "button", className: "cmd cmd--dim", onClick: () => copy$2(CLI_CMD), title: "copy to clipboard", children: CLI_CMD })
       ] })
     ] }),
     createVNode(StartStudyForm, {})
   ] });
 }
-const COLUMNS = [
+const COLUMNS$1 = [
   { kind: "market", label: "Market research" },
   { kind: "doc", label: "Docs" },
   { kind: "user-research", label: "User research" },
@@ -740,7 +809,7 @@ function kindLabel(kind) {
   var _a;
   if (kind === "brief")
     return "Brief";
-  return ((_a = COLUMNS.find((c) => c.kind === kind)) == null ? void 0 : _a.label) ?? kind;
+  return ((_a = COLUMNS$1.find((c) => c.kind === kind)) == null ? void 0 : _a.label) ?? kind;
 }
 const DOC_TYPE_LABELS = {
   wireframes: "Wireframes",
@@ -767,7 +836,7 @@ function stepArg(step) {
 function stepCommand(slug, step) {
   return `/specmanager-research ${slug} ${stepArg(step)}`;
 }
-function copy(text) {
+function copy$1(text) {
   return (e) => {
     var _a;
     e.stopPropagation();
@@ -804,7 +873,7 @@ function BriefChip({ study, onOpen }) {
     ] });
   }
   const cmd = stepCommand(study.slug, "brief");
-  return createVNode("button", { type: "button", className: "chip-brief chip-brief--missing", onClick: copy(cmd), title: `copy ${cmd}`, children: [
+  return createVNode("button", { type: "button", className: "chip-brief chip-brief--missing", onClick: copy$1(cmd), title: `copy ${cmd}`, children: [
     createVNode("span", { className: "page" }),
     "no brief · ",
     createVNode("span", { className: "meta", children: "… brief" })
@@ -831,7 +900,7 @@ function StudyLabel({ study, onOpen }) {
     next && createVNode("button", {
       type: "button",
       className: "study__next",
-      onClick: copy(stepCommand(study.slug, next)),
+      onClick: copy$1(stepCommand(study.slug, next)),
       title: "copy to clipboard",
       children: [
         "▶ ",
@@ -906,7 +975,7 @@ function DocsCell({ study, onOpen }) {
   const open = ((_a = stepOf(study, "docs")) == null ? void 0 : _a.state) !== "locked";
   return createVNode("div", { className: "doc-stack", children: [
     docs.map((d) => createVNode(DocCard, { doc: d, onOpen }, d.id)),
-    open && createVNode("button", { type: "button", className: "doc-add", onClick: copy(cmd), title: `copy ${cmd}`, children: [
+    open && createVNode("button", { type: "button", className: "doc-add", onClick: copy$1(cmd), title: `copy ${cmd}`, children: [
       createVNode("span", { children: [
         "+ add",
         createVNode("span", { className: "doc-add__more", children: " a doc" })
@@ -936,7 +1005,7 @@ function EmptyCell$1({ study, kind, label }) {
         "Draft ",
         label.startsWith("P&L") ? label : label.toLowerCase()
       ] }),
-      createVNode("button", { type: "button", className: "card__empty-cmd", onClick: copy(cmd), title: "copy to clipboard", children: cmd })
+      createVNode("button", { type: "button", className: "card__empty-cmd", onClick: copy$1(cmd), title: "copy to clipboard", children: cmd })
     ] });
   }
   return createVNode("div", { className: "card card--empty", children: [
@@ -944,7 +1013,7 @@ function EmptyCell$1({ study, kind, label }) {
     createVNode("button", {
       type: "button",
       className: "card__empty-cmd card__empty-cmd--dim",
-      onClick: copy(cmd),
+      onClick: copy$1(cmd),
       title: `copy ${cmd}`,
       children: [
         "… ",
@@ -1063,7 +1132,7 @@ function HandoffCell({ study, onShowFeature }) {
       n === 0 && nextSlug ? createVNode("button", {
         type: "button",
         className: "handoff__next",
-        onClick: copy(`/specmanager-prd ${nextSlug}`),
+        onClick: copy$1(`/specmanager-prd ${nextSlug}`),
         title: "copy to clipboard",
         children: [
           "next: /specmanager-prd ",
@@ -1082,11 +1151,11 @@ function ResearchBoard({ studies, onOpenDoc, onShowFeature }) {
     return createVNode(EmptyResearch, {});
   return createVNode("section", { className: "grid grid--research", children: [
     createVNode("div", { className: "grid__corner", children: "Study" }),
-    COLUMNS.map((c) => createVNode("div", { className: `grid__header${c.kind === "doc" ? " grid__header--docs" : ""}`, children: c.label }, c.kind)),
+    COLUMNS$1.map((c) => createVNode("div", { className: `grid__header${c.kind === "doc" ? " grid__header--docs" : ""}`, children: c.label }, c.kind)),
     createVNode("div", { className: "grid__header grid__header--build", children: "Handoff" }),
     studies.map((study) => createVNode("div", { className: "row", style: { display: "contents" }, children: [
       createVNode(StudyLabel, { study, onOpen: onOpenDoc }),
-      COLUMNS.map((c) => {
+      COLUMNS$1.map((c) => {
         if (c.kind === "doc") {
           return createVNode("div", { className: "row__cell row__cell--docs", children: createVNode(DocsCell, { study, onOpen: onOpenDoc }) }, c.kind);
         }
@@ -2019,6 +2088,54 @@ function TaskRow({ task, busy, onStatus, onAddArtifact, onRemoveArtifact, onSetP
     ] })
   ] });
 }
+const INIT_CMD = "/specmanager-growth init";
+const COLUMNS = ["Ideas", "Drafted", "Approved", "Published", "Measured"];
+const GHOST_CARDS = [
+  [["l", "m"], ["l", "s"]],
+  [["l", "m"]],
+  [["l", "s"]],
+  [["l", "m"]],
+  []
+];
+function Bar({ size }) {
+  return createVNode("i", { className: `g g--${size}` });
+}
+function EmptyGrowth() {
+  return createVNode("section", { className: "empty-growth", children: [
+    createVNode("div", { className: "empty-growth__intro", children: [
+      createVNode("h2", { children: "No products yet" }),
+      createVNode("p", { children: "Growth shows who knows about each product and what to post this week." }),
+      createVNode("button", {
+        type: "button",
+        className: "cmd cmd--loop",
+        onClick: () => {
+          var _a;
+          return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(INIT_CMD));
+        },
+        title: "copy to clipboard",
+        children: INIT_CMD
+      }),
+      createVNode("div", { className: "empty-growth__cap", children: "Reads your repos and live site. No accounts needed." })
+    ] }),
+    createVNode("div", { className: "empty-growth__preview", "aria-hidden": "true", children: [
+      createVNode("div", { className: "empty-growth__tiles", children: [
+        createVNode("div", { className: "ghost-tile", children: [
+          createVNode(Bar, { size: "s" }),
+          createVNode(Bar, { size: "m" })
+        ] }),
+        createVNode("div", { className: "ghost-tile", children: [
+          createVNode(Bar, { size: "s" }),
+          createVNode(Bar, { size: "m" })
+        ] }),
+        createVNode("div", { className: "ghost-tile ghost-tile--missing", children: createVNode(Bar, { size: "s" }) })
+      ] }),
+      createVNode("div", { className: "empty-growth__cols", children: [
+        COLUMNS.map((c) => createVNode("div", { className: "grid__header", children: c }, c)),
+        GHOST_CARDS.map((cards, i) => createVNode("div", { className: "empty-growth__col", children: cards.map((bars, j) => createVNode("div", { className: "ghost-card", children: bars.map((b, k) => createVNode(Bar, { size: b }, k)) }, j)) }, i))
+      ] })
+    ] })
+  ] });
+}
 function listed(xs) {
   return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
@@ -2181,7 +2298,7 @@ function StateBlock({ featureId, phase, run, view, issues, startOpen }) {
           "mockup ",
           view.mockupScreen
         ] }) }),
-        (mockup == null ? void 0 : mockup.image) ? createVNode(Tile, {
+        (mockup == null ? void 0 : mockup.image) ? createVNode(Tile$1, {
           src: url(mockup.image),
           file: mockup.image,
           tone: "mock",
@@ -2208,7 +2325,7 @@ function StateBlock({ featureId, phase, run, view, issues, startOpen }) {
           ] }),
           createVNode(CellNote, { ev })
         ] }),
-        (ev == null ? void 0 : ev.screenshot) ? createVNode(Tile, {
+        (ev == null ? void 0 : ev.screenshot) ? createVNode(Tile$1, {
           src: url(ev.screenshot),
           file: ev.screenshot,
           tone: cellTone(ev),
@@ -2273,7 +2390,7 @@ function IssueList({ issues, view }) {
     ] }, `${issue.severity}|${issue.kind}|${issue.text}`);
   }) });
 }
-function Tile({ src, file, tone, alt, width }) {
+function Tile$1({ src, file, tone, alt, width }) {
   const [missing, setMissing] = useState(false);
   if (missing) {
     return createVNode("div", { className: "ev-missing", style: { aspectRatio: guessAspect(width) }, children: [
@@ -2470,7 +2587,7 @@ function SuggestionDetail({ suggestion, manifest, url }) {
       var _a;
       return createVNode("div", { className: "ev-cap", children: [
         createVNode("div", { className: "ev-cap__lbl", children: createVNode("span", { children: label(cells[i] ?? null, file) }) }),
-        createVNode(Tile, { src: url(file), file, tone: "ok", alt: label(cells[i] ?? null, file), width: ((_a = cells[i]) == null ? void 0 : _a.width) ?? "" })
+        createVNode(Tile$1, { src: url(file), file, tone: "ok", alt: label(cells[i] ?? null, file), width: ((_a = cells[i]) == null ? void 0 : _a.width) ?? "" })
       ] }, file);
     }) }),
     files.length > 0 && createVNode("div", { className: "pol__links", "data-sm-disclosed": true, children: [
@@ -2688,11 +2805,24 @@ function SummaryBand({ feature, phase, check, runs, run }) {
 }
 const MODES = [
   { id: "builder", label: "Builder", glyph: "▦" },
-  { id: "researcher", label: "Researcher", glyph: "◎" }
+  { id: "researcher", label: "Researcher", glyph: "◎" },
+  { id: "growth", label: "Growth", glyph: "↗" }
 ];
 const STORAGE_KEY = "specmanager.mode";
 function parseMode(value) {
-  return value === "builder" || value === "researcher" ? value : null;
+  if (value === "builder" || value === "researcher" || value === "growth")
+    return value;
+  return (value == null ? void 0 : value.startsWith("growth/")) ? "growth" : null;
+}
+function growthSlugFromHash() {
+  const m = window.location.hash.match(/^#growth\/(.+)$/);
+  if (!m)
+    return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
 }
 function readStoredMode() {
   try {
@@ -2718,7 +2848,8 @@ function initialMode() {
 function useMode() {
   const [mode, setMode] = useState(initialMode);
   useEffect(() => {
-    if (window.location.hash !== `#${mode}` && !(mode === "builder" && isEvidenceHash())) {
+    const keep = mode === "builder" && isEvidenceHash() || mode === "growth" && growthSlugFromHash() !== null;
+    if (window.location.hash !== `#${mode}` && !keep) {
       window.history.replaceState(null, "", `#${mode}`);
     }
     storeMode(mode);
@@ -2735,7 +2866,7 @@ function useMode() {
   return [mode, setMode];
 }
 function ModeToggle({ mode, onChange }) {
-  const refs = useRef({ builder: null, researcher: null });
+  const refs = useRef({ builder: null, researcher: null, growth: null });
   const onKeyDown = (e) => {
     var _a;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
@@ -2766,7 +2897,764 @@ function ModeToggle({ mode, onChange }) {
     }, m.id);
   }) });
 }
-function OriginChip({ origin, study, onOpen }) {
+const SHOWN = 5;
+function outcomeText(product, created) {
+  if (!product)
+    return { kind: "skip", text: "No product: kept as internal work, no ideas added" };
+  return { kind: "added", text: `Added ${created} ${created === 1 ? "idea" : "ideas"} for ${product.title}` };
+}
+function PendingRow({ ship, choices, outcome, onPick, onShowFeature }) {
+  const [busy, setBusy] = useState(false);
+  const done = outcome && outcome.kind !== "error";
+  const pick = (product) => async () => {
+    setBusy(true);
+    await onPick(product);
+    setBusy(false);
+  };
+  return createVNode("div", { className: "pending__row", children: [
+    createVNode("button", {
+      type: "button",
+      className: "link pending__feat",
+      title: "Show this feature on the Builder board",
+      onClick: () => onShowFeature(ship.featureId),
+      children: ship.title
+    }),
+    done ? createVNode("span", { className: `handoff__result${outcome.kind === "skip" ? " handoff__result--skip" : ""}`, children: outcome.text }) : createVNode("span", { className: "pick", children: [
+      choices.map((p) => createVNode("button", { type: "button", className: "status-pill", title: p.title, disabled: busy, onClick: pick(p), children: p.code }, p.id)),
+      createVNode("button", { type: "button", className: "status-pill", title: "Internal work: add no ideas", disabled: busy, onClick: pick(null), children: "none" })
+    ] }),
+    (outcome == null ? void 0 : outcome.kind) === "error" && createVNode("span", { className: "handoff__result handoff__result--error", children: outcome.text })
+  ] });
+}
+function PendingStrip({ pending, products, onShowFeature }) {
+  const [outcomes, setOutcomes] = useState({});
+  const [picked, setPicked] = useState([]);
+  const [expanded, setExpanded] = useState(false);
+  const waiting = pending.filter((s) => !outcomes[s.featureId] || outcomes[s.featureId].kind === "error");
+  const rows = [...pending, ...picked.filter((s) => !pending.some((p) => p.featureId === s.featureId))].sort((a, b) => a.at.localeCompare(b.at));
+  if (rows.length === 0)
+    return null;
+  const choices = products.filter((p) => p.auditedAt !== null);
+  const shown = expanded ? rows : rows.slice(0, SHOWN);
+  const more = rows.length - shown.length;
+  const pick = async (ship, product) => {
+    try {
+      const res = await setFeatureProduct(ship.featureId, (product == null ? void 0 : product.id) ?? null);
+      setPicked((cur) => [...cur.filter((s) => s.featureId !== ship.featureId), ship]);
+      setOutcomes((cur) => ({ ...cur, [ship.featureId]: outcomeText(product, res.created.length) }));
+    } catch (e) {
+      const message = e instanceof TypeError ? "Could not reach the board server" : e.message;
+      setOutcomes((cur) => ({ ...cur, [ship.featureId]: { kind: "error", text: `${message}. Try again.` } }));
+    }
+  };
+  return createVNode("section", { className: "pending", "aria-label": "Shipped features waiting for a product", children: [
+    createVNode("div", { className: "pending__head", children: [
+      createVNode("i", { className: "ring", "aria-hidden": "true" }),
+      createVNode("b", { children: waiting.length === 0 ? "No shipped features waiting" : `${waiting.length} shipped ${waiting.length === 1 ? "feature needs" : "features need"} a product` }),
+      createVNode("span", { children: "Pick one to add three ideas" })
+    ] }),
+    shown.map((ship) => createVNode(PendingRow, {
+      ship,
+      choices,
+      outcome: outcomes[ship.featureId],
+      onPick: (product) => pick(ship, product),
+      onShowFeature
+    }, ship.featureId)),
+    more > 0 && createVNode("button", { type: "button", className: "pending__more", "aria-expanded": false, onClick: () => setExpanded(true), children: [
+      "+",
+      more,
+      " more"
+    ] })
+  ] });
+}
+const CHANNEL_LABELS = {
+  seo: "SEO",
+  docs: "Docs",
+  blog: "Blog",
+  changelog: "Changelog",
+  github: "GitHub",
+  x: "X",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
+  "short-video": "Short video",
+  newsletter: "Newsletter",
+  discord: "Discord",
+  "product-hunt": "Product Hunt",
+  "hacker-news": "Hacker News",
+  directories: "Directories",
+  "ai-assistants": "AI assistants"
+};
+const PRESET_ORDER = Object.keys(CHANNEL_LABELS);
+const CHANNEL_PRESETS = PRESET_ORDER;
+function channelLabel(id, label) {
+  return CHANNEL_LABELS[id] ?? label ?? id;
+}
+function presetRank(id) {
+  const i = PRESET_ORDER.indexOf(id);
+  return i === -1 ? PRESET_ORDER.length : i;
+}
+const CHANNEL_STATES = ["missing", "present", "connected", "active"];
+function shortDate(iso) {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+function daysSince(iso, now = Date.now()) {
+  return Math.max(0, Math.floor((now - Date.parse(iso)) / 864e5));
+}
+const DOC_KIND_LABEL = {
+  research: "Research",
+  competitors: "Competitors",
+  "ai-visibility": "AI visibility",
+  digest: "Digest",
+  voice: "Voice"
+};
+function ArrowUp() {
+  return createVNode("svg", { className: "ic", viewBox: "0 0 12 12", "aria-hidden": "true", children: createVNode("path", { d: "M6 10V3M3 6l3-3 3 3", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round", strokeLinejoin: "round" }) });
+}
+function Branch() {
+  return createVNode("svg", { className: "ic", viewBox: "0 0 12 12", "aria-hidden": "true", children: createVNode("path", { d: "M3 2v8M3 6h2.5a3 3 0 003-3V2M8.5 2L7 3.5M8.5 2L10 3.5", fill: "none", stroke: "currentColor", strokeWidth: "1.3", strokeLinecap: "round", strokeLinejoin: "round" }) });
+}
+function Clock() {
+  return createVNode("svg", { className: "ic", viewBox: "0 0 12 12", "aria-hidden": "true", children: [
+    createVNode("circle", { cx: "6", cy: "6", r: "4.5", fill: "none", stroke: "currentColor", strokeWidth: "1.3" }),
+    createVNode("path", { d: "M6 3.6V6l1.7 1", fill: "none", stroke: "currentColor", strokeWidth: "1.3", strokeLinecap: "round" })
+  ] });
+}
+function PlayMarks({ play, titles }) {
+  const origin = play.origin;
+  const marks = [];
+  if ((origin == null ? void 0 : origin.kind) === "ship") {
+    const text = `From shipped feature: ${titles.feature(origin.featureId)}`;
+    marks.push(createVNode("span", { className: "play__mark", title: text, "aria-label": text, role: "img", children: createVNode(ArrowUp, {}) }, "ship"));
+  }
+  if ((origin == null ? void 0 : origin.kind) === "fanout") {
+    const text = `Fan-out of: ${titles.play(origin.parentId)}`;
+    marks.push(createVNode("span", { className: "play__mark", title: text, "aria-label": text, role: "img", children: createVNode(Branch, {}) }, "fanout"));
+  }
+  if (play.scheduledFor) {
+    const text = `Scheduled for ${shortDate(play.scheduledFor)}; nothing posts on the date by itself`;
+    marks.push(createVNode("span", { className: "play__mark", title: text, children: shortDate(play.scheduledFor) }, "scheduled"));
+  }
+  if (play.status === "published" && play.measureDueAt) {
+    const date = shortDate(play.measureDueAt);
+    const text = play.due ? `Measure was due ${date}; measure it from Claude` : `Measure due ${date}`;
+    marks.push(createVNode("span", { className: `play__mark${play.due ? " play__mark--due" : ""}`, title: text, "aria-label": text, role: "img", children: [
+      createVNode(Clock, {}),
+      createVNode("span", { "aria-hidden": "true", children: date })
+    ] }, "due"));
+  }
+  if (play.status === "measured" && play.worked !== null) {
+    const text = play.worked ? "Worked, as you marked it in Claude" : "Didn't work, as you marked it in Claude";
+    marks.push(createVNode("span", { className: play.worked ? "badge badge--approved" : "badge", title: text, children: play.worked ? "worked" : "didn't work" }, "worked"));
+  }
+  if (marks.length === 0)
+    return null;
+  return createVNode("span", { className: "play__marks", children: marks });
+}
+const STATUS_BADGE = {
+  idea: "badge",
+  drafted: "badge badge--draft",
+  approved: "badge badge--approved",
+  published: "badge badge--pub",
+  measured: "badge badge--pub"
+};
+function PlayCard({ play, product, titles, onOpen }) {
+  const approved = play.status === "approved";
+  return createVNode("button", {
+    type: "button",
+    className: `card card--button play${approved ? " play--approved" : ""}`,
+    onClick: () => onOpen(play.id),
+    title: play.id,
+    children: [
+      createVNode("span", { className: "play__top", children: [
+        createVNode("span", { className: "badge badge--kind", title: product.title, children: product.code }),
+        createVNode("span", { className: "play__ch", children: channelLabel(play.channel) }),
+        createVNode(PlayMarks, { play, titles }),
+        createVNode("span", { className: `play__status ${STATUS_BADGE[play.status]}`, children: play.status })
+      ] }),
+      createVNode("span", { className: "card__title", children: play.title }),
+      approved && createVNode("span", { className: "play__line", children: [
+        createVNode("i", { className: "ring", "aria-hidden": "true" }),
+        "publish from Claude"
+      ] })
+    ]
+  });
+}
+function portfolioChannels(products) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const p of products)
+    for (const c of p.channels)
+      if (!seen.has(c.id))
+        seen.set(c.id, c.label);
+  return [...seen].map(([id, label]) => ({ id, label })).sort((a, b) => presetRank(a.id) - presetRank(b.id));
+}
+function cellNumber(channel) {
+  if (channel.metric)
+    return channel.metric.value.toLocaleString("en-US");
+  if (channel.lastPostAt)
+    return `${daysSince(channel.lastPostAt)}d`;
+  return "";
+}
+function Cell$1({ channel }) {
+  if (!channel)
+    return createVNode("td", { className: "pf__cell pf__cell--none" });
+  return createVNode("td", { className: "pf__cell", title: tileTitle(channel), children: [
+    createVNode("span", { className: "pf__state", children: [
+      createVNode(Pips, { state: channel.state }),
+      channel.recommended && createVNode("i", { className: "rec", "aria-hidden": "true" })
+    ] }),
+    createVNode("span", { className: "pf__num", children: cellNumber(channel) }),
+    createVNode("span", { className: "sr-only", children: channel.state })
+  ] });
+}
+function Portfolio({ products }) {
+  const channels = portfolioChannels(products);
+  return createVNode("div", { className: "pf", role: "region", "aria-label": "Portfolio", tabIndex: 0, children: createVNode("table", { className: "pf__table", children: [
+    createVNode("thead", { children: createVNode("tr", { children: [
+      createVNode("th", { scope: "col", className: "pf__corner", children: "Product" }),
+      channels.map((c) => createVNode("th", { scope: "col", children: channelLabel(c.id, c.label) }, c.id))
+    ] }) }),
+    createVNode("tbody", { children: products.map((p) => createVNode("tr", { children: [
+      createVNode("th", { scope: "row", className: "pf__prod", title: p.title, children: [
+        createVNode("span", { className: "badge badge--kind", children: p.code }),
+        " ",
+        createVNode("b", { children: p.title })
+      ] }),
+      p.auditedAt === null ? createVNode("td", { className: "pf__cell pf__cell--pending", colSpan: channels.length, children: [
+        "audit not finished · /specmanager-growth init ",
+        p.slug
+      ] }) : channels.map((c) => createVNode(Cell$1, { channel: p.channels.find((x) => x.id === c.id) }, c.id))
+    ] }, p.id)) })
+  ] }) });
+}
+const MORE = "+more";
+const NOTES = "+notes";
+const GAPS = "+gaps";
+function Pips({ state }) {
+  return createVNode("span", { className: `pips pips--${state}`, "aria-hidden": "true", children: [
+    createVNode("i", {}),
+    createVNode("i", {}),
+    createVNode("i", {})
+  ] });
+}
+function Diamond() {
+  return createVNode("i", { className: "rec", "aria-hidden": "true" });
+}
+function TileNumber({ channel }) {
+  if (channel.metric) {
+    return createVNode("div", { className: "tile__num", children: [
+      createVNode("b", { children: channel.metric.value.toLocaleString("en-US") }),
+      " ",
+      createVNode("small", { children: channel.metric.label })
+    ] });
+  }
+  if (channel.lastPostAt) {
+    return createVNode("div", { className: "tile__num", children: [
+      createVNode("b", { children: [
+        daysSince(channel.lastPostAt),
+        "d"
+      ] }),
+      " ",
+      createVNode("small", { children: "ago" })
+    ] });
+  }
+  return createVNode("div", { className: "tile__num tile__num--none" });
+}
+function tileTitle(channel) {
+  const name = channelLabel(channel.id, channel.label);
+  const tail = channel.recommended ? " Recommended." : channel.lastPostAt ? ` Last post ${shortDate(channel.lastPostAt)}.` : "";
+  return `${name}: ${channel.state}.${tail}`;
+}
+function tileClass(channel, open) {
+  return `tile${channel.state === "missing" ? " tile--missing" : ""}${channel.recommended ? " tile--rec" : ""}${open ? " tile--open" : ""}`;
+}
+function Tile({ channel, open, onToggle }) {
+  return createVNode("button", {
+    type: "button",
+    className: tileClass(channel, open),
+    title: tileTitle(channel),
+    "aria-expanded": open,
+    onClick: onToggle,
+    children: [
+      createVNode("div", { className: "tile__top", children: [
+        createVNode(Pips, { state: channel.state }),
+        channel.recommended && createVNode(Diamond, {})
+      ] }),
+      createVNode("div", { className: "tile__label", children: channelLabel(channel.id, channel.label) }),
+      createVNode(TileNumber, { channel })
+    ]
+  });
+}
+const STATE_BADGE = {
+  missing: "badge",
+  present: "badge",
+  connected: "badge badge--pub",
+  active: "badge badge--approved"
+};
+function bareUrl$1(url) {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+function sourceLine(channel) {
+  if (channel.metric) {
+    const m = channel.metric;
+    return `${m.value.toLocaleString("en-US")} ${m.label}. Read through ${m.source} on ${shortDate(m.asOf)}.`;
+  }
+  if (!channel.lastPostAt)
+    return null;
+  const from = channel.lastPostSource === "public" ? ", read from the public page" : channel.lastPostSource === "connector" ? ", read through the connector" : "";
+  return `Last post ${shortDate(channel.lastPostAt)}${from}.`;
+}
+function ChannelDetail({ product, channel }) {
+  var _a;
+  const reason = (_a = product.recommendations.find((r) => r.channel === channel.id)) == null ? void 0 : _a.reason;
+  const source = sourceLine(channel);
+  return createVNode("div", { className: "sc-detail", children: [
+    createVNode("div", { className: "sc-detail__head", children: [
+      createVNode("b", { children: channelLabel(channel.id, channel.label) }),
+      createVNode("span", { className: STATE_BADGE[channel.state], children: channel.state }),
+      channel.recommended && createVNode("span", { className: "badge", children: "recommended" })
+    ] }),
+    source && createVNode("p", { children: source }),
+    reason && createVNode("p", { children: [
+      "Why this channel: ",
+      reason
+    ] }),
+    channel.url && createVNode("a", { href: channel.url, target: "_blank", rel: "noopener noreferrer", children: bareUrl$1(channel.url) })
+  ] });
+}
+function MissingDetail({ folded }) {
+  const sorted = [...folded].sort((a, b) => presetRank(a.id) - presetRank(b.id));
+  return createVNode("div", { className: "sc-detail", children: [
+    createVNode("div", { className: "sc-detail__head", children: createVNode("b", { children: [
+      folded.length,
+      " channels with no link yet"
+    ] }) }),
+    createVNode("div", { className: "sc-detail__chips", children: sorted.map((c) => createVNode("span", { children: channelLabel(c.id, c.label) }, c.id)) })
+  ] });
+}
+function splitChannels(product) {
+  const shown = product.channels.filter((c) => c.url || c.recommended);
+  const folded = product.channels.filter((c) => !c.url && !c.recommended);
+  return { shown, folded };
+}
+function ProductLabel({ product, on, onPress }) {
+  return createVNode("button", {
+    type: "button",
+    className: `sc-prod${on ? " sc-prod--on" : ""}`,
+    title: on ? product.title : `Show only ${product.title}`,
+    "aria-pressed": on,
+    onClick: onPress,
+    children: [
+      createVNode("span", { className: "badge badge--kind", children: product.code }),
+      " ",
+      createVNode("b", { children: product.title })
+    ]
+  });
+}
+function NotesChip({ product, open, onToggle }) {
+  const n = product.docs.length;
+  const text = `${product.title}: ${n} ${n === 1 ? "note" : "notes"}`;
+  return createVNode("button", {
+    type: "button",
+    className: `sc-notes${open ? " sc-notes--open" : ""}`,
+    title: text,
+    "aria-label": text,
+    "aria-expanded": open,
+    onClick: onToggle,
+    children: [
+      createVNode("span", { className: "sc-notes__word", children: "notes " }),
+      n
+    ]
+  });
+}
+function NotesDetail({ product, onOpenDoc }) {
+  const docs = [...product.docs].reverse();
+  const next = product.nextStep && `/specmanager-growth ${product.slug} ${product.nextStep}`;
+  return createVNode("div", { className: "sc-detail", children: [
+    createVNode("div", { className: "sc-detail__head", children: createVNode("b", { children: [
+      product.title,
+      " notes"
+    ] }) }),
+    docs.length === 0 ? createVNode("p", { children: "No notes yet. The research step writes the first one." }) : createVNode("ul", { className: "notes", children: docs.map((d) => createVNode("li", { children: createVNode("button", { type: "button", className: "notes__item", title: d.id, onClick: () => onOpenDoc(d.id), children: [
+      createVNode("span", { className: "notes__kind", children: DOC_KIND_LABEL[d.kind] ?? d.kind }),
+      createVNode("span", { className: "notes__title", children: d.title }),
+      createVNode("span", { className: "notes__date", children: [
+        shortDate(d.updatedAt),
+        " · v",
+        d.version
+      ] })
+    ] }) }, d.id)) }),
+    next && createVNode("p", { className: "notes__next", children: [
+      "Next step",
+      " ",
+      createVNode("button", {
+        type: "button",
+        className: "link notes__cmd",
+        title: "copy to clipboard",
+        onClick: () => {
+          var _a;
+          return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(next));
+        },
+        children: next
+      })
+    ] })
+  ] });
+}
+function GapsChip({ product, open, onToggle }) {
+  const n = product.gaps.length;
+  const text = `${product.title}: ${n} tracking ${n === 1 ? "gap" : "gaps"}`;
+  return createVNode("button", {
+    type: "button",
+    className: `sc-notes sc-notes--gaps${open ? " sc-notes--open" : ""}`,
+    title: text,
+    "aria-label": text,
+    "aria-expanded": open,
+    onClick: onToggle,
+    children: [
+      createVNode("span", { className: "sc-notes__word", children: "gaps " }),
+      n
+    ]
+  });
+}
+const AREA_LABEL = {
+  analytics: "Analytics",
+  seo: "SEO",
+  channels: "Channels",
+  connected: "Connected",
+  positioning: "Positioning"
+};
+function GapRow({ gap, outcome, onHandOff, onShowFeature }) {
+  const [busy, setBusy] = useState(false);
+  const handedOff = (outcome == null ? void 0 : outcome.ok) ? outcome : gap.featureId && gap.slug ? { slug: gap.slug, featureId: gap.featureId } : null;
+  const press = async () => {
+    setBusy(true);
+    await onHandOff();
+    setBusy(false);
+  };
+  return createVNode("li", { className: "gaps__row", children: [
+    createVNode("span", { className: "notes__kind", children: AREA_LABEL[gap.area] }),
+    createVNode("span", { className: "gaps__body", children: [
+      createVNode("span", { className: "notes__title", children: gap.label }),
+      createVNode("small", { className: "gaps__evidence", children: gap.evidence })
+    ] }),
+    handedOff ? createVNode("span", { className: "handoff__result", children: [
+      (outcome == null ? void 0 : outcome.ok) ? "Draft feature " : "Handed off to ",
+      createVNode("button", {
+        type: "button",
+        className: "link",
+        title: "Show this feature on the Builder board",
+        onClick: () => onShowFeature(handedOff.featureId),
+        children: handedOff.slug
+      }),
+      (outcome == null ? void 0 : outcome.ok) && createVNode(Fragment, { children: [
+        " ",
+        "· next ",
+        createVNode("span", { className: "mono", children: [
+          "/specmanager-prd ",
+          handedOff.slug
+        ] })
+      ] })
+    ] }) : createVNode("button", { type: "button", className: "status-pill", disabled: busy, title: "Create a draft feature for this gap", onClick: press, children: "Hand off" }),
+    outcome && !outcome.ok && createVNode("span", { className: "handoff__result handoff__result--error gaps__error", children: outcome.text })
+  ] });
+}
+function GapsDetail({ product, onShowFeature }) {
+  const [outcomes, setOutcomes] = useState({});
+  const handOff = (gapId) => async () => {
+    try {
+      const res = await postGapHandoff(product.id, [gapId]);
+      const made = res.created[0];
+      const kept = res.skipped[0];
+      const outcome = made ? { ok: true, slug: made.slug, featureId: made.id } : { ok: false, text: `Already handed off (${(kept == null ? void 0 : kept.featureId) ?? gapId})` };
+      setOutcomes((o) => ({ ...o, [gapId]: outcome }));
+    } catch (err) {
+      setOutcomes((o) => ({ ...o, [gapId]: { ok: false, text: `Not handed off: ${err.message}` } }));
+    }
+  };
+  return createVNode("div", { className: "sc-detail", children: [
+    createVNode("div", { className: "sc-detail__head", children: createVNode("b", { children: [
+      product.title,
+      " tracking gaps"
+    ] }) }),
+    createVNode("ul", { className: "notes", children: product.gaps.map((g) => createVNode(GapRow, { gap: g, outcome: outcomes[g.id], onHandOff: handOff(g.id), onShowFeature }, g.id)) })
+  ] });
+}
+function UnauditedTile({ product }) {
+  const cmd = `/specmanager-growth init ${product.slug}`;
+  return createVNode("div", { className: "tile tile--missing tile--pending", title: `${product.title}: audit not finished`, children: createVNode("button", {
+    type: "button",
+    className: "card__empty-cmd",
+    onClick: () => {
+      var _a;
+      return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
+    },
+    title: "copy to clipboard",
+    children: cmd
+  }) });
+}
+function ProductRow({ product, focus, openKey, onToggle, onFilter, onOpenDoc, onShowFeature }) {
+  const { shown, folded } = splitChannels(product);
+  const openChannel = shown.find((c) => c.id === openKey);
+  const productLabel = createVNode(ProductLabel, { product, on: focus === "on", onPress: () => onFilter(focus === "on" ? null : product.slug) });
+  if (focus === "off") {
+    return createVNode("div", { className: "sc__row sc__row--off", children: productLabel });
+  }
+  const label = product.auditedAt === null ? productLabel : createVNode("div", { className: "sc-head", children: [
+    productLabel,
+    createVNode("span", { className: "sc-chips", children: [
+      createVNode(NotesChip, { product, open: openKey === NOTES, onToggle: () => onToggle(NOTES) }),
+      product.gaps.length > 0 && createVNode(GapsChip, { product, open: openKey === GAPS, onToggle: () => onToggle(GAPS) })
+    ] })
+  ] });
+  return createVNode(Fragment, { children: [
+    createVNode("div", { className: "sc__row", children: [
+      label,
+      createVNode("div", { className: "sc__tiles", children: product.auditedAt === null ? createVNode(UnauditedTile, { product }) : createVNode(Fragment, { children: [
+        shown.map((c) => createVNode(Tile, { channel: c, open: openKey === c.id, onToggle: () => onToggle(c.id) }, c.id)),
+        folded.length > 0 && createVNode("button", {
+          type: "button",
+          className: `tile-more${openKey === MORE ? " tile-more--open" : ""}`,
+          title: `${folded.length} channels with no link yet`,
+          "aria-expanded": openKey === MORE,
+          onClick: () => onToggle(MORE),
+          children: [
+            "+",
+            folded.length
+          ]
+        })
+      ] }) })
+    ] }),
+    openChannel && createVNode(ChannelDetail, { product, channel: openChannel }),
+    openKey === MORE && folded.length > 0 && createVNode(MissingDetail, { folded }),
+    openKey === NOTES && createVNode(NotesDetail, { product, onOpenDoc }),
+    openKey === GAPS && product.gaps.length > 0 && createVNode(GapsDetail, { product, onShowFeature })
+  ] });
+}
+function Legend() {
+  return createVNode("div", { className: "sc-legend", children: [
+    CHANNEL_STATES.map((s) => createVNode("span", { className: "lg", children: [
+      createVNode(Pips, { state: s }),
+      " ",
+      s
+    ] }, s)),
+    createVNode("span", { className: "lg", children: [
+      createVNode(Diamond, {}),
+      " recommended"
+    ] })
+  ] });
+}
+function ScorecardStrip({ products, filter, onFilter, onOpenDoc, onShowFeature }) {
+  const [open, setOpen] = useState(null);
+  const [portfolio, setPortfolio] = useState(false);
+  useEffect(() => {
+    if (!open)
+      return;
+    const onKey = (e) => {
+      if (e.key === "Escape")
+        setOpen(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+  const toggle = (productId, key) => setOpen((cur) => (cur == null ? void 0 : cur.productId) === productId && cur.key === key ? null : { productId, key });
+  const many = products.length > 1;
+  const rows = products.map((p) => createVNode(ProductRow, {
+    product: p,
+    focus: filter === null ? "all" : filter === p.slug ? "on" : "off",
+    openKey: (open == null ? void 0 : open.productId) === p.id ? open.key : null,
+    onFilter,
+    onOpenDoc,
+    onShowFeature,
+    onToggle: (key) => toggle(p.id, key)
+  }, p.id));
+  return createVNode("section", { className: "sc", "aria-label": "Scorecard", children: [
+    createVNode("div", { className: "sc__top", children: [
+      many && createVNode("button", {
+        type: "button",
+        className: `sc-all${portfolio ? " sc-all--on" : ""}`,
+        "aria-pressed": portfolio,
+        title: "One row per product, one column per channel",
+        onClick: () => setPortfolio((on) => !on),
+        children: "Portfolio"
+      }),
+      many && createVNode("button", {
+        type: "button",
+        className: `sc-all${filter === null ? " sc-all--on" : ""}`,
+        "aria-pressed": filter === null,
+        onClick: () => onFilter(null),
+        children: "All"
+      }),
+      createVNode(Legend, {})
+    ] }),
+    many && portfolio ? createVNode(Portfolio, { products }) : rows
+  ] });
+}
+const STAGES = ["prd", "architecture", "design", "plan", "walkthrough"];
+const PLAY_STATUSES = ["idea", "drafted", "approved", "published", "measured"];
+const COLUMN_LABEL = {
+  idea: "Ideas",
+  drafted: "Drafted",
+  approved: "Approved",
+  published: "Published",
+  measured: "Measured"
+};
+function useProductFilter(products) {
+  const [slug, setSlug] = useState(growthSlugFromHash);
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith("#growth"))
+        setSlug(growthSlugFromHash());
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const choose = (next) => {
+    setSlug(next);
+    window.history.replaceState(null, "", next ? `#growth/${encodeURIComponent(next)}` : "#growth");
+  };
+  const known = slug === null || products.some((p) => p.slug === slug);
+  useEffect(() => {
+    if (!known)
+      choose(null);
+  }, [known]);
+  return [known ? slug : null, choose];
+}
+function playsByStatus(products) {
+  const cols = { idea: [], drafted: [], approved: [], published: [], measured: [] };
+  for (const product of products) {
+    for (const play of product.plays)
+      cols[play.status].push({ play, product });
+  }
+  for (const s of PLAY_STATUSES)
+    cols[s].reverse();
+  return cols;
+}
+function copy(text) {
+  return () => {
+    var _a;
+    return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(text));
+  };
+}
+function EmptyColumn({ status, loopCmd }) {
+  if (status !== "idea")
+    return createVNode("div", { className: "card card--empty card--empty-col" });
+  return createVNode("div", { className: "card card--empty", children: [
+    createVNode("span", { className: "card__empty-label", children: "No plays yet" }),
+    createVNode("button", { type: "button", className: "card__empty-cmd", onClick: copy(loopCmd), title: "copy to clipboard", children: loopCmd })
+  ] });
+}
+function PlayColumns({ shown, loopCmd, titles, onOpenPlay }) {
+  const cols = playsByStatus(shown);
+  return createVNode("section", { className: "grid grid--growth", "aria-label": "Plays", children: [
+    PLAY_STATUSES.map((s) => createVNode("div", { className: "grid__header", children: [
+      createVNode("i", { className: `dot dot--${s}`, "aria-hidden": "true" }),
+      COLUMN_LABEL[s]
+    ] }, s)),
+    PLAY_STATUSES.map((s) => createVNode("div", { className: `col col--${s}`, children: cols[s].length === 0 ? createVNode(EmptyColumn, { status: s, loopCmd }) : cols[s].map((item) => createVNode(PlayCard, { play: item.play, product: item.product, titles, onOpen: onOpenPlay }, item.play.id)) }, s))
+  ] });
+}
+function GrowthBoard({ products, pendingShips, featureTitle: featureTitle2, onOpenPlay, onOpenDoc, onShowFeature }) {
+  const [filter, setFilter] = useProductFilter(products);
+  const shown = filter ? products.filter((p) => p.slug === filter) : products;
+  const loopSlug = shown.length === 1 ? shown[0].slug : "<product>";
+  const titles = {
+    feature: featureTitle2,
+    play: (id) => {
+      var _a;
+      return ((_a = products.flatMap((p) => p.plays).find((x) => x.id === id)) == null ? void 0 : _a.title) ?? id;
+    }
+  };
+  return createVNode(Fragment, { children: [
+    createVNode(ScorecardStrip, { products, filter, onFilter: setFilter, onOpenDoc, onShowFeature }),
+    createVNode(PendingStrip, { pending: pendingShips, products, onShowFeature }),
+    createVNode(PlayColumns, { shown, loopCmd: `/specmanager-growth-loop ${loopSlug}`, titles, onOpenPlay })
+  ] });
+}
+function shortPath$1(filePath) {
+  const i = filePath.indexOf(".claude/");
+  return i === -1 ? filePath : filePath.slice(i);
+}
+function GrowthDocPanel({ docId, product, onClose }) {
+  const [doc, setDoc] = useState(null);
+  const [body, setBody] = useState("");
+  const [error, setError] = useState(null);
+  const [save, setSave] = useState({ kind: "idle" });
+  const show = (d) => {
+    setDoc(d);
+    setBody(d.body);
+  };
+  useEffect(() => {
+    let cancelled = false;
+    setDoc(null);
+    setError(null);
+    setSave({ kind: "idle" });
+    fetchGrowthDoc(docId).then((d) => !cancelled && show(d)).catch((e) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [docId]);
+  useEscClose(onClose);
+  if (error || !doc)
+    return createVNode(PanelMessage, { error, onClose });
+  const dirty = body !== doc.body;
+  const reload = async () => {
+    show(await fetchGrowthDoc(doc.id));
+    setSave({ kind: "idle" });
+  };
+  const onSave = async () => {
+    setSave({ kind: "saving" });
+    const res = await putGrowthDoc(doc.id, body, doc.version);
+    if (res.ok) {
+      show(res.doc);
+      setSave({ kind: "saved", at: Date.now() });
+    } else if (res.status === 409) {
+      const current = await fetchGrowthDoc(doc.id);
+      setSave({ kind: "conflict", serverVersion: current.version });
+    } else {
+      setSave({ kind: "error", message: res.error });
+    }
+  };
+  return createVNode("div", { className: "panel-backdrop", onClick: onClose, children: createVNode("aside", { className: "panel", onClick: (e) => e.stopPropagation(), children: [
+    createVNode("header", { className: "panel__header", children: [
+      createVNode("div", { className: "panel__header-main", children: [
+        createVNode("nav", { className: "panel__crumb", children: [
+          (product == null ? void 0 : product.title) ?? doc.productId,
+          " ",
+          createVNode("span", { className: "panel__crumb-sep", children: "›" }),
+          " ",
+          DOC_KIND_LABEL[doc.kind] ?? doc.kind
+        ] }),
+        createVNode("div", { className: "panel__title-row", children: [
+          createVNode("h2", { className: "panel__title", children: doc.title }),
+          createVNode("span", { className: "panel__meta", children: createVNode("span", { className: "panel__version", children: [
+            "v",
+            doc.version
+          ] }) })
+        ] }),
+        createVNode("div", { className: "panel__badges", children: [
+          createVNode("span", { className: "badge", children: doc.kind }),
+          product && createVNode("span", { className: "badge badge--kind", title: product.title, children: product.code }),
+          createVNode("span", { className: "badge badge--meta", children: doc.generatedBy })
+        ] })
+      ] }),
+      createVNode("div", { className: "panel__header-actions", children: [
+        createVNode("button", { className: "btn", disabled: !dirty || save.kind === "saving", onClick: onSave, children: save.kind === "saving" ? "Saving…" : dirty ? "Save" : "Saved" }),
+        createVNode("button", { className: "panel__close", onClick: onClose, "aria-label": "Close", children: "×" })
+      ] })
+    ] }),
+    createVNode(SaveBanners, {
+      save,
+      version: doc.version,
+      onReload: reload,
+      onDismiss: () => setSave({ kind: "idle" })
+    }),
+    createVNode("div", { className: "panel__body panel__body--cols-1", children: createVNode("div", { className: "panel__editor", children: createVNode(MarkdownEditor, { value: body, readOnly: false, onChange: setBody }, doc.id) }) }),
+    createVNode("footer", { className: "panel__footer", children: [
+      createVNode("span", { children: shortPath$1(doc.filePath) }),
+      createVNode("span", { className: "panel__hint", children: "notes have no approval" })
+    ] })
+  ] }) });
+}
+function StudyOriginChip({ origin, study, onOpen }) {
   var _a;
   const studyTitle = (study == null ? void 0 : study.title) ?? origin.studyId;
   const current = (_a = study == null ? void 0 : study.docs.find((d) => d.id === origin.strategyId)) == null ? void 0 : _a.version;
@@ -2792,7 +3680,372 @@ function OriginChip({ origin, study, onOpen }) {
     ]
   });
 }
-const STAGES = ["prd", "architecture", "design", "plan", "walkthrough"];
+function productSlugOf(productId) {
+  return productId.replace(/^product-/, "");
+}
+function GrowthOriginChip({ origin, product, onOpenProduct }) {
+  const slug = (product == null ? void 0 : product.slug) ?? productSlugOf(origin.productId);
+  const title = (product == null ? void 0 : product.title) ?? slug;
+  const tooltip = [
+    `From ${title} tracking gap ${origin.gapId} (${origin.item})`,
+    `Handed off from the profile at v${origin.profileVersion}.`,
+    `Click to open ${title} in Growth`
+  ].join("\n");
+  return createVNode("button", { type: "button", className: "chip-origin chip-origin--growth", onClick: () => onOpenProduct(slug), title: tooltip, children: [
+    createVNode("span", { className: "ring" }),
+    createVNode("span", { className: "chip-origin__text", children: [
+      "from ",
+      title,
+      " tracking gap"
+    ] })
+  ] });
+}
+function OriginChip({ origin, studies, products, onOpen, onOpenProduct }) {
+  if ("studyId" in origin) {
+    return createVNode(StudyOriginChip, { origin, study: studies == null ? void 0 : studies.find((s) => s.id === origin.studyId), onOpen });
+  }
+  return createVNode(GrowthOriginChip, {
+    origin,
+    product: products == null ? void 0 : products.find((p) => p.id === origin.productId),
+    onOpenProduct
+  });
+}
+function bareUrl(url) {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+function CopyCmd({ text }) {
+  return createVNode("button", {
+    type: "button",
+    className: "link res__cmd",
+    title: "copy to clipboard",
+    onClick: () => {
+      var _a;
+      return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(text));
+    },
+    children: text
+  });
+}
+function viaText(p) {
+  return p.via === "connector" ? `via ${p.connector ?? "connector"}` : "posted by you";
+}
+function PublicationLink({ publication }) {
+  return createVNode("a", { className: "res__link", href: publication.url, target: "_blank", rel: "noopener noreferrer", children: bareUrl(publication.url) });
+}
+function PublishedBand({ play, summary, slug }) {
+  const pub = play.publication;
+  if (!pub)
+    return null;
+  const due = (summary == null ? void 0 : summary.due) ?? false;
+  const dueAt = summary == null ? void 0 : summary.measureDueAt;
+  return createVNode("div", { className: "res", children: createVNode("div", { className: "res__main", children: [
+    createVNode(PublicationLink, { publication: pub }),
+    createVNode("div", { className: "res__meta", children: [
+      createVNode("span", { children: [
+        "Published ",
+        shortDate(pub.at)
+      ] }),
+      createVNode("span", { children: viaText(pub) })
+    ] }),
+    dueAt && createVNode("div", { className: `res__due${due ? " res__due--due" : ""}`, children: [
+      createVNode("i", { className: "ring", "aria-hidden": "true" }),
+      createVNode("span", { children: [
+        "Measure due ",
+        shortDate(dueAt)
+      ] }),
+      createVNode(CopyCmd, { text: `/specmanager-growth ${slug} measure` })
+    ] })
+  ] }) });
+}
+const num = (n) => n.toLocaleString("en-US");
+function sourceText(source) {
+  return source === "owner (typed)" ? "typed by you" : source;
+}
+function periodText(from, to) {
+  const days = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 864e5));
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+function Compare({ value, usual, label, channel }) {
+  const top = Math.max(value, usual, 1);
+  const name = `${channelLabel(channel)} usual`;
+  const rows = [
+    ["This play", value, true],
+    [name, usual, false]
+  ];
+  return createVNode("div", { className: "cmp", role: "img", "aria-label": `This play ${num(value)} ${label} against the ${name} of ${num(usual)}`, children: rows.map(([lbl, v, mine]) => createVNode("div", { className: "cmp__row", "aria-hidden": "true", children: [
+    createVNode("span", { className: "cmp__lbl", children: lbl }),
+    createVNode("span", { className: "cmp__track", children: createVNode("i", { className: `cmp__bar${mine ? " cmp__bar--this" : ""}`, style: { width: `${v / top * 100}%` } }) }),
+    createVNode("span", { className: "cmp__val", children: num(v) })
+  ] }, lbl)) });
+}
+function MeasuredBand({ play }) {
+  const { result, publication } = play;
+  if (!result)
+    return null;
+  const [[label, value] = ["", 0], ...rest] = Object.entries(result.metrics);
+  return createVNode("div", { className: "res", children: [
+    createVNode("div", { className: "res__main", children: [
+      createVNode("div", { className: "res__big", children: [
+        createVNode("b", { children: num(value) }),
+        " ",
+        createVNode("small", { children: label }),
+        createVNode("span", { className: `verdict ${result.worked ? "verdict--pass" : "verdict--not"}`, children: result.worked ? "worked" : "didn't work" })
+      ] }),
+      createVNode("div", { className: "res__meta", children: [
+        publication && createVNode("span", { children: periodText(publication.at, result.at) }),
+        createVNode("span", { children: sourceText(result.source) }),
+        rest.map(([k, v]) => createVNode("span", { children: [
+          num(v),
+          " ",
+          k
+        ] }, k))
+      ] }),
+      result.note && createVNode("p", { className: "res__note", children: result.note }),
+      publication && createVNode(PublicationLink, { publication }),
+      createVNode("div", { className: "res__meta", children: [
+        publication && createVNode("span", { children: [
+          "Published ",
+          shortDate(publication.at)
+        ] }),
+        createVNode("span", { children: [
+          "Measured ",
+          shortDate(result.at)
+        ] })
+      ] })
+    ] }),
+    play.usual !== null && createVNode(Compare, { value, usual: play.usual, label, channel: play.channel })
+  ] });
+}
+function PostedHint() {
+  return createVNode("div", { className: "ro-hint", children: [
+    createVNode("i", { className: "dot", "aria-hidden": "true" }),
+    "Posted text, read-only"
+  ] });
+}
+function channelOptions(product, current) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  const add = (id, label) => {
+    if (seen.has(id))
+      return;
+    seen.add(id);
+    out.push({ id, label: channelLabel(id, label) });
+  };
+  for (const c of (product == null ? void 0 : product.channels) ?? [])
+    add(c.id, c.label);
+  for (const id of CHANNEL_PRESETS)
+    add(id);
+  add(current);
+  return out;
+}
+function shortPath(filePath) {
+  const i = filePath.indexOf(".claude/");
+  return i === -1 ? filePath : filePath.slice(i);
+}
+function HoldLine({ slug }) {
+  const cmd = `/specmanager-growth ${slug} publish`;
+  return createVNode("div", { className: "ro-hint hold", children: [
+    createVNode("i", { className: "ring", "aria-hidden": "true" }),
+    createVNode("span", { children: "Waiting to be published from Claude" }),
+    createVNode("button", {
+      type: "button",
+      className: "link hold__cmd",
+      title: "copy to clipboard",
+      onClick: () => {
+        var _a;
+        return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
+      },
+      children: cmd
+    }),
+    createVNode("span", { className: "hold__note", children: "Edits return it to Drafted" })
+  ] });
+}
+function StaticHook({ hook }) {
+  return createVNode("div", { className: "play-fields", children: createVNode("div", { className: "field field--hook field--static", children: [
+    createVNode("label", { children: "Hook" }),
+    createVNode("div", { className: "input", children: hook })
+  ] }) });
+}
+function OriginLink({ origin, product, featureTitle: featureTitle2, onOpenDoc, onOpenPlay }) {
+  var _a;
+  if ((origin == null ? void 0 : origin.kind) === "fanout") {
+    const parent = ((_a = product == null ? void 0 : product.plays.find((p) => p.id === origin.parentId)) == null ? void 0 : _a.title) ?? origin.parentId;
+    return createVNode("button", {
+      type: "button",
+      className: "chip-origin play-origin",
+      title: `Fan-out of: ${parent}
+Click to open it`,
+      onClick: () => onOpenPlay(origin.parentId),
+      children: [
+        createVNode("span", { className: "ring" }),
+        createVNode("span", { className: "chip-origin__text", children: [
+          "fan-out of ",
+          parent
+        ] })
+      ]
+    });
+  }
+  if ((origin == null ? void 0 : origin.kind) !== "ship")
+    return null;
+  const title = featureTitle2(origin.featureId);
+  return createVNode("button", {
+    type: "button",
+    className: "chip-origin play-origin",
+    title: `From shipped feature: ${title}
+Click to open its walkthrough`,
+    onClick: () => onOpenDoc(origin.walkthroughId),
+    children: [
+      createVNode("span", { className: "ring" }),
+      createVNode("span", { className: "chip-origin__text", children: [
+        "from shipped ",
+        title
+      ] }),
+      createVNode("span", { className: "meta", children: "· walkthrough" })
+    ]
+  });
+}
+function PlayPanel({ playId, product, featureTitle: featureTitle2, onOpenDoc, onOpenPlay, onClose }) {
+  const [play, setPlay] = useState(null);
+  const [body, setBody] = useState("");
+  const [hook, setHook] = useState("");
+  const [channel, setChannel] = useState("");
+  const [error, setError] = useState(null);
+  const [save, setSave] = useState({ kind: "idle" });
+  const show = (p) => {
+    setPlay(p);
+    setBody(p.body);
+    setHook(p.hook);
+    setChannel(p.channel);
+  };
+  useEffect(() => {
+    let cancelled = false;
+    setPlay(null);
+    setError(null);
+    setSave({ kind: "idle" });
+    fetchPlay(playId).then((p) => !cancelled && show(p)).catch((e) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [playId]);
+  useEscClose(onClose);
+  if (error || !play)
+    return createVNode(PanelMessage, { error, onClose });
+  const approved = play.status === "approved";
+  const frozen = play.status === "published" || play.status === "measured";
+  const dirty = body !== play.body || hook !== play.hook || channel !== play.channel;
+  const empty = play.body.trim() === "";
+  const reload = async () => {
+    show(await fetchPlay(play.id));
+    setSave({ kind: "idle" });
+  };
+  const onSave = async () => {
+    setSave({ kind: "saving" });
+    const res = await putPlay(play.id, { body, hook, channel }, play.version);
+    if (res.ok) {
+      show(res.play);
+      setSave({ kind: "saved", at: Date.now() });
+    } else if (res.status === 409) {
+      const current = await fetchPlay(play.id);
+      setSave({ kind: "conflict", serverVersion: current.version });
+    } else {
+      setSave({ kind: "error", message: res.error });
+    }
+  };
+  const onStatus = async (status) => {
+    try {
+      show(await postPlayStatus(play.id, status));
+      setSave({ kind: "idle" });
+    } catch (e) {
+      setSave({ kind: "error", message: e.message });
+    }
+  };
+  return createVNode("div", { className: "panel-backdrop", onClick: onClose, children: createVNode("aside", { className: "panel panel--play", onClick: (e) => e.stopPropagation(), children: [
+    createVNode("header", { className: "panel__header", children: [
+      createVNode("div", { className: "panel__header-main", children: [
+        createVNode("nav", { className: "panel__crumb", children: [
+          (product == null ? void 0 : product.title) ?? play.productId,
+          " ",
+          createVNode("span", { className: "panel__crumb-sep", children: "›" }),
+          " ",
+          channelLabel(play.channel)
+        ] }),
+        createVNode("div", { className: "panel__title-row", children: [
+          createVNode("h2", { className: "panel__title", children: play.title }),
+          createVNode("span", { className: "panel__meta", children: createVNode("span", { className: "panel__version", children: [
+            "v",
+            play.version
+          ] }) })
+        ] }),
+        createVNode("div", { className: "panel__badges", children: [
+          createVNode("span", { className: STATUS_BADGE[play.status], children: play.status }),
+          product && createVNode("span", { className: "badge badge--kind", title: product.title, children: product.code })
+        ] }),
+        createVNode(OriginLink, {
+          origin: play.origin,
+          product,
+          featureTitle: featureTitle2,
+          onOpenDoc,
+          onOpenPlay
+        })
+      ] }),
+      createVNode("div", { className: "panel__header-actions", children: [
+        frozen ? createVNode("button", { className: "btn btn--readonly", disabled: true, children: "Read-only" }) : createVNode("button", { className: "btn", disabled: !dirty || save.kind === "saving", onClick: onSave, children: save.kind === "saving" ? "Saving…" : !dirty ? "Saved" : approved ? "Save as draft" : "Save" }),
+        (play.status === "idea" || play.status === "drafted") && createVNode("button", {
+          className: "btn btn--primary",
+          disabled: dirty || empty,
+          title: dirty ? "save your changes first" : empty ? "write the draft first" : "",
+          onClick: () => void onStatus("approved"),
+          children: "Approve"
+        }),
+        approved && createVNode("button", { className: "btn", onClick: () => void onStatus("drafted"), children: "Back to draft" }),
+        createVNode("button", { className: "panel__close", onClick: onClose, "aria-label": "Close", children: "×" })
+      ] })
+    ] }),
+    approved && product && createVNode(HoldLine, { slug: product.slug }),
+    play.status === "published" && product && createVNode(PublishedBand, { play, summary: product.plays.find((p) => p.id === play.id), slug: product.slug }),
+    play.status === "measured" && createVNode(MeasuredBand, { play }),
+    createVNode(SaveBanners, {
+      save,
+      version: play.version,
+      onReload: reload,
+      onDismiss: () => setSave({ kind: "idle" })
+    }),
+    frozen ? createVNode(Fragment, { children: [
+      createVNode(StaticHook, { hook: play.hook }),
+      createVNode(PostedHint, {})
+    ] }) : createVNode("div", { className: "play-fields", children: [
+      createVNode("div", { className: "field field--ch", children: [
+        createVNode("label", { htmlFor: "play-channel", children: "Channel" }),
+        createVNode("select", {
+          id: "play-channel",
+          className: "input input--select",
+          value: channel,
+          onChange: (e) => setChannel(e.currentTarget.value),
+          children: channelOptions(product, play.channel).map((o) => createVNode("option", { value: o.id, children: o.label }, o.id))
+        })
+      ] }),
+      createVNode("div", { className: "field field--hook", children: [
+        createVNode("label", { htmlFor: "play-hook", children: "Hook" }),
+        createVNode("input", {
+          id: "play-hook",
+          className: "input",
+          value: hook,
+          onInput: (e) => setHook(e.currentTarget.value)
+        })
+      ] })
+    ] }),
+    createVNode("div", { className: "panel__body panel__body--cols-1", children: createVNode("div", { className: "panel__editor", children: play.plainText ? createVNode("textarea", {
+      className: "plain-text",
+      "aria-label": "Text",
+      value: body,
+      readOnly: frozen,
+      onInput: (e) => setBody(e.currentTarget.value)
+    }) : createVNode(MarkdownEditor, { value: body, readOnly: frozen, noReadOnlyHint: true, onChange: setBody }, play.id) }) }),
+    createVNode("footer", { className: "panel__footer", children: [
+      createVNode("span", { children: shortPath(play.filePath) }),
+      createVNode("span", { className: "panel__hint", children: "the board never posts" })
+    ] })
+  ] }) });
+}
 const DEFAULT_PHASE = "default";
 const FINAL_PHASE = "final";
 const STAGE_LABEL = {
@@ -3097,6 +4350,14 @@ function parseEvidenceHash(hash) {
     return null;
   }
 }
+const GROWTH_EVENTS = /* @__PURE__ */ new Set([
+  "product.created",
+  "growth.updated",
+  "play.created",
+  "play.updated",
+  "feature.created",
+  "feature.updated"
+]);
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -3108,12 +4369,23 @@ function App() {
   const [openBuild, setOpenBuild] = useState(null);
   const [mode, setMode] = useMode();
   const [studies, setStudies] = useState(null);
+  const [products, setProducts] = useState(null);
+  const [pendingShips, setPendingShips] = useState([]);
   const [tick, setTick] = useState(0);
+  const [growthTick, setGrowthTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState(null);
+  const [openPlay, setOpenPlay] = useState(null);
+  const [openGrowthDoc, setOpenGrowthDoc] = useState(null);
   const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
   const openFeatureDoc = useCallback((id) => setOpenDoc({ id, source: "feature" }), []);
   const openResearchDoc = useCallback((id) => setOpenDoc({ id, source: "research" }), []);
   const closeDoc = useCallback(() => setOpenDoc(null), []);
+  const closePlay = useCallback(() => setOpenPlay(null), []);
+  const closeGrowthDoc = useCallback(() => setOpenGrowthDoc(null), []);
+  const openPlayOrigin = useCallback((docId) => {
+    setOpenPlay(null);
+    setOpenDoc({ id: docId, source: "feature" });
+  }, []);
   const openBuildFor = useCallback((featureId, title) => {
     setOpenBuild({ featureId, title });
   }, []);
@@ -3134,6 +4406,9 @@ function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [setMode]);
+  const openProduct = useCallback((slug) => {
+    window.location.hash = `#growth/${encodeURIComponent(slug)}`;
+  }, []);
   const showFeature = useCallback((featureId) => {
     setMode("builder");
     setFocusFeature(featureId);
@@ -3147,8 +4422,13 @@ function App() {
   useEffect(() => {
     reload();
     let pending = 0;
+    let growthPending = 0;
     const close = openWebSocket((event) => {
       setLastEvent(event.type);
+      if (GROWTH_EVENTS.has(event.type)) {
+        window.clearTimeout(growthPending);
+        growthPending = window.setTimeout(() => setGrowthTick((t) => t + 1), 100);
+      }
       window.clearTimeout(pending);
       pending = window.setTimeout(() => {
         reload();
@@ -3157,15 +4437,26 @@ function App() {
     });
     return () => {
       window.clearTimeout(pending);
+      window.clearTimeout(growthPending);
       close();
     };
   }, []);
-  const needsStudies = mode === "researcher" || !!(board == null ? void 0 : board.features.some((f) => f.origin));
+  const needsStudies = mode === "researcher" || !!(board == null ? void 0 : board.features.some((f) => f.origin && "studyId" in f.origin));
   useEffect(() => {
     if (!needsStudies)
       return;
     fetchStudies().then(setStudies).catch((err) => setError(err.message));
   }, [needsStudies, tick]);
+  const growth = mode === "growth";
+  const needsProducts = growth || !!(board == null ? void 0 : board.features.some((f) => f.origin && "productId" in f.origin));
+  useEffect(() => {
+    if (!needsProducts)
+      return;
+    fetchProducts().then((o) => {
+      setProducts(o.products);
+      setPendingShips(o.pendingShips);
+    }).catch((err) => setError(err.message));
+  }, [needsProducts, growthTick]);
   useEffect(() => {
     var _a;
     if (mode !== "builder" || !focusFeature)
@@ -3185,6 +4476,10 @@ function App() {
   }
   if (!board)
     return createVNode("main", { className: "state", children: "Loading…" });
+  const featureTitle2 = (id) => {
+    var _a;
+    return ((_a = board.features.find((f) => f.id === id)) == null ? void 0 : _a.title) ?? id;
+  };
   return createVNode("main", { className: "board", children: [
     createVNode("header", { className: "board__header", children: [
       createVNode("div", { children: [
@@ -3207,14 +4502,21 @@ function App() {
       ] }),
       createVNode(ModeToggle, { mode, onChange: setMode }),
       createVNode("div", { className: "board__meta", children: [
-        createVNode("span", { className: "board__count", children: mode === "builder" ? plural(board.features.length, "feature", "features") : studies ? plural(studies.length, "study", "studies") : "…" }),
+        createVNode("span", { className: "board__count", children: mode === "builder" ? plural(board.features.length, "feature", "features") : mode === "growth" ? products ? plural(products.length, "product", "products") : "…" : studies ? plural(studies.length, "study", "studies") : "…" }),
         lastEvent && createVNode("span", { className: "board__pulse", children: [
           "· ",
           lastEvent
         ] })
       ] })
     ] }),
-    mode === "researcher" ? studies && createVNode(ResearchBoard, { studies, onOpenDoc: openResearchDoc, onShowFeature: showFeature }) : board.features.length === 0 ? createVNode("section", { className: "empty", children: [
+    mode === "growth" ? products && (products.length === 0 ? createVNode(EmptyGrowth, {}) : createVNode(GrowthBoard, {
+      products,
+      pendingShips,
+      featureTitle: featureTitle2,
+      onOpenPlay: setOpenPlay,
+      onOpenDoc: setOpenGrowthDoc,
+      onShowFeature: showFeature
+    })) : mode === "researcher" ? studies && createVNode(ResearchBoard, { studies, onOpenDoc: openResearchDoc, onShowFeature: showFeature }) : board.features.length === 0 ? createVNode("section", { className: "empty", children: [
       createVNode("p", { children: "No features yet." }),
       createVNode("pre", { children: "/specmanager-prd <title>" })
     ] }) : createVNode("section", {
@@ -3237,8 +4539,10 @@ function App() {
               createVNode("small", { children: row.slug }),
               row.origin && createVNode(OriginChip, {
                 origin: row.origin,
-                study: studies == null ? void 0 : studies.find((s) => s.id === row.origin.studyId),
-                onOpen: openResearchDoc
+                studies,
+                products,
+                onOpen: openResearchDoc,
+                onOpenProduct: openProduct
               })
             ]
           }),
@@ -3255,6 +4559,19 @@ function App() {
       onClose: closeDoc,
       onJumpTo: openDoc.source === "research" ? openResearchDoc : openFeatureDoc
     }, openDoc.source),
+    mode === "growth" && openPlay && createVNode(PlayPanel, {
+      playId: openPlay,
+      product: products == null ? void 0 : products.find((p) => p.plays.some((x) => x.id === openPlay)),
+      featureTitle: featureTitle2,
+      onOpenDoc: openPlayOrigin,
+      onOpenPlay: setOpenPlay,
+      onClose: closePlay
+    }),
+    mode === "growth" && openGrowthDoc && createVNode(GrowthDocPanel, {
+      docId: openGrowthDoc,
+      product: products == null ? void 0 : products.find((p) => p.docs.some((d) => d.id === openGrowthDoc)),
+      onClose: closeGrowthDoc
+    }),
     openBuild && createVNode(BuildPanel, {
       featureId: openBuild.featureId,
       featureTitle: openBuild.title,

@@ -58,6 +58,8 @@ The board's **Researcher** toggle shows research studies: work done before a fea
 
 Growth mode tracks how a product gets found and used. Each product is one folder under `.claude/specs/growth/<product>/`, so a project can hold several. `/specmanager:specmanager-growth init` asks for the product's name, repos and live site, then has the `marketer` agent audit it: analytics, SEO, channels, connected tools and positioning, each check with its evidence. The result is a scorecard with two or three recommendations. Each channel is in one of four states: missing (no page), present (a page, no recent post), connected (a connector in your session) or active (a dated post in the last 30 days). It asks for no credentials and posts nothing.
 
+The board's **Growth** toggle shows one scorecard row per product, with a tile per channel giving its state, its number and whether it is recommended, and the product's plays (one post or page each) in five columns: Ideas, Drafted, Approved, Published and Measured. Press a product's label to show only that product. Open a card to edit its text, approve it, or send it back to draft. Social channels get a plain text box, so the text is saved exactly as typed. Approving a play posts nothing.
+
 ## Examples
 
 1. **Turn an idea into a PRD.** Run `/specmanager:specmanager-interview a CRM to manage our sales pipeline`. Claude asks you a few pointed questions about who needs it and why, and saves the interview. Then run `/specmanager:specmanager-prd Sales pipeline CRM`: a draft PRD appears in the board's PRD column for you to edit and approve.

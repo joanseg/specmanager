@@ -1,11 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { GROWTH_HISTORY_CAP, ProductProfileSchema, ScorecardSchema, } from "./types.js";
-import { growthDir, productDir, productPlaysDir, projectRoot } from "./paths.js";
+import { GROWTH_AREAS, GROWTH_HISTORY_CAP, GrowthDocFrontmatterSchema, PendingShipSchema, ProductProfileSchema, ScorecardSchema, } from "./types.js";
+import { growthDir, productDigestsDir, productDir, productNotesDir, productPlaysDir, productVoiceFile, projectRoot, } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
-import { ensureSpecsRoot, uniqueSlug } from "./features.js";
+import { createFeature, ensureSpecsRoot, listFeatures, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
-import { listPlays, playSummary } from "./plays.js";
+import { readDoc, writeDoc } from "./frontmatter.js";
+import { hasBody, isMeasureDue, listPlays, playSummary } from "./plays.js";
 /** Product id for a growth slug. */
 export function productId(slug) {
     return `product-${slug}`;
@@ -127,14 +128,76 @@ export function channelState(channel, plays, now = new Date()) {
         return "active";
     return channel.connector ? "connected" : "present";
 }
-/** Read a product's profile, scorecard and plays into one state. */
+/** Read a product's profile, scorecard, plays, docs and handed-off gaps into one state. */
 export async function readProductState(id, root = projectRoot()) {
-    const [profile, scorecard, plays] = await Promise.all([
+    const [profile, scorecard, plays, docs, features] = await Promise.all([
         readProduct(id, root),
         readScorecard(id, root),
         listPlays(id, root),
+        listGrowthDocs(id, root),
+        listFeatures(root),
     ]);
-    return { profile, scorecard, plays };
+    return { profile, scorecard, plays, docs, handoffs: gapHandoffs(profile.id, features) };
+}
+/** Features whose origin is a gap of this product. */
+function gapHandoffs(productId, features) {
+    return features.flatMap((f) => f.origin && "gapId" in f.origin && f.origin.productId === productId
+        ? [{ gapId: f.origin.gapId, featureId: f.id, slug: f.slug }]
+        : []);
+}
+/** Every check with result `gap`, in area order; a repeated check id counts once. */
+export function productGaps(state) {
+    const gaps = [];
+    for (const area of GROWTH_AREAS) {
+        for (const check of state.profile.areas[area].checks) {
+            if (check.result !== "gap" || gaps.some((g) => g.id === check.id))
+                continue;
+            const handoff = state.handoffs.find((h) => h.gapId === check.id);
+            gaps.push({
+                id: check.id,
+                area,
+                label: check.label,
+                evidence: check.evidence,
+                featureId: handoff?.featureId ?? null,
+                slug: handoff?.slug ?? null,
+            });
+        }
+    }
+    return gaps;
+}
+/** True when no research note exists, or a play was measured after the newest one. */
+function needsResearch(state) {
+    const notes = state.docs.filter((d) => d.frontmatter.kind === "research");
+    if (notes.length === 0)
+        return true;
+    const newest = notes.map((d) => d.frontmatter.createdAt).sort().at(-1);
+    return state.plays.some((p) => p.frontmatter.result && Date.parse(p.frontmatter.result.at) > Date.parse(newest));
+}
+/**
+ * Every step whose rule matches, in rule order: no audit → init (alone); a confirmed but
+ * unpublished play, or an approved one → publish; a published play past its measure date →
+ * measure; an idea with an empty body → draft; no research note, or a play measured after the
+ * newest → research; `plays` when nothing else matches. Drafts waiting for approval are not a step.
+ */
+export function growthSteps(state, now = new Date()) {
+    if (!state.profile.auditedAt)
+        return ["init"];
+    const plays = state.plays;
+    const steps = [];
+    const unrecorded = plays.some((p) => p.frontmatter.confirmation && !p.frontmatter.publication);
+    if (unrecorded || plays.some((p) => p.frontmatter.status === "approved"))
+        steps.push("publish");
+    if (plays.some((p) => isMeasureDue(p, now)))
+        steps.push("measure");
+    if (plays.some((p) => p.frontmatter.status === "idea" && !hasBody(p.body)))
+        steps.push("draft");
+    if (needsResearch(state))
+        steps.push("research");
+    return steps.length > 0 ? steps : ["plays"];
+}
+/** The first matching step (see `growthSteps`). */
+export function nextGrowthStep(state, now = new Date()) {
+    return growthSteps(state, now)[0] ?? null;
 }
 /** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
 export function summarizeProduct(state, now = new Date()) {
@@ -147,29 +210,74 @@ export function summarizeProduct(state, now = new Date()) {
         recommended: recommended.has(ch.id),
     }));
     channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+    const steps = growthSteps(state, now);
     return {
         ...state.profile,
         channels,
-        plays: state.plays.map(playSummary),
-        docs: [],
-        gaps: [],
-        steps: [],
-        nextStep: null,
+        plays: state.plays.map((p) => playSummary(p, state.plays, now)),
+        docs: state.docs.map(({ frontmatter: fm }) => ({
+            id: fm.id,
+            kind: fm.kind,
+            title: fm.title,
+            version: fm.version,
+            createdAt: fm.createdAt,
+            updatedAt: fm.updatedAt,
+        })),
+        gaps: productGaps(state),
+        steps,
+        nextStep: steps[0] ?? null,
         waiting: {
             toApprove: plays.filter((p) => p.status === "drafted").length,
             toPublish: plays.filter((p) => p.status === "approved").length,
-            toMeasure: 0,
+            toMeasure: state.plays.filter((p) => isMeasureDue(p, now)).length,
             unrecorded: plays.filter((p) => p.confirmation && !p.publication).length,
         },
     };
 }
-/** Every product (or one, by id) summarised; `pendingShips` fills in phase `ship`. */
+/** `growth/pending.json` entries, oldest first; a missing file is an empty list. */
+export async function readPendingShips(root = projectRoot()) {
+    const raw = await fs.readFile(growthPendingFile(root), "utf8").catch(() => null);
+    if (raw === null)
+        return [];
+    return PendingShipSchema.array().parse(JSON.parse(raw));
+}
+async function writePendingShips(entries, root) {
+    await fs.mkdir(growthDir(root), { recursive: true });
+    await fs.writeFile(growthPendingFile(root), JSON.stringify(entries, null, 2), "utf8");
+}
+/** Queue a shipped feature for a product; one entry per feature, the first `at` kept. */
+export async function addPendingShip(featureId, walkthroughId, root = projectRoot()) {
+    const entries = await readPendingShips(root);
+    if (entries.some((e) => e.featureId === featureId))
+        return;
+    await writePendingShips([...entries, { featureId, walkthroughId, at: nowIso() }], root);
+    events.emit({ type: "feature.updated", featureId });
+}
+/** Drop a feature's pending entry; true when there was one. */
+export async function removePendingShip(featureId, root = projectRoot()) {
+    const entries = await readPendingShips(root);
+    const rest = entries.filter((e) => e.featureId !== featureId);
+    if (rest.length === entries.length)
+        return false;
+    await writePendingShips(rest, root);
+    events.emit({ type: "feature.updated", featureId });
+    return true;
+}
+/** Every product (or one, by id) summarised, plus the shipped features waiting for a product. */
 export async function growthOverview(productId, root = projectRoot()) {
     const ids = productId ? [productId] : (await listProducts(root)).map((p) => p.id);
     const products = [];
     for (const id of ids)
         products.push(summarizeProduct(await readProductState(id, root)));
-    return { products, pendingShips: [] };
+    return { products, pendingShips: await pendingShipSummaries(root) };
+}
+/** Pending entries with their feature titles; an entry whose feature is gone is left out. */
+async function pendingShipSummaries(root) {
+    const entries = await readPendingShips(root);
+    if (entries.length === 0)
+        return [];
+    const titles = new Map((await listFeatures(root)).map((f) => [f.id, f.title]));
+    return entries.filter((e) => titles.has(e.featureId)).map((e) => ({ ...e, title: titles.get(e.featureId) }));
 }
 /** Refuse fewer than two or more than three recommendations, or one without a reason (R5). */
 function checkRecommendations(recs) {
@@ -232,4 +340,175 @@ export async function writeGrowthProfile(input, root = projectRoot()) {
     await fs.writeFile(productProfileFile(slug, root), JSON.stringify(profile, null, 2), "utf8");
     events.emit({ type: "growth.updated", productId: profile.id });
     return { profile, scorecard };
+}
+/** Growth doc id for a product slug and a file stem. */
+export function growthDocId(productSlug, stem) {
+    return `gdoc-${productSlug}-${stem}`;
+}
+/** The voice file's id for a product slug: one voice per product. */
+export function voiceDocId(productSlug) {
+    return `voice-${productSlug}`;
+}
+/** One product's doc files under `notes/` and `digests/`, plus `voice.md` when it exists. */
+async function growthDocFiles(slug, root) {
+    const files = [];
+    for (const dir of [productNotesDir(slug, root), productDigestsDir(slug, root)]) {
+        const names = await fs.readdir(dir).catch(() => []);
+        for (const name of names.filter((n) => n.endsWith(".md")).sort())
+            files.push(path.join(dir, name));
+    }
+    const voice = productVoiceFile(slug, root);
+    if (await fs.stat(voice).then(() => true, () => false))
+        files.push(voice);
+    return files;
+}
+/** One product's growth docs, oldest first; a malformed doc is skipped with a stderr warning. */
+export async function listGrowthDocs(productId, root = projectRoot()) {
+    const docs = [];
+    for (const file of await growthDocFiles(productSlug(productId), root)) {
+        try {
+            docs.push(await readDoc(file, GrowthDocFrontmatterSchema));
+        }
+        catch (err) {
+            console.error(`specmanager: skipping malformed ${file}: ${err.message}`);
+        }
+    }
+    docs.sort((a, b) => a.frontmatter.createdAt.localeCompare(b.frontmatter.createdAt));
+    return docs;
+}
+/** Find a growth doc (`gdoc-…`, or a product's `voice-<slug>`) by id across products. */
+export async function readGrowthDocById(id, root = projectRoot()) {
+    if (!id.startsWith("gdoc-") && !id.startsWith("voice-"))
+        throw new Error(`Not a growth doc id: ${id}`);
+    for (const product of await listProducts(root)) {
+        if (!id.startsWith(`gdoc-${product.slug}-`) && id !== voiceDocId(product.slug))
+            continue;
+        const hit = (await listGrowthDocs(product.id, root)).find((d) => d.frontmatter.id === id);
+        if (hit)
+            return hit;
+    }
+    throw new Error(`Growth doc not found: ${id}`);
+}
+/** Folder and file stem for a new doc: `notes/<date>-<kind>` or `digests/<date>`, dated in UTC. */
+function newGrowthDocTarget(kind, slug, root) {
+    const date = nowIso().slice(0, 10);
+    if (kind === "digest")
+        return { dir: productDigestsDir(slug, root), stem: date };
+    return { dir: productNotesDir(slug, root), stem: `${date}-${kind}` };
+}
+/**
+ * A creation stamp strictly after the product's newest doc, so docs created in one millisecond
+ * still list in creation order instead of falling back to file names.
+ */
+async function nextDocStamp(productId, root) {
+    const newest = (await listGrowthDocs(productId, root)).at(-1)?.frontmatter.createdAt;
+    const after = newest ? Date.parse(newest) + 1 : 0;
+    return new Date(Math.max(Date.now(), after)).toISOString();
+}
+/**
+ * Create a growth doc; needs an audited product. Dated kinds get a new file (a second one on
+ * one day gets a `-2` stem); kind `voice` writes the product's one `voice.md` (`voice-<slug>`).
+ */
+export async function createGrowthDoc(input, root = projectRoot()) {
+    const product = await readProduct(input.productId, root);
+    if (!product.auditedAt) {
+        throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
+    }
+    if (input.title.trim() === "")
+        throw new Error("A growth doc needs a title");
+    if (input.kind === "voice")
+        return writeVoice(product, input, root);
+    const target = newGrowthDocTarget(input.kind, product.slug, root);
+    await fs.mkdir(target.dir, { recursive: true });
+    const stem = await uniqueSlug(target.stem, target.dir, ".md");
+    const now = await nextDocStamp(product.id, root);
+    const frontmatter = GrowthDocFrontmatterSchema.parse({
+        id: growthDocId(product.slug, stem),
+        productId: product.id,
+        kind: input.kind,
+        title: input.title,
+        version: 1,
+        generatedBy: input.generatedBy ?? "human",
+        createdAt: now,
+        updatedAt: now,
+    });
+    const filePath = path.join(target.dir, `${stem}.md`);
+    const body = input.body ?? "";
+    await writeDoc(filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+    events.emit({ type: "growth.updated", productId: product.id });
+    return { frontmatter, body, filePath };
+}
+/**
+ * Write `voice.md`: the first call creates it at v1; a later one rewrites it in place,
+ * keeping its id and `createdAt` and bumping `version`.
+ */
+async function writeVoice(product, input, root) {
+    const filePath = productVoiceFile(product.slug, root);
+    const current = await readDoc(filePath, GrowthDocFrontmatterSchema).catch(() => null);
+    const now = current ? nowIso() : await nextDocStamp(product.id, root);
+    const frontmatter = GrowthDocFrontmatterSchema.parse({
+        id: voiceDocId(product.slug),
+        productId: product.id,
+        kind: "voice",
+        title: input.title,
+        version: current ? current.frontmatter.version + 1 : 1,
+        generatedBy: input.generatedBy ?? "human",
+        createdAt: current?.frontmatter.createdAt ?? now,
+        updatedAt: now,
+    });
+    const body = input.body ?? "";
+    await fs.mkdir(productDir(product.slug, root), { recursive: true });
+    await writeDoc(filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+    events.emit({ type: "growth.updated", productId: product.id });
+    return { frontmatter, body, filePath };
+}
+/** Update a growth doc in place, bumping `version`; a `baseVersion` mismatch is a conflict. */
+export async function writeGrowthDoc(input, root = projectRoot()) {
+    const current = await readGrowthDocById(input.id, root);
+    const fm = current.frontmatter;
+    if (typeof input.baseVersion === "number" && input.baseVersion !== fm.version) {
+        throw new Error(`version conflict: growth doc ${input.id} is at v${fm.version}, write expected v${input.baseVersion}`);
+    }
+    const title = input.title ?? fm.title;
+    if (title.trim() === "")
+        throw new Error("A growth doc needs a title");
+    const frontmatter = GrowthDocFrontmatterSchema.parse({
+        ...fm,
+        title,
+        generatedBy: input.generatedBy ?? fm.generatedBy,
+        version: fm.version + 1,
+        updatedAt: nowIso(),
+    });
+    const body = input.body ?? current.body;
+    await writeDoc(current.filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+    events.emit({ type: "growth.updated", productId: fm.productId });
+    return { frontmatter, body, filePath: current.filePath };
+}
+/**
+ * Create one draft Builder feature per picked gap, recording a growth `origin` on `feature.json`.
+ * Idempotent per `(origin.productId, origin.gapId)`: a gap already handed off is skipped.
+ * An id that is not a current gap of the product fails the whole call.
+ */
+export async function handoffGrowthGaps(input, root = projectRoot()) {
+    const state = await readProductState(input.productId, root);
+    const gaps = productGaps(state);
+    const unknown = input.gapIds.filter((id) => !gaps.some((g) => g.id === id));
+    if (unknown.length > 0)
+        throw new Error(`not a gap of ${state.profile.id}: ${unknown.join(", ")}`);
+    const result = { created: [], skipped: [] };
+    const done = new Map(state.handoffs.map((h) => [h.gapId, h.featureId]));
+    for (const gapId of input.gapIds) {
+        const existing = done.get(gapId);
+        if (existing) {
+            result.skipped.push({ gapId, featureId: existing });
+            continue;
+        }
+        const gap = gaps.find((g) => g.id === gapId);
+        const feature = await createFeature(gap.label, root, {
+            origin: { productId: state.profile.id, gapId, item: gap.label, profileVersion: state.profile.version },
+        });
+        done.set(gapId, feature.id);
+        result.created.push(feature);
+    }
+    return result;
 }

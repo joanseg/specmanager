@@ -25,7 +25,7 @@ export const GENERATED_BY = z.enum(["agent", "human"]);
 export const DOC_KIND = z.enum(["interview"]);
 // Provenance of a feature handed off from a research study's strategy build list.
 // Lives on feature.json, never in dependsOn, so research stays out of staleness.
-export const FeatureOriginSchema = z.object({
+export const StudyOriginSchema = z.object({
     studyId: z.string(),
     strategyId: z.string(),
     strategyVersion: z.number().int().nonnegative(),
@@ -33,12 +33,24 @@ export const FeatureOriginSchema = z.object({
     itemId: z.string(),
     item: z.string(),
 });
+// Provenance of a feature handed off from a growth product's tracking gap (a profile check
+// with result "gap", keyed by its check id).
+export const GrowthOriginSchema = z.object({
+    productId: z.string(),
+    gapId: z.string(),
+    item: z.string(),
+    profileVersion: z.number().int().nonnegative(),
+});
+// A feature's origin: a research handoff or a growth gap. Narrow with `"studyId" in origin`.
+export const FeatureOriginSchema = z.union([StudyOriginSchema, GrowthOriginSchema]);
 export const FeatureSchema = z.object({
     id: z.string(),
     slug: z.string(),
     title: z.string(),
     currentStage: STAGE.default("prd"),
     origin: FeatureOriginSchema.optional(),
+    // Growth product for ship-to-content: absent is undecided, null is "none, skip", a string is a product id.
+    growthProduct: z.string().nullable().optional(),
     createdAt: z.string(),
 });
 export const DocFrontmatterSchema = z.object({
@@ -216,6 +228,8 @@ export const PlayOriginSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("launch"), venue: z.string() }),
     z.object({ kind: z.literal("notes"), docId: z.string() }),
 ]);
+// One `growth/pending.json` entry: a shipped feature waiting for a product.
+export const PendingShipSchema = z.object({ featureId: z.string(), walkthroughId: z.string(), at: z.string() });
 // A stamp tying a status to the exact text: SHA-256 of the body as stored.
 export const PlayStampSchema = z.object({
     at: z.string(),
@@ -254,6 +268,18 @@ export const PlayFrontmatterSchema = z.object({
         note: z.string().optional(),
     })
         .optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+});
+export const GROWTH_DOC_KIND = z.enum(["research", "competitors", "ai-visibility", "digest", "voice"]);
+// A growth doc under `notes/`, `digests/` or `voice.md`. No status, no `stale`.
+export const GrowthDocFrontmatterSchema = z.object({
+    id: z.string(),
+    productId: z.string(),
+    kind: GROWTH_DOC_KIND,
+    title: z.string(),
+    version: z.number().int().nonnegative().default(1),
+    generatedBy: GENERATED_BY.default("human"),
     createdAt: z.string(),
     updatedAt: z.string(),
 });
