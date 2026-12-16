@@ -2,6 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   GROWTH_HISTORY_CAP,
+  GeneratedBy,
+  GrowthDocFrontmatterSchema,
+  GrowthDocKind,
+  GrowthDocRecord,
   PlayRecord,
   ProductProfile,
   ProductProfileSchema,
@@ -9,10 +13,18 @@ import {
   ScorecardChannel,
   ScorecardSchema,
 } from "./types.js";
-import { growthDir, productDir, productPlaysDir, projectRoot } from "./paths.js";
+import {
+  growthDir,
+  productDigestsDir,
+  productDir,
+  productNotesDir,
+  productPlaysDir,
+  projectRoot,
+} from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
 import { ensureSpecsRoot, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
+import { readDoc, writeDoc } from "./frontmatter.js";
 import { listPlays, playSummary, PlaySummary } from "./plays.js";
 
 /** Product id for a growth slug. */
@@ -151,11 +163,22 @@ export function channelState(channel: ScorecardChannel, plays: ChannelPlay[], no
   return channel.connector ? "connected" : "present";
 }
 
-/** One product read once; later phases add docs and handed-off gaps. */
+/** One product read once; a later phase adds handed-off gaps. */
 export interface ProductState {
   profile: ProductProfile;
   scorecard: Scorecard;
   plays: PlayRecord[];
+  docs: GrowthDocRecord[];
+}
+
+/** The board's list view of one growth doc. */
+export interface GrowthDocSummary {
+  id: string;
+  kind: GrowthDocKind;
+  title: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ChannelSummary extends ScorecardChannel {
@@ -166,7 +189,7 @@ export interface ChannelSummary extends ScorecardChannel {
 export interface ProductSummary extends ProductProfile {
   channels: ChannelSummary[];
   plays: PlaySummary[];
-  docs: unknown[];
+  docs: GrowthDocSummary[];
   gaps: unknown[];
   steps: unknown[];
   nextStep: unknown | null;
@@ -178,14 +201,15 @@ export interface GrowthOverview {
   pendingShips: unknown[];
 }
 
-/** Read a product's profile, scorecard and plays into one state. */
+/** Read a product's profile, scorecard, plays and docs into one state. */
 export async function readProductState(id: string, root = projectRoot()): Promise<ProductState> {
-  const [profile, scorecard, plays] = await Promise.all([
+  const [profile, scorecard, plays, docs] = await Promise.all([
     readProduct(id, root),
     readScorecard(id, root),
     listPlays(id, root),
+    listGrowthDocs(id, root),
   ]);
-  return { profile, scorecard, plays };
+  return { profile, scorecard, plays, docs };
 }
 
 /** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
@@ -203,7 +227,14 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
     ...state.profile,
     channels,
     plays: state.plays.map(playSummary),
-    docs: [],
+    docs: state.docs.map(({ frontmatter: fm }) => ({
+      id: fm.id,
+      kind: fm.kind,
+      title: fm.title,
+      version: fm.version,
+      createdAt: fm.createdAt,
+      updatedAt: fm.updatedAt,
+    })),
     gaps: [],
     steps: [],
     nextStep: null,
@@ -302,4 +333,118 @@ export async function writeGrowthProfile(
   await fs.writeFile(productProfileFile(slug, root), JSON.stringify(profile, null, 2), "utf8");
   events.emit({ type: "growth.updated", productId: profile.id });
   return { profile, scorecard };
+}
+
+/** Growth doc id for a product slug and a file stem. */
+export function growthDocId(productSlug: string, stem: string): string {
+  return `gdoc-${productSlug}-${stem}`;
+}
+
+/** One product's doc files under `notes/` and `digests/`. */
+async function growthDocFiles(slug: string, root: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const dir of [productNotesDir(slug, root), productDigestsDir(slug, root)]) {
+    const names = await fs.readdir(dir).catch(() => [] as string[]);
+    for (const name of names.filter((n) => n.endsWith(".md")).sort()) files.push(path.join(dir, name));
+  }
+  return files;
+}
+
+/** One product's growth docs, oldest first; a malformed doc is skipped with a stderr warning. */
+export async function listGrowthDocs(productId: string, root = projectRoot()): Promise<GrowthDocRecord[]> {
+  const docs: GrowthDocRecord[] = [];
+  for (const file of await growthDocFiles(productSlug(productId), root)) {
+    try {
+      docs.push(await readDoc(file, GrowthDocFrontmatterSchema));
+    } catch (err) {
+      console.error(`specmanager: skipping malformed ${file}: ${(err as Error).message}`);
+    }
+  }
+  docs.sort((a, b) => a.frontmatter.createdAt.localeCompare(b.frontmatter.createdAt));
+  return docs;
+}
+
+/** Find a growth doc by id across products. */
+export async function readGrowthDocById(id: string, root = projectRoot()): Promise<GrowthDocRecord> {
+  if (!id.startsWith("gdoc-")) throw new Error(`Not a growth doc id: ${id}`);
+  for (const product of await listProducts(root)) {
+    if (!id.startsWith(`gdoc-${product.slug}-`)) continue;
+    const hit = (await listGrowthDocs(product.id, root)).find((d) => d.frontmatter.id === id);
+    if (hit) return hit;
+  }
+  throw new Error(`Growth doc not found: ${id}`);
+}
+
+/** Folder and file stem for a new doc: `notes/<date>-<kind>` or `digests/<date>`, dated in UTC. */
+function newGrowthDocTarget(kind: GrowthDocKind, slug: string, root: string): { dir: string; stem: string } {
+  const date = nowIso().slice(0, 10);
+  if (kind === "voice") throw new Error("The voice file is not written with create_growth_doc yet");
+  if (kind === "digest") return { dir: productDigestsDir(slug, root), stem: date };
+  return { dir: productNotesDir(slug, root), stem: `${date}-${kind}` };
+}
+
+export interface CreateGrowthDocInput {
+  productId: string;
+  kind: GrowthDocKind;
+  title: string;
+  body?: string;
+  generatedBy?: GeneratedBy;
+}
+
+/** Create a dated growth doc; needs an audited product. A second doc on one day gets a `-2` stem. */
+export async function createGrowthDoc(input: CreateGrowthDocInput, root = projectRoot()): Promise<GrowthDocRecord> {
+  const product = await readProduct(input.productId, root);
+  if (!product.auditedAt) {
+    throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
+  }
+  if (input.title.trim() === "") throw new Error("A growth doc needs a title");
+  const target = newGrowthDocTarget(input.kind, product.slug, root);
+  await fs.mkdir(target.dir, { recursive: true });
+  const stem = await uniqueSlug(target.stem, target.dir, ".md");
+  const now = nowIso();
+  const frontmatter = GrowthDocFrontmatterSchema.parse({
+    id: growthDocId(product.slug, stem),
+    productId: product.id,
+    kind: input.kind,
+    title: input.title,
+    version: 1,
+    generatedBy: input.generatedBy ?? "human",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const filePath = path.join(target.dir, `${stem}.md`);
+  const body = input.body ?? "";
+  await writeDoc(filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+  events.emit({ type: "growth.updated", productId: product.id });
+  return { frontmatter, body, filePath };
+}
+
+export interface WriteGrowthDocInput {
+  id: string;
+  body?: string;
+  title?: string;
+  baseVersion?: number;
+  generatedBy?: GeneratedBy;
+}
+
+/** Update a growth doc in place, bumping `version`; a `baseVersion` mismatch is a conflict. */
+export async function writeGrowthDoc(input: WriteGrowthDocInput, root = projectRoot()): Promise<GrowthDocRecord> {
+  const current = await readGrowthDocById(input.id, root);
+  const fm = current.frontmatter;
+  if (typeof input.baseVersion === "number" && input.baseVersion !== fm.version) {
+    throw new Error(`version conflict: growth doc ${input.id} is at v${fm.version}, write expected v${input.baseVersion}`);
+  }
+  const title = input.title ?? fm.title;
+  if (title.trim() === "") throw new Error("A growth doc needs a title");
+  const frontmatter = GrowthDocFrontmatterSchema.parse({
+    ...fm,
+    title,
+    generatedBy: input.generatedBy ?? fm.generatedBy,
+    version: fm.version + 1,
+    updatedAt: nowIso(),
+  });
+  const body = input.body ?? current.body;
+  await writeDoc(current.filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+  events.emit({ type: "growth.updated", productId: fm.productId });
+  return { frontmatter, body, filePath: current.filePath };
 }

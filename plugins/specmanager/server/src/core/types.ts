@@ -314,6 +314,28 @@ export interface PlayRecord {
   filePath: string;
 }
 
+export const GROWTH_DOC_KIND = z.enum(["research", "competitors", "ai-visibility", "digest", "voice"]);
+export type GrowthDocKind = z.infer<typeof GROWTH_DOC_KIND>;
+
+// A growth doc under `notes/`, `digests/` or `voice.md`. No status, no `stale`.
+export const GrowthDocFrontmatterSchema = z.object({
+  id: z.string(),
+  productId: z.string(),
+  kind: GROWTH_DOC_KIND,
+  title: z.string(),
+  version: z.number().int().nonnegative().default(1),
+  generatedBy: GENERATED_BY.default("human"),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type GrowthDocFrontmatter = z.infer<typeof GrowthDocFrontmatterSchema>;
+
+export interface GrowthDocRecord {
+  frontmatter: GrowthDocFrontmatter;
+  body: string;
+  filePath: string;
+}
+
 export interface ResearchDocRecord {
   frontmatter: ResearchDocFrontmatter;
   body: string;
