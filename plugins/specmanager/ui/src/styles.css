@@ -2949,6 +2949,55 @@ button.sc-prod:hover { background: var(--surface-container-low); }
 button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .sc-prod--on { box-shadow: inset 0 0 0 1px var(--primary); }
 .sc__row--off .sc-prod { opacity: 0.55; }
+/* Notes chip under the product label and the notes list (not drawn): the detail-row pattern. */
+.sc-head { flex: 0 0 11rem; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.sc-head .sc-prod { flex: none; align-self: stretch; }
+.sc-notes {
+  all: unset;
+  cursor: pointer;
+  margin-left: 0.5rem;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 0.05rem 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+.sc-notes:hover { color: var(--on-surface); }
+.sc-notes:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.sc-notes--open { color: var(--primary); border-color: var(--primary); background: var(--tb-active-bg); }
+.notes { list-style: none; margin: 0.25rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.notes__item {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0.3rem 0.45rem;
+  border-radius: var(--radius-sm);
+}
+.notes__item:hover { background: var(--surface-container-high); }
+.notes__item:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.notes__kind { font-family: var(--font-mono); font-size: 0.64rem; letter-spacing: 0.02em; color: var(--on-surface-variant); flex: 0 0 6.5rem; }
+.notes__title { color: var(--on-surface); flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.notes__date { font-family: var(--font-mono); font-size: 0.64rem; color: var(--on-surface-variant); white-space: nowrap; }
+.notes__next { margin-top: 0.5rem !important; font-size: 0.8rem; }
+.notes__cmd { font-family: var(--font-mono); font-size: 0.72rem; overflow-wrap: anywhere; text-align: left; }
+@media (max-width: 1024px) {
+  .sc-head { flex-basis: 3.4rem; }
+  .sc-notes { margin-left: 0.2rem; }
+  .sc-notes__word { display: none; }
+}
+@media (max-width: 700px) {
+  .sc-head { flex-basis: 100%; flex-direction: row; align-items: center; }
+  .sc-head .sc-prod { align-self: auto; }
+  .sc-notes__word { display: inline; }
+}
 /* Play columns (mockups 2–5). The tracks are set for desktop and again in the tablet
  * query below, or the Builder's tablet template would apply (Plan, Grid tracks). */
 .grid--growth { --grid-cols: repeat(5, minmax(11rem, 1fr)); gap: 8px; align-items: start; }

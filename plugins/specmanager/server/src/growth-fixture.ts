@@ -23,6 +23,7 @@ import {
   createDocument,
   setStatus,
   setFeatureProduct,
+  createGrowthDoc,
 } from "./core/index.js";
 import type { ScorecardChannel } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
@@ -153,6 +154,26 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved, launch: launch.frontmatter.id, child: child.frontmatter.id };
 }
 
+const RESEARCH_NOTE = `## What moved
+
+The send-money-home page brought 412 visits in two weeks (PostHog). X posts reach builders, not senders.
+
+## Next ideas
+
+- A short clip of the send flow, under 30 seconds.
+- A docs quickstart for payment links.
+`;
+
+const VOICE = `Plain, short sentences. Say what the money does, never "seamless" or "revolutionary".
+`;
+
+/** Pesso's notes list: a research note and the voice file; returns the research note's id. */
+async function seedNotes(pesso: string, root: string): Promise<string> {
+  const note = await createGrowthDoc({ productId: pesso, kind: "research", title: "Research, week 50", body: RESEARCH_NOTE }, root);
+  await createGrowthDoc({ productId: pesso, kind: "voice", title: "Pesso voice", body: VOICE }, root);
+  return note.frontmatter.id;
+}
+
 /**
  * Ship a feature for real: a feature, a `final` walkthrough, then its approval. With a product
  * picked first the approval adds its three ship ideas; with none, and more than one product and
@@ -198,6 +219,7 @@ async function main(): Promise<void> {
   const sm = await seedSpecManager(mainRoot);
   await createProduct({ title: "Field Notes", site: "https://fieldnotes.example", repos: [], code: "FN" }, mainRoot);
   const ids = await seedPlays(pesso, sm, mainRoot);
+  const note = await seedNotes(pesso, mainRoot);
   await ship("Balance charts", mainRoot, pesso);
   for (const title of PENDING) await ship(title, mainRoot);
   await seedPesso(oneRoot);
@@ -233,6 +255,13 @@ async function main(): Promise<void> {
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],
     ["card-fanout", g, `no mockup; the branch mark on "Send USD by email, for LinkedIn" (${ids.child})`],
     ["panel-fanout-origin", g, 'mockup 8; press "Send USD by email, for LinkedIn", then "fan-out of" opens the parent'],
+    ["notes-list", g, 'no mockup; press the "notes 2" chip under the Pesso label'],
+    ["doc-panel", g, 'no mockup; in the notes list press "Research, week 50"'],
+    [
+      "doc-conflict",
+      g,
+      `no mockup; open "Research, week 50", edit, run: curl -s -X PUT -H 'content-type: application/json' -d '{"body":"Changed on disk"}' ${board.url}/api/growth/docs/${note} ; then Save`,
+    ],
     ["portfolio", g, "no mockup; press Portfolio, left of All: one row per product, one column per channel"],
     ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
     ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],

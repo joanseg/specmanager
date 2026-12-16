@@ -1,4 +1,4 @@
-import { ChannelState } from "./types";
+import { ChannelState, GrowthDocKind } from "./types";
 
 /** Display names of the preset channels, in preset order (core/types.ts CHANNEL_PRESETS). */
 const CHANNEL_LABELS: Record<string, string> = {
@@ -46,3 +46,12 @@ export function shortDate(iso: string): string {
 export function daysSince(iso: string, now = Date.now()): number {
   return Math.max(0, Math.floor((now - Date.parse(iso)) / 86_400_000));
 }
+
+/** Display names of the growth doc kinds, as the notes list and the doc panel name them. */
+export const DOC_KIND_LABEL: Record<GrowthDocKind, string> = {
+  research: "Research",
+  competitors: "Competitors",
+  "ai-visibility": "AI visibility",
+  digest: "Digest",
+  voice: "Voice",
+};

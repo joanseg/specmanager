@@ -378,6 +378,29 @@ export interface PlayFull {
   filePath: string;
 }
 
+export type GrowthDocKind = "research" | "competitors" | "ai-visibility" | "digest" | "voice";
+
+/** A product's note, digest or voice file as the notes list shows it. */
+export interface GrowthDocSummary {
+  id: string;
+  kind: GrowthDocKind;
+  title: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One growth doc read in full (GET /api/growth/docs/:id). */
+export interface GrowthDocFull extends GrowthDocSummary {
+  productId: string;
+  generatedBy: "agent" | "human";
+  body: string;
+  filePath: string;
+}
+
+/** The `/specmanager-growth` steps the server can name as next. */
+export type GrowthStep = "init" | "publish" | "measure" | "draft" | "research" | "plays";
+
 export interface ProductSummary {
   id: string;
   slug: string;
@@ -394,6 +417,9 @@ export interface ProductSummary {
   auditedAt: string | null;
   channels: ChannelSummary[];
   plays: PlaySummary[];
+  docs: GrowthDocSummary[];
+  steps: GrowthStep[];
+  nextStep: GrowthStep | null;
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
 }
 

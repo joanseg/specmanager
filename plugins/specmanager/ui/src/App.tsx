@@ -5,6 +5,7 @@ import BuildPanel from "./BuildPanel";
 import EmptyGrowth from "./EmptyGrowth";
 import EvidencePanel from "./EvidencePanel";
 import GrowthBoard from "./GrowthBoard";
+import GrowthDocPanel from "./GrowthDocPanel";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
 import PlayPanel from "./PlayPanel";
@@ -436,12 +437,14 @@ export default function App() {
   const [growthTick, setGrowthTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
   const [openPlay, setOpenPlay] = useState<string | null>(null);
+  const [openGrowthDoc, setOpenGrowthDoc] = useState<string | null>(null);
   const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
 
   const openFeatureDoc = useCallback((id: string) => setOpenDoc({ id, source: "feature" }), []);
   const openResearchDoc = useCallback((id: string) => setOpenDoc({ id, source: "research" }), []);
   const closeDoc = useCallback(() => setOpenDoc(null), []);
   const closePlay = useCallback(() => setOpenPlay(null), []);
+  const closeGrowthDoc = useCallback(() => setOpenGrowthDoc(null), []);
   const openPlayOrigin = useCallback((docId: string) => {
     setOpenPlay(null);
     setOpenDoc({ id: docId, source: "feature" });
@@ -586,6 +589,7 @@ export default function App() {
               pendingShips={pendingShips}
               featureTitle={featureTitle}
               onOpenPlay={setOpenPlay}
+              onOpenDoc={setOpenGrowthDoc}
               onShowFeature={showFeature}
             />
           ))
@@ -668,6 +672,13 @@ export default function App() {
           onOpenDoc={openPlayOrigin}
           onOpenPlay={setOpenPlay}
           onClose={closePlay}
+        />
+      )}
+      {mode === "growth" && openGrowthDoc && (
+        <GrowthDocPanel
+          docId={openGrowthDoc}
+          product={products?.find((p) => p.docs.some((d) => d.id === openGrowthDoc))}
+          onClose={closeGrowthDoc}
         />
       )}
       {openBuild && (

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ChannelState, ChannelSummary, ProductSummary } from "./types";
-import { CHANNEL_STATES, channelLabel, daysSince, presetRank, shortDate } from "./growthLabels";
+import { CHANNEL_STATES, channelLabel, daysSince, DOC_KIND_LABEL, presetRank, shortDate } from "./growthLabels";
 import Portfolio from "./Portfolio";
 
 /** The one open detail: a channel tile, or a product's "+N" list. */
 type OpenDetail = { productId: string; key: string } | null;
 const MORE = "+more";
+const NOTES = "+notes";
 
 /** Three 7×4px pips; count and colour both carry the state. */
 export function Pips({ state }: { state: ChannelState }) {
@@ -166,6 +167,66 @@ function ProductLabel({ product, on, onPress }: { product: ProductSummary; on: b
   );
 }
 
+/** The notes chip under a product's label: opens the notes list in the detail row. */
+function NotesChip({ product, open, onToggle }: { product: ProductSummary; open: boolean; onToggle: () => void }) {
+  const n = product.docs.length;
+  const text = `${product.title}: ${n} ${n === 1 ? "note" : "notes"}`;
+  return (
+    <button
+      type="button"
+      className={`sc-notes${open ? " sc-notes--open" : ""}`}
+      title={text}
+      aria-label={text}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      <span className="sc-notes__word">notes </span>
+      {n}
+    </button>
+  );
+}
+
+/** Notes list (not drawn): the product's notes, digests and voice, newest first, then the next step to copy. */
+function NotesDetail({ product, onOpenDoc }: { product: ProductSummary; onOpenDoc: (docId: string) => void }) {
+  const docs = [...product.docs].reverse();
+  const next = product.nextStep && `/specmanager-growth ${product.slug} ${product.nextStep}`;
+  return (
+    <div className="sc-detail">
+      <div className="sc-detail__head">
+        <b>{product.title} notes</b>
+      </div>
+      {docs.length === 0 ? (
+        <p>No notes yet. The research step writes the first one.</p>
+      ) : (
+        <ul className="notes">
+          {docs.map((d) => (
+            <li key={d.id}>
+              <button type="button" className="notes__item" title={d.id} onClick={() => onOpenDoc(d.id)}>
+                <span className="notes__kind">{DOC_KIND_LABEL[d.kind] ?? d.kind}</span>
+                <span className="notes__title">{d.title}</span>
+                <span className="notes__date">{shortDate(d.updatedAt)} · v{d.version}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {next && (
+        <p className="notes__next">
+          Next step{" "}
+          <button
+            type="button"
+            className="link notes__cmd"
+            title="copy to clipboard"
+            onClick={() => void navigator.clipboard?.writeText(next)}
+          >
+            {next}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function UnauditedTile({ product }: { product: ProductSummary }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
   return (
@@ -188,21 +249,32 @@ function ProductRow({
   openKey,
   onToggle,
   onFilter,
+  onOpenDoc,
 }: {
   product: ProductSummary;
   focus: "all" | "on" | "off";
   openKey: string | null;
   onToggle: (key: string) => void;
   onFilter: (slug: string | null) => void;
+  onOpenDoc: (docId: string) => void;
 }) {
   const { shown, folded } = splitChannels(product);
   const openChannel = shown.find((c) => c.id === openKey);
-  const label = (
+  const productLabel = (
     <ProductLabel product={product} on={focus === "on"} onPress={() => onFilter(focus === "on" ? null : product.slug)} />
   );
   if (focus === "off") {
-    return <div className="sc__row sc__row--off">{label}</div>;
+    return <div className="sc__row sc__row--off">{productLabel}</div>;
   }
+  const label =
+    product.auditedAt === null ? (
+      productLabel
+    ) : (
+      <div className="sc-head">
+        {productLabel}
+        <NotesChip product={product} open={openKey === NOTES} onToggle={() => onToggle(NOTES)} />
+      </div>
+    );
   return (
     <>
     <div className="sc__row">
@@ -232,6 +304,7 @@ function ProductRow({
     </div>
     {openChannel && <ChannelDetail product={product} channel={openChannel} />}
     {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
+    {openKey === NOTES && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
     </>
   );
 }
@@ -251,16 +324,19 @@ function Legend() {
   );
 }
 
-/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product, or the Portfolio table. */
+/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product (label, notes chip, tiles), or the Portfolio table. */
 export default function ScorecardStrip({
   products,
   filter,
   onFilter,
+  onOpenDoc,
 }: {
   products: ProductSummary[];
   /** Slug of the one product shown, or null for All. */
   filter: string | null;
   onFilter: (slug: string | null) => void;
+  /** Opens a growth doc (a note, digest or voice) in its panel. */
+  onOpenDoc: (docId: string) => void;
 }) {
   const [open, setOpen] = useState<OpenDetail>(null);
   const [portfolio, setPortfolio] = useState(false);
@@ -285,6 +361,7 @@ export default function ScorecardStrip({
       focus={filter === null ? "all" : filter === p.slug ? "on" : "off"}
       openKey={open?.productId === p.id ? open.key : null}
       onFilter={onFilter}
+      onOpenDoc={onOpenDoc}
       onToggle={(key) => toggle(p.id, key)}
     />
   ));

@@ -3,6 +3,7 @@ import {
   DocFull,
   DocStatus,
   GateResult,
+  GrowthDocFull,
   GrowthOverview,
   HandoffResult,
   PhaseEvidence,
@@ -235,6 +236,25 @@ export async function postPlayStatus(id: string, status: "approved" | "drafted")
   });
   if (!res.ok) throw new Error(await errorOf(res));
   return (await res.json()) as PlayFull;
+}
+
+export async function fetchGrowthDoc(id: string): Promise<GrowthDocFull> {
+  const res = await fetch(`/api/growth/docs/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`/api/growth/docs/${id} → ${res.status}`);
+  return (await res.json()) as GrowthDocFull;
+}
+
+export interface PutGrowthDocOk { ok: true; doc: GrowthDocFull; }
+
+/** Save a growth doc's body; a 409 means the file moved past `baseVersion`. */
+export async function putGrowthDoc(id: string, body: string, baseVersion: number): Promise<PutGrowthDocOk | PutDocConflict> {
+  const res = await fetch(`/api/growth/docs/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body, baseVersion }),
+  });
+  if (res.ok) return { ok: true, doc: (await res.json()) as GrowthDocFull };
+  return { ok: false, status: res.status, error: await errorOf(res) };
 }
 
 export interface FeatureProductResult {

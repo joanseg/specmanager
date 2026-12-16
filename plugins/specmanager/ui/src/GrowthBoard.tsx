@@ -113,6 +113,7 @@ export default function GrowthBoard({
   pendingShips,
   featureTitle,
   onOpenPlay,
+  onOpenDoc,
   onShowFeature,
 }: {
   products: ProductSummary[];
@@ -121,6 +122,8 @@ export default function GrowthBoard({
   /** Shipped features waiting for a product; shown for every filter setting. */
   pendingShips: PendingShip[];
   onOpenPlay: (id: string) => void;
+  /** Opens a growth doc from a product's notes list. */
+  onOpenDoc: (docId: string) => void;
   /** Jumps to a feature's Builder row. */
   onShowFeature: (featureId: string) => void;
 }) {
@@ -133,7 +136,7 @@ export default function GrowthBoard({
   };
   return (
     <>
-      <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />
+      <ScorecardStrip products={products} filter={filter} onFilter={setFilter} onOpenDoc={onOpenDoc} />
       <PendingStrip pending={pendingShips} products={products} onShowFeature={onShowFeature} />
       <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} titles={titles} onOpenPlay={onOpenPlay} />
     </>
