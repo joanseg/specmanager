@@ -14,7 +14,9 @@
 // conflicts, docs[] in the overview); one case per `nextGrowthStep` branch and the rule order;
 // both measure windows (7 days, 30 for seo/docs/blog) and the waiting counts; ship-to-content
 // (zero products, the only product, growthProduct, lesson repo tags, the pending list, null, a
-// re-approved walkthrough, the only phase's walkthrough, an unaudited product, a deleted product).
+// re-approved walkthrough, the only phase's walkthrough, an unaudited product, a deleted product);
+// the publish consent chain (every confirmPlay and recordPublish refusal, the exact body, the
+// unrecorded count, manual and connector records, the frozen body, `active` after a publish).
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -23,6 +25,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   ACTIVE_WINDOW_MS,
+  CONFIRM_TTL_MS,
+  confirmPlay,
+  recordPublish,
   createDocument,
   createTask,
   growthPendingFile,
@@ -314,6 +319,7 @@ async function main(): Promise<void> {
   await playChecks(root, a.id, a.slug, b.id);
   await docChecks(root);
   await stepChecks(root);
+  await consentChecks(root);
   await shipChecks();
 
   await fs.rm(root, { recursive: true, force: true });
@@ -473,6 +479,115 @@ async function docChecks(root: string): Promise<void> {
   assert(summary.docs.length === 5, "docs[] lists the product's five docs");
   assert(summary.docs[0]?.id === note.frontmatter.id && summary.docs[0]?.version === 2, "docs[] is oldest first with the current version");
   assert((await growthOverview(undefined, root)).products.filter((x) => x.id !== p.id).every((x) => x.docs.length === 0), "other products' docs stay separate");
+}
+
+/**
+ * 15. The publish consent chain: every confirmPlay and recordPublish refusal, the exact body
+ * returned, the unrecorded count, both publish paths, the frozen body, and `active` after.
+ */
+async function consentChecks(root: string): Promise<void> {
+  const p = await createProduct({ title: "Consent Co", site: "https://consent.example", repos: [], code: "CC" }, root);
+  await writeGrowthProfile(
+    { productId: p.id, profile: { recommendations: recs("x", "blog") }, scorecard: { channels: [channel("x"), channel("blog")] } },
+    root
+  );
+  const text = "Ship day.\n\n#USDC \\_raw_ <https://consent.example>  \n";
+  const play = await createPlay({ productId: p.id, title: "Ship day", channel: "x", hook: "h", body: text }, root);
+  const id = play.frontmatter.id;
+  const current = async () => (await readPlayById(id, root)).frontmatter;
+  const summary = async () => (await growthOverview(p.id, root)).products[0]!;
+
+  // confirmPlay refusals.
+  await rejects(() => confirmPlay({ id, baseVersion: 1 }, root), "only an approved play", "confirmPlay on a drafted play refused");
+  await rejects(() => confirmPlay({ id: `play-${p.slug}-nope`, baseVersion: 1 }, root), "not found", "confirmPlay on an unknown play refused");
+  let approved = await setPlayApproval(id, true, root);
+  await rejects(
+    () => confirmPlay({ id, baseVersion: approved.frontmatter.version - 1 }, root),
+    "version conflict",
+    "confirmPlay with a stale baseVersion refused"
+  );
+  assert((await current()).confirmation === undefined, "a refused confirm stamps nothing");
+  const raw = await fs.readFile(play.filePath, "utf8");
+  await fs.writeFile(play.filePath, raw.replace("Ship day.", "Ship night."), "utf8");
+  await rejects(
+    () => confirmPlay({ id, baseVersion: approved.frontmatter.version }, root),
+    "changed after approval",
+    "confirmPlay on a body edited outside core refused"
+  );
+  const reverted = await current();
+  assert(reverted.status === "drafted" && !reverted.approval && !reverted.confirmation, "a hash mismatch returns the play to drafted");
+  await fs.writeFile(play.filePath, (await fs.readFile(play.filePath, "utf8")).replace("Ship night.", "Ship day."), "utf8");
+
+  // recordPublish refusals before any confirmation.
+  approved = await setPlayApproval(id, true, root);
+  await rejects(
+    () => recordPublish({ id, via: "manual", url: "https://x.example/1" }, root),
+    "no confirmation",
+    "recordPublish without a confirmation refused"
+  );
+
+  // A good confirmation returns the exact approved body.
+  const confirmed = await confirmPlay({ id, baseVersion: approved.frontmatter.version }, root);
+  assert(confirmed.body === text, "confirmPlay returns the exact body, byte for byte");
+  const c = confirmed.frontmatter.confirmation!;
+  assert(
+    confirmed.frontmatter.status === "approved" && c.bodyHash === sha256(text) && c.version === confirmed.frontmatter.version,
+    "confirmPlay stamps confirmation { at, version, bodyHash } and keeps the play approved"
+  );
+  let s = await summary();
+  assert(s.waiting.unrecorded === 1 && s.nextStep === "publish", "a confirmed, unpublished play counts as unrecorded and makes publish next");
+
+  // recordPublish refusals with a confirmation.
+  for (const url of ["", "   ", "not a link", "ftp://x.example/1"]) {
+    await rejects(() => recordPublish({ id, via: "manual", url }, root), "needs the link", `recordPublish with url ${JSON.stringify(url)} refused`);
+  }
+  await patchPlay(confirmed, { confirmation: { ...c, at: new Date(Date.now() - CONFIRM_TTL_MS - 1000).toISOString() } });
+  await rejects(() => recordPublish({ id, via: "manual", url: "https://x.example/1" }, root), "over an hour old", "a confirmation over an hour old refused");
+  await patchPlay(confirmed, { confirmation: { ...c, version: c.version - 1 } });
+  await rejects(() => recordPublish({ id, via: "manual", url: "https://x.example/1" }, root), "no confirmation", "a confirmation of an older version refused");
+  await patchPlay(confirmed, { confirmation: { ...c, bodyHash: sha256("other") } });
+  await rejects(() => recordPublish({ id, via: "manual", url: "https://x.example/1" }, root), "no confirmation", "a confirmation of other text refused");
+  assert((await current()).status === "approved", "refused records leave the play approved");
+
+  // Manual path: confirm again, then record with the pasted link.
+  const again = await confirmPlay({ id, baseVersion: (await current()).version }, root);
+  assert(again.frontmatter.confirmation!.at >= c.at, "an expired play can be confirmed again");
+  const published = await recordPublish({ id, via: "manual", url: "https://x.example/status/1" }, root);
+  const pub = published.frontmatter;
+  assert(
+    pub.status === "published" && pub.publication?.via === "manual" && pub.publication.url === "https://x.example/status/1",
+    "recordPublish (manual) moves the play to published with the link"
+  );
+  assert((await readPlayById(id, root)).body === text, "the published body is the confirmed text, byte for byte");
+  await rejects(() => writePlay({ id, body: "rewrite" }, root), "record of what was posted", "a published play's body is frozen");
+  await rejects(() => recordPublish({ id, via: "manual", url: "https://x.example/2" }, root), "is published", "a second record on a published play refused");
+  await rejects(() => confirmPlay({ id, baseVersion: pub.version }, root), "is published", "confirming a published play refused");
+  s = await summary();
+  const x = s.channels.find((ch) => ch.id === "x")!;
+  assert(s.waiting.unrecorded === 0 && s.plays.find((q) => q.id === id)?.url === "https://x.example/status/1", "after the record nothing is unrecorded and the card carries the url");
+  assert(x.state === "active" && x.lastPostAt === pub.publication!.at, "the channel is active after a publish, dated by the publication");
+
+  // Connector path names the connector.
+  const second = await createPlay({ productId: p.id, title: "Blog post", channel: "blog", hook: "h", body: "# Post\n" }, root);
+  const ok2 = await setPlayApproval(second.frontmatter.id, true, root);
+  await confirmPlay({ id: second.frontmatter.id, baseVersion: ok2.frontmatter.version }, root);
+  const viaConnector = await recordPublish({ id: second.frontmatter.id, via: "connector", url: "https://blog.example/post", connector: "blog-mcp" }, root);
+  assert(
+    viaConnector.frontmatter.publication?.via === "connector" && viaConnector.frontmatter.publication.connector === "blog-mcp",
+    "recordPublish (connector) stores the connector"
+  );
+
+  // An edit after confirming clears the confirmation, so the old one cannot be recorded.
+  const third = await createPlay({ productId: p.id, title: "Edited", channel: "x", hook: "h", body: "v1" }, root);
+  const ok3 = await setPlayApproval(third.frontmatter.id, true, root);
+  await confirmPlay({ id: third.frontmatter.id, baseVersion: ok3.frontmatter.version }, root);
+  const edited = await writePlay({ id: third.frontmatter.id, body: "v2" }, root);
+  assert(edited.frontmatter.status === "drafted" && !edited.frontmatter.confirmation, "an edit after confirming clears the confirmation");
+  await rejects(
+    () => recordPublish({ id: third.frontmatter.id, via: "manual", url: "https://x.example/3" }, root),
+    "only an approved",
+    "recordPublish after an edit refused"
+  );
 }
 
 /** Rewrite a play's frontmatter by hand, for states whose core rows land later (publish, result). */

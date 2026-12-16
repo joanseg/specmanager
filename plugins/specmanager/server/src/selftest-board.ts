@@ -9,6 +9,7 @@ import path from "node:path";
 import WebSocket from "ws";
 
 import {
+  confirmPlay,
   createFeature,
   createGrowthDoc,
   createPlay,
@@ -298,6 +299,13 @@ async function growthChecks(board: BoardServer, root: string): Promise<void> {
   assert(back.status === 200 && back.json.status === "drafted", "POST status drafted → back to draft");
   const unknownStatus = await call<{ error: string }>(`${api}/api/growth/plays/play-acme-wallet-nope/status`, "POST", { status: "approved" });
   assert(unknownStatus.status === 404, "status on an unknown play → 404");
+
+  const reapproved = await call<Play>(statusUrl, "POST", { status: "approved" });
+  await confirmPlay({ id, baseVersion: reapproved.json.version }, root);
+  const confirmedPublish = await call<{ error: string }>(statusUrl, "POST", { status: "published" });
+  assert(confirmedPublish.status === 400, "status route still refuses published on a confirmed play (400)");
+  const stillApproved = (await call<Play & { publication?: unknown }>(`${api}/api/growth/plays/${id}`)).json;
+  assert(stillApproved.status === "approved" && stillApproved.publication === undefined, "the confirmed play stays approved and unpublished");
 
   for (const route of ["confirm", "publish", "result"]) {
     const res = await fetch(`${api}/api/growth/plays/${id}/${route}`, { method: "POST" });
