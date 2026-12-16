@@ -18,7 +18,8 @@
 // the publish consent chain (every confirmPlay and recordPublish refusal, the exact body, the
 // unrecorded count, manual and connector records, the frozen body, `active` after a publish);
 // results (the published gate, stored fields, `usual`, a scorecard refresh appending `history`,
-// research next after a result).
+// research next after a result); voice.md (path, id, in-place rewrite), fanout and launch
+// origins and scheduledFor through a round trip, and dated doc names.
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -325,6 +326,7 @@ async function main(): Promise<void> {
   await stepChecks(root);
   await consentChecks(root);
   await resultChecks(root);
+  await formatChecks(root);
   await shipChecks();
 
   await fs.rm(root, { recursive: true, force: true });
@@ -682,6 +684,79 @@ async function resultChecks(root: string): Promise<void> {
   await setPlayApproval(draft.frontmatter.id, false, root);
   const s = await stepsOf(p.id, root);
   assert(s.next === "research" && s.summary.nextStep === "research", "research is the next step after a result");
+}
+
+/**
+ * 17. Voice, origins and dated docs: voice.md's path, id and in-place rewrite; `fanout` and
+ * `launch` origins and `scheduledFor` through create, read, write, list and the card; dated names.
+ */
+async function formatChecks(root: string): Promise<void> {
+  const p = await createProduct({ title: "Format Co", site: "https://format.example", repos: [], code: "FC" }, root);
+  await rejects(() => createGrowthDoc({ productId: p.id, kind: "voice", title: "Voice" }, root), "no audit yet", "a voice file on an unaudited product refused");
+  await writeGrowthProfile({ productId: p.id, profile: { recommendations: recs("x", "blog") } }, root);
+
+  // Voice: one file per product, rewritten in place.
+  const voice = await createGrowthDoc({ productId: p.id, kind: "voice", title: "Voice", body: "Plain, short.\n" }, root);
+  assert(voice.filePath === path.join(growthDir(root), p.slug, "voice.md"), "the voice file lives at growth/<product>/voice.md");
+  assert(voice.frontmatter.id === `voice-${p.slug}` && voice.frontmatter.kind === "voice" && voice.frontmatter.version === 1, "the voice file's id is voice-<product-slug>, at v1");
+  const rewritten = await createGrowthDoc({ productId: p.id, kind: "voice", title: "Voice v2", body: "## x\nShorter.\n" }, root);
+  assert(
+    rewritten.filePath === voice.filePath &&
+      rewritten.frontmatter.id === voice.frontmatter.id &&
+      rewritten.frontmatter.version === 2 &&
+      rewritten.frontmatter.createdAt === voice.frontmatter.createdAt,
+    "a second voice call rewrites the same file in place, keeping id and createdAt and bumping the version"
+  );
+  const read = await readGrowthDocById(`voice-${p.slug}`, root);
+  assert(read.body === "## x\nShorter.\n" && read.frontmatter.title === "Voice v2", "the voice file reads back by id with the new body");
+  const edited = await writeGrowthDoc({ id: read.frontmatter.id, body: "Edited.\n", baseVersion: 2 }, root);
+  assert(edited.frontmatter.version === 3 && edited.filePath === voice.filePath, "writeGrowthDoc edits the voice file in place");
+  const voiceDocs = (await growthOverview(p.id, root)).products[0]!.docs.filter((d) => d.kind === "voice");
+  assert(voiceDocs.length === 1 && voiceDocs[0]!.id === `voice-${p.slug}`, "docs[] lists one voice doc");
+  await rejects(() => readGrowthDocById("voice-nope", root), "not found", "an unknown voice id is not found");
+  await rejects(() => readGrowthDocById("play-format-co-x", root), "Not a growth doc id", "a play id is not a growth doc id");
+
+  // Dated docs: UTC date names, a -2 stem on the same day, and nothing dated for the voice file.
+  const date = new Date().toISOString().slice(0, 10);
+  const d1 = await createGrowthDoc({ productId: p.id, kind: "digest", title: "Week" }, root);
+  const d2 = await createGrowthDoc({ productId: p.id, kind: "digest", title: "Week again" }, root);
+  assert(
+    path.basename(d1.filePath) === `${date}.md` && path.basename(d2.filePath) === `${date}-2.md` && d2.frontmatter.id === `gdoc-${p.slug}-${date}-2`,
+    "digests are named by UTC date, a second one on a day gets -2"
+  );
+  const w = await createGrowthDoc({ productId: p.id, kind: "competitors", title: "Watch" }, root);
+  assert(w.frontmatter.id === `gdoc-${p.slug}-${date}-competitors` && path.dirname(w.filePath) === productNotesDir(p.slug, root), "a watch note is notes/<date>-competitors.md");
+  assert(!(await fs.readdir(productNotesDir(p.slug, root))).some((n) => n.includes("voice")), "no dated file is written for the voice");
+  const order = (await growthOverview(p.id, root)).products[0]!.docs.map((d) => d.id);
+  assert(order.join(",") === [voice.frontmatter.id, d1.frontmatter.id, d2.frontmatter.id, w.frontmatter.id].join(","), "docs[] lists in creation order");
+
+  // Origins and scheduledFor survive a round trip.
+  const parent = await createPlay({ productId: p.id, title: "Parent", channel: "blog", hook: "h", body: "# Long post\n" }, root);
+  const child = await createPlay(
+    { productId: p.id, title: "Thread from post", channel: "x", hook: "h", origin: { kind: "fanout", parentId: parent.frontmatter.id } },
+    root
+  );
+  const launch = await createPlay(
+    { productId: p.id, title: "Show HN", channel: "hacker-news", hook: "h", origin: { kind: "launch", venue: "hacker-news" }, scheduledFor: "2027-01-12" },
+    root
+  );
+  await writePlay({ id: child.frontmatter.id, body: "thread text" }, root);
+  await writePlay({ id: launch.frontmatter.id, body: "Show HN: Format Co", baseVersion: 1 }, root);
+  const c = (await readPlayById(child.frontmatter.id, root)).frontmatter;
+  const l = (await readPlayById(launch.frontmatter.id, root)).frontmatter;
+  assert(c.origin?.kind === "fanout" && c.origin.parentId === parent.frontmatter.id && c.status === "drafted", "a fanout origin survives create, write and read");
+  assert(l.origin?.kind === "launch" && l.origin.venue === "hacker-news" && l.scheduledFor === "2027-01-12", "a launch origin and scheduledFor survive create, write and read");
+  const listed = await listPlays(p.id, root);
+  assert(listed.find((x) => x.frontmatter.id === launch.frontmatter.id)?.frontmatter.scheduledFor === "2027-01-12", "listPlays keeps scheduledFor");
+  const cards = (await growthOverview(p.id, root)).products[0]!.plays;
+  const lc = cards.find((x) => x.id === launch.frontmatter.id)!;
+  const cc = cards.find((x) => x.id === child.frontmatter.id)!;
+  assert(
+    lc.scheduledFor === "2027-01-12" && lc.origin?.kind === "launch" && cc.origin?.kind === "fanout" && cards.find((x) => x.id === parent.frontmatter.id)?.scheduledFor === null,
+    "cards carry origins and scheduledFor (null when unset)"
+  );
+  const approved = await setPlayApproval(launch.frontmatter.id, true, root);
+  assert(approved.frontmatter.scheduledFor === "2027-01-12" && approved.frontmatter.origin?.kind === "launch", "approval keeps the launch origin and date");
 }
 
 /** Rewrite a play's frontmatter by hand, for states whose core rows land later (publish, result). */
