@@ -121,3 +121,60 @@ export async function createPlay(input: CreatePlayInput, root = projectRoot()): 
   events.emit({ type: "play.created", playId: frontmatter.id, productId: product.id });
   return { frontmatter, body, filePath };
 }
+
+export interface WritePlayInput {
+  id: string;
+  body?: string;
+  title?: string;
+  hook?: string;
+  channel?: string;
+  baseVersion?: number;
+  generatedBy?: GeneratedBy;
+}
+
+/** Statuses whose text is the record of what was posted. */
+const FROZEN = new Set(["published", "measured"]);
+
+/**
+ * Save a play's text, bumping `version`; a `baseVersion` mismatch is a conflict. A non-empty
+ * body moves an idea to Drafted. The body is stored exactly as given. A published or measured
+ * play's text is frozen.
+ */
+export async function writePlay(input: WritePlayInput, root = projectRoot()): Promise<PlayRecord> {
+  const current = await readPlayById(input.id, root);
+  const fm = current.frontmatter;
+  if (typeof input.baseVersion === "number" && input.baseVersion !== fm.version) {
+    throw new Error(`version conflict: play ${input.id} is at v${fm.version}, write expected v${input.baseVersion}`);
+  }
+  const body = input.body ?? current.body;
+  const next = {
+    title: input.title ?? fm.title,
+    hook: input.hook ?? fm.hook,
+    channel: input.channel ?? fm.channel,
+  };
+  const changed =
+    body !== current.body || next.title !== fm.title || next.hook !== fm.hook || next.channel !== fm.channel;
+  if (changed && FROZEN.has(fm.status)) {
+    throw new Error(`Play ${input.id} is ${fm.status}; its text is the record of what was posted and cannot change`);
+  }
+  if (next.title.trim() === "") throw new Error("A play needs a title");
+  if (next.channel.trim() === "") throw new Error("A play needs a channel");
+  if (next.hook.trim() === "" && fm.origin?.kind !== "ship") throw new Error("A play needs a hook");
+
+  const frontmatter = PlayFrontmatterSchema.parse({
+    ...fm,
+    ...next,
+    status: fm.status === "idea" && hasBody(body) ? "drafted" : fm.status,
+    generatedBy: input.generatedBy ?? fm.generatedBy,
+    version: fm.version + 1,
+    updatedAt: nowIso(),
+  });
+  await writePlayFile(current.filePath, frontmatter, body);
+  events.emit({
+    type: "play.updated",
+    playId: frontmatter.id,
+    productId: frontmatter.productId,
+    version: frontmatter.version,
+  });
+  return { frontmatter, body, filePath: current.filePath };
+}
