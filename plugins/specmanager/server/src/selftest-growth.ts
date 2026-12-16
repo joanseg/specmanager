@@ -19,7 +19,9 @@
 // unrecorded count, manual and connector records, the frozen body, `active` after a publish);
 // results (the published gate, stored fields, `usual`, a scorecard refresh appending `history`,
 // research next after a result); voice.md (path, id, in-place rewrite), fanout and launch
-// origins and scheduledFor through a round trip, and dated doc names.
+// origins and scheduledFor through a round trip, and dated doc names; gap handoff (one draft
+// feature per gap with its growth origin, idempotence per product and gap, a re-audit that does
+// not offer a handed-off gap again).
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -52,6 +54,8 @@ import {
   growthDir,
   growthOverview,
   growthSteps,
+  handoffGrowthGaps,
+  listFeatures,
   measureDueAt,
   nextGrowthStep,
   PlayFrontmatterSchema,
@@ -328,6 +332,7 @@ async function main(): Promise<void> {
   await resultChecks(root);
   await formatChecks(root);
   await shipChecks();
+  await gapChecks();
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -1005,3 +1010,105 @@ main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });
+
+/** Profile areas with the given checks under analytics and seo, the other areas empty. */
+function gapAreas(analytics: { id: string; label: string; result: "ok" | "gap" | "unknown" }[], seo: typeof analytics = []) {
+  const area = (checks: typeof analytics) => ({ summary: "", checks: checks.map((c) => ({ ...c, evidence: `evidence for ${c.id}` })) });
+  return { analytics: area(analytics), seo: area(seo), channels: area([]), connected: area([]), positioning: area([]) };
+}
+
+/**
+ * 18. Gap handoff (R28): gaps[] lists only `gap` checks; one draft feature per picked gap with
+ * its growth origin; idempotent per product and gap; an unknown id fails the whole call; the
+ * same check id on another product is its own gap; a re-audit does not offer a handed-off gap again.
+ */
+async function gapChecks(): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-gaps-"));
+  await initProject(root);
+  const p = await createProduct({ title: "Gap Co", site: "https://gap.example", repos: [] }, root);
+  const q = await createProduct({ title: "Other Co", site: "https://other.example", repos: [] }, root);
+  const audit = (productId: string, areas: ReturnType<typeof gapAreas>) =>
+    writeGrowthProfile({ productId, profile: { recommendations: recs("x", "blog"), areas } }, root);
+  const { profile } = await audit(
+    p.id,
+    gapAreas(
+      [
+        { id: "no-signup-event", label: "Track sign-ups", result: "gap" },
+        { id: "ga4", label: "GA4 installed", result: "ok" },
+      ],
+      [{ id: "no-sitemap", label: "Publish a sitemap", result: "gap" }, { id: "robots", label: "robots.txt", result: "unknown" }]
+    )
+  );
+  await audit(q.id, gapAreas([{ id: "no-signup-event", label: "Track sign-ups", result: "gap" }]));
+
+  const gapsOf = async (id: string) => (await growthOverview(id, root)).products[0]!.gaps;
+  const before = await gapsOf(p.id);
+  assert(
+    before.map((g) => `${g.area}/${g.id}`).join(",") === "analytics/no-signup-event,seo/no-sitemap" &&
+      before.every((g) => g.featureId === null && g.slug === null) &&
+      before[0]!.label === "Track sign-ups" && before[0]!.evidence === "evidence for no-signup-event",
+    "gaps[] lists only gap checks, in area order, with no feature before a handoff"
+  );
+
+  const count = async () => (await listFeatures(root)).length;
+  const n0 = await count();
+  await rejects(
+    () => handoffGrowthGaps({ productId: p.id, gapIds: ["no-sitemap", "ga4"] }, root),
+    "not a gap of",
+    "handing off a check that is not a gap fails the whole call"
+  );
+  assert((await count()) === n0, "a failed gap handoff creates no feature");
+
+  const first = await handoffGrowthGaps({ productId: p.id, gapIds: ["no-signup-event"] }, root);
+  const made = first.created[0]!;
+  assert(first.created.length === 1 && first.skipped.length === 0 && made.currentStage === "prd" && made.title === "Track sign-ups", "a gap handoff creates one draft feature titled by the gap");
+  const stored = await readFeature(made.slug, root);
+  assert(
+    stored.origin !== undefined &&
+      "gapId" in stored.origin &&
+      stored.origin.productId === p.id &&
+      stored.origin.gapId === "no-signup-event" &&
+      stored.origin.item === "Track sign-ups" &&
+      stored.origin.profileVersion === profile.version,
+    "feature.json stores the growth origin (product, gap, item, profile version)"
+  );
+  assert(!("studyId" in stored.origin), "a growth origin carries no study fields");
+
+  const again = await handoffGrowthGaps({ productId: p.id, gapIds: ["no-signup-event", "no-sitemap"] }, root);
+  assert(
+    again.skipped.length === 1 && again.skipped[0]!.gapId === "no-signup-event" && again.skipped[0]!.featureId === made.id &&
+      again.created.length === 1 && again.created[0]!.title === "Publish a sitemap",
+    "a second handoff skips the handed-off gap with its feature and creates only the new one"
+  );
+  assert((await count()) === n0 + 2, "idempotence: two gaps, two features");
+
+  const other = await handoffGrowthGaps({ productId: q.id, gapIds: ["no-signup-event"] }, root);
+  assert(other.created.length === 1 && other.created[0]!.id !== made.id, "the same check id on another product is its own gap and feature");
+
+  const after = await gapsOf(p.id);
+  assert(
+    after.find((g) => g.id === "no-signup-event")?.featureId === made.id && after.find((g) => g.id === "no-signup-event")?.slug === made.slug,
+    "gaps[] names the feature each gap became"
+  );
+
+  // Re-audit: the handed-off gap is still a gap, keeps its feature, and is not handed off again.
+  await audit(
+    p.id,
+    gapAreas([
+      { id: "no-signup-event", label: "Track sign-ups (still missing)", result: "gap" },
+      { id: "no-utm", label: "Tag campaign links", result: "gap" },
+    ])
+  );
+  const reaudit = await gapsOf(p.id);
+  const offered = reaudit.filter((g) => g.featureId === null).map((g) => g.id);
+  assert(
+    reaudit.find((g) => g.id === "no-signup-event")?.featureId === made.id && offered.join(",") === "no-utm",
+    "after a re-audit the handed-off gap keeps its feature; only the new gap is offered"
+  );
+  const third = await handoffGrowthGaps({ productId: p.id, gapIds: ["no-signup-event"] }, root);
+  assert(third.created.length === 0 && third.skipped[0]!.featureId === made.id, "a re-audited gap already handed off is skipped, not handed off again");
+  assert((await count()) === n0 + 3, "no feature is created twice for one product and gap");
+
+  await rejects(() => handoffGrowthGaps({ productId: "product-nope", gapIds: ["x"] }, root), "not found", "a gap handoff on an unknown product fails");
+  await fs.rm(root, { recursive: true, force: true });
+}
