@@ -40,6 +40,17 @@ function shortPath(filePath: string): string {
   return i === -1 ? filePath : filePath.slice(i);
 }
 
+/** The path on one line: the start ellipsised in the middle, the file name kept, the full path in `title`. */
+function FooterPath({ path }: { path: string }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <span className="panel__path" title={path}>
+      <span className="panel__path-head">{path.slice(0, cut)}</span>
+      <span className="panel__path-file">{path.slice(cut)}</span>
+    </span>
+  );
+}
+
 /** An approved play waits on Claude: the publish command to copy, and what an edit does (mockup 9). */
 function HoldLine({ slug }: { slug: string }) {
   const cmd = `/specmanager-growth ${slug} publish`;
@@ -310,7 +321,7 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
         </div>
 
         <footer className="panel__footer">
-          <span>{shortPath(play.filePath)}</span>
+          <FooterPath path={shortPath(play.filePath)} />
           <span className="panel__hint">the board never posts</span>
         </footer>
       </aside>

@@ -1815,7 +1815,12 @@ label.handoff-item { cursor: pointer; }
 .btn--readonly:disabled { cursor: default; }
 .panel__footer:has(.panel__hint) { display: flex; justify-content: space-between; gap: 1rem; }
 .panel__footer:has(.panel__hint) > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+/* Play footer path: one line, the middle ellipsised, the file name kept whole. */
+.panel__footer > .panel__path { display: flex; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.panel__path-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.panel__path-file { flex: none; max-width: calc(100% - 8ch); overflow: hidden; text-overflow: ellipsis; }
 .panel__hint { opacity: 0.75; white-space: nowrap; flex-shrink: 0; }
+.panel__footer:has(.panel__path) .panel__hint { white-space: normal; flex-shrink: 1; min-width: 11ch; text-align: right; }
 
 /* Empty state: the loop covers the first four rail steps. */
 .steps li.loop { color: var(--on-surface); }
