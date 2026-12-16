@@ -142,3 +142,5 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
    - Every claim about the product is true in its repos or notes. State no figure you could not source; leave it out rather than estimate.
 5. **Save.** `write_play({ id, body, baseVersion })` with the version from `read_play`. On a version conflict, re-read: if the body is now non-empty, skip the play; otherwise write once more.
 6. **Report** each drafted play's id, channel and length in characters, the skipped plays with the reason, and whether a voice file was used.
+
+**Redraft.** A `Redraft:` block lists play ids, one per line, each with a review finding. Rewrite only those plays, even though their body is not empty, so the finding no longer holds; every rule above still applies. Skip a play that is no longer `drafted`.
