@@ -55,6 +55,8 @@ export const FeatureSchema = z.object({
   title: z.string(),
   currentStage: STAGE.default("prd"),
   origin: FeatureOriginSchema.optional(),
+  // Growth product for ship-to-content: absent is undecided, null is "none, skip", a string is a product id.
+  growthProduct: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 export type Feature = z.infer<typeof FeatureSchema>;

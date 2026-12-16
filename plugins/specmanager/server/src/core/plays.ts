@@ -12,7 +12,7 @@ import {
 } from "./types.js";
 import { productPlaysDir, projectRoot } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
-import { uniqueSlug } from "./features.js";
+import { findFeatureById, uniqueSlug, writeFeature } from "./features.js";
 import { events } from "./events.js";
 import { listProducts, productSlug, readProduct } from "./growth.js";
 
@@ -276,4 +276,21 @@ export async function setPlayApproval(id: string, approved: boolean, root = proj
   await writePlayFile(current.filePath, frontmatter, current.body);
   events.emit({ type: "play.updated", playId: frontmatter.id, productId: frontmatter.productId, version });
   return { frontmatter, body: current.body, filePath: current.filePath };
+}
+
+/**
+ * Set a feature's growth product: a product id, or null for "none, skip". A product id must
+ * name an existing product.
+ */
+export async function setFeatureProduct(
+  featureId: string,
+  productId: string | null,
+  root = projectRoot()
+): Promise<{ created: PlayRecord[] }> {
+  const feature = await findFeatureById(featureId, root);
+  if (!feature) throw new Error(`Feature not found: ${featureId}`);
+  if (productId !== null) await readProduct(productId, root);
+  await writeFeature({ ...feature, growthProduct: productId }, root);
+  events.emit({ type: "feature.updated", featureId });
+  return { created: [] };
 }

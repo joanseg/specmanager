@@ -53,6 +53,12 @@ export async function findFeatureById(id: string, root = projectRoot()): Promise
   return list.find((f) => f.id === id) ?? null;
 }
 
+/** Overwrite a feature's `feature.json`. */
+export async function writeFeature(feature: Feature, root = projectRoot()): Promise<void> {
+  const clean = FeatureSchema.parse(feature);
+  await fs.writeFile(path.join(featureDir(clean.slug, root), "feature.json"), JSON.stringify(clean, null, 2), "utf8");
+}
+
 /** First of `base`, `base-2`, `base-3`… with no entry `<slug><ext>` under `parentDir`. */
 export async function uniqueSlug(base: string, parentDir: string, ext = ""): Promise<string> {
   let slug = base;

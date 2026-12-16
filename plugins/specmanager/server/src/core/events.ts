@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 
 export type SpecEvent =
   | { type: "feature.created"; featureId: string }
+  | { type: "feature.updated"; featureId: string }
   | { type: "study.created"; studyId: string }
   | { type: "research.created"; documentId: string; studyId: string }
   | { type: "research.updated"; documentId: string; studyId: string; version: number }
