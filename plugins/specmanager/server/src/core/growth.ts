@@ -5,6 +5,7 @@ import {
   ProductProfile,
   ProductProfileSchema,
   Scorecard,
+  ScorecardChannel,
   ScorecardSchema,
 } from "./types.js";
 import { growthDir, productDir, productPlaysDir, projectRoot } from "./paths.js";
@@ -117,6 +118,98 @@ export async function readScorecard(id: string, root = projectRoot()): Promise<S
   const raw = await fs.readFile(productScorecardFile(productSlug(id), root), "utf8").catch(() => null);
   if (raw === null) return ScorecardSchema.parse({ productId: id });
   return ScorecardSchema.parse(JSON.parse(raw));
+}
+
+export type ChannelState = "missing" | "present" | "connected" | "active";
+
+/** A channel counts as active when its effective last post is this recent (R4). */
+export const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The play fields channel state reads; full play records arrive in phase `plays`. */
+export interface ChannelPlay {
+  channel: string;
+  publication?: { at: string } | null;
+}
+
+/** The later of the scorecard's `lastPostAt` and the newest published play on this channel. */
+export function effectiveLastPostAt(channel: ScorecardChannel, plays: ChannelPlay[]): string | null {
+  let latest = channel.lastPostAt;
+  for (const play of plays) {
+    const at = play.channel === channel.id ? play.publication?.at : undefined;
+    if (at && (!latest || Date.parse(at) > Date.parse(latest))) latest = at;
+  }
+  return latest;
+}
+
+/** Computed, never stored: no url → missing; a post within 30 days → active; a connector → connected; else present. */
+export function channelState(channel: ScorecardChannel, plays: ChannelPlay[], now = new Date()): ChannelState {
+  if (!channel.url) return "missing";
+  const last = effectiveLastPostAt(channel, plays);
+  if (last && now.getTime() - Date.parse(last) <= ACTIVE_WINDOW_MS) return "active";
+  return channel.connector ? "connected" : "present";
+}
+
+/** One product read once; later phases add plays, docs and handed-off gaps. */
+export interface ProductState {
+  profile: ProductProfile;
+  scorecard: Scorecard;
+  plays: ChannelPlay[];
+}
+
+export interface ChannelSummary extends ScorecardChannel {
+  state: ChannelState;
+  recommended: boolean;
+}
+
+export interface ProductSummary extends ProductProfile {
+  channels: ChannelSummary[];
+  plays: unknown[];
+  docs: unknown[];
+  gaps: unknown[];
+  steps: unknown[];
+  nextStep: unknown | null;
+  waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
+}
+
+export interface GrowthOverview {
+  products: ProductSummary[];
+  pendingShips: unknown[];
+}
+
+/** Read a product's profile and scorecard into one state. */
+export async function readProductState(id: string, root = projectRoot()): Promise<ProductState> {
+  const [profile, scorecard] = await Promise.all([readProduct(id, root), readScorecard(id, root)]);
+  return { profile, scorecard, plays: [] };
+}
+
+/** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
+export function summarizeProduct(state: ProductState, now = new Date()): ProductSummary {
+  const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
+  const channels = state.scorecard.channels.map((ch) => ({
+    ...ch,
+    lastPostAt: effectiveLastPostAt(ch, state.plays),
+    state: channelState(ch, state.plays, now),
+    recommended: recommended.has(ch.id),
+  }));
+  channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
+  return {
+    ...state.profile,
+    channels,
+    plays: [],
+    docs: [],
+    gaps: [],
+    steps: [],
+    nextStep: null,
+    waiting: { toApprove: 0, toPublish: 0, toMeasure: 0, unrecorded: 0 },
+  };
+}
+
+/** Every product (or one, by id) summarised; `pendingShips` fills in phase `ship`. */
+export async function growthOverview(productId?: string, root = projectRoot()): Promise<GrowthOverview> {
+  const ids = productId ? [productId] : (await listProducts(root)).map((p) => p.id);
+  const products: ProductSummary[] = [];
+  for (const id of ids) products.push(summarizeProduct(await readProductState(id, root)));
+  return { products, pendingShips: [] };
 }
 
 /** Profile fields an audit may set; `areas` merges per area. */
