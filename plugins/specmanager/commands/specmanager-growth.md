@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout, launch, watch, gaps, visibility; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels; launch drafts a dated checklist play for each launch venue; watch writes a dated note on what competitors shipped and posted; gaps hands the tracking gaps the owner picks to Builder as draft features; visibility asks AI assistants the category's questions and records whether they name the product.
+description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout, launch, watch, gaps, visibility, digest) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels; launch drafts a dated checklist play for each launch venue; watch writes a dated note on what competitors shipped and posted; gaps hands the tracking gaps the owner picks to Builder as draft features; visibility asks AI assistants the category's questions and records whether they name the product; digest writes what moved since the last digest and what to do next.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -18,11 +18,11 @@ This command runs in the main session, because it asks the owner questions. Ever
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
    - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
-   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch`, `watch`, `gaps` or `visibility`: see that step below.
-   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch`, `watch`, `gaps` and `visibility` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout`, `launch`, `watch`, `gaps`, `visibility` or `digest`: see that step below.
+   - Any other step: report that it is not a step, list the steps above, show the product's `nextStep` and its `waiting` counts, and stop.
    - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
-3. **Check.** For `research`, `plays`, `draft`, `fanout`, `launch`, `watch` and `visibility`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research`, `competitors` or `ai-visibility` doc, new plays in Ideas, new launch plays in Drafted, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
+3. **Check.** For `research`, `plays`, `draft`, `fanout`, `launch`, `watch`, `visibility` and `digest`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research`, `competitors`, `ai-visibility` or `digest` doc, new plays in Ideas, new launch plays in Drafted, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
 4. **Report.** See Report.
 
 ## Init (new product)
@@ -144,6 +144,13 @@ The job asks AI assistants the questions a buyer would ask about the product's c
 3. Dispatch one `marketer` job: the product id, the job `visibility`, the `Connected:` block and the `Questions:` block, if any.
 4. Answers from this session's own model are labelled biased and do not count toward "named in N of M". An assistant no connector reaches is listed as not checked; do not suggest connecting one.
 
+## Digest
+
+The owner runs this step, weekly or after a busy stretch; nothing in the plugin starts it.
+
+1. Dispatch one `marketer` job: the product id and the job `digest`. It needs no `Connected:` block: it reads only the product's plays and scorecard.
+2. The digest covers the time since the last digest (or the audit): what moved, then what to do next.
+
 ## Connected block
 
 Build it from the tool names this session lists, before dispatching. Write names only, never a token, key or account secret.
@@ -173,6 +180,7 @@ Connected:
 - For `watch`: the note's id and path, the window it covers, the moves found per competitor, and whether the web was read.
 - For `gaps`: each picked gap with the feature it became (id and slug) or the feature it already had, and the gaps left open; suggest `/specmanager-prd <slug>` for each new feature.
 - For `visibility`: the doc's id and path, named in N of M, the assistants checked and not checked, and whether the `ai-assistants` metric was set.
+- For `digest`: the digest's id and path, the window, the moves found, and the first thing to do next.
 - For `publish`: each play with what happened (posted through which connector, posted by the owner, skipped, or refused with the reason) and the link; any play left unrecorded.
 - For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.

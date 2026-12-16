@@ -2441,11 +2441,11 @@ const INVARIANTS: PromptInvariant[] = [
   // of the four new steps names its job. The count moves only with a new step.
   {
     id: "INV-116",
-    what: "each job step dispatches one marketer job: research, plays, draft, measure, voice, fanout, launch, watch, visibility",
+    what: "each job step dispatches one marketer job: research, plays, draft, measure, voice, fanout, launch, watch, visibility, digest",
     pattern: "Dispatch one `marketer` job",
     files: ["commands/specmanager-growth.md"],
-    min: 9,
-    max: 9,
+    min: 10,
+    max: 10,
   },
   ...polishRows("INV-117", "commands/specmanager-growth.md", [
     ["the voice step dispatches the `voice` job (R24)", "the job `voice`"],
