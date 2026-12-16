@@ -32,6 +32,16 @@ function growthError(reply, err) {
 function playPayload(p) {
     return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
 }
+/**
+ * True when a `Host` header names loopback (`127.0.0.1`, `localhost` or `[::1]`, any port).
+ * The board refuses every other Host, so a DNS-rebinding page cannot reach it.
+ */
+export function isLoopbackHost(host) {
+    if (!host)
+        return false;
+    const name = host.toLowerCase().replace(/:\d+$/, "");
+    return name === "127.0.0.1" || name === "localhost" || name === "[::1]";
+}
 // Bind the board to `preferred`, falling forward through `preferred+1..+scanBound`
 // and finally an ephemeral `{ port: 0 }` (guaranteed last resort) whenever a
 // candidate is already taken or refused. Re-`listen` on the same Fastify
@@ -65,6 +75,11 @@ export async function startBoardServer(opts = {}) {
     const root = opts.root ?? projectRoot();
     const port = opts.port ?? Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
     const app = Fastify({ logger: false });
+    // Loopback Host only, on every route; the WebSocket upgrade checks the same below.
+    app.addHook("onRequest", async (req, reply) => {
+        if (!isLoopbackHost(req.headers.host))
+            return reply.code(403).send({ error: "host not allowed" });
+    });
     // REST -------------------------------------------------------------------
     app.get("/api/board", async () => ({
         ...(await buildManifest(root)),
@@ -406,7 +421,11 @@ export async function startBoardServer(opts = {}) {
     // successful bind, so board.pid never names a non-owner.
     await writePidFile(root);
     // WS --------------------------------------------------------------------
-    const wss = new WebSocketServer({ server: app.server, path: "/ws" });
+    const wss = new WebSocketServer({
+        server: app.server,
+        path: "/ws",
+        verifyClient: (info, done) => done(isLoopbackHost(info.req.headers.host), 403),
+    });
     const clients = new Set();
     wss.on("connection", (ws) => {
         clients.add(ws);
