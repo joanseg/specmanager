@@ -69,6 +69,7 @@ async function main(): Promise<void> {
   const expected = [
     "board_url",
     "check_gate",
+    "confirm_play",
     "create_document",
     "create_feature",
     "create_growth_doc",
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
     "read_growth_doc",
     "read_play",
     "read_research_doc",
+    "record_publish",
     "set_feature_product",
     "set_status",
     "specmanager_init",

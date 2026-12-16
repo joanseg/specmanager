@@ -61,6 +61,8 @@ import {
   createPlay,
   readPlayById,
   writePlay,
+  confirmPlay,
+  recordPublish,
   isPlainTextChannel,
   PlayOriginSchema,
   createGrowthDoc,
@@ -1108,6 +1110,51 @@ server.registerTool(
   async (input) => {
     try {
       const p = await writePlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(playPayload(p));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "confirm_play",
+  {
+    title: "Confirm a play for posting",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Call only after the owner, shown the exact text, said to post this play. Needs an approved play, baseVersion equal to its current version, and a body still matching the approved text; if the text changed the play returns to drafted and the call fails. Stamps a confirmation (good for one hour) and returns the exact body: post that body, never your own copy, then call record_publish. This tool posts nothing.",
+    inputSchema: z.object({ id: z.string(), baseVersion: z.number().int().nonnegative() }),
+  },
+  async (input) => {
+    try {
+      const p = await confirmPlay(input, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(playPayload(p));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "record_publish",
+  {
+    title: "Record a play as published",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Record that a confirmed play was posted: via connector (posted through a session connector, name it in connector) or manual (the owner posted it and pasted the link). Needs a confirm_play confirmation of the current text under one hour old and the post's url. The play moves to published and its text is frozen. This tool posts nothing.",
+    inputSchema: z.object({
+      id: z.string(),
+      via: z.enum(["connector", "manual"]),
+      url: z.string().min(1),
+      connector: z.string().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const p = await recordPublish(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(playPayload(p));
     } catch (err) {
