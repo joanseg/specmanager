@@ -1,0 +1,123 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import matter from "gray-matter";
+import {
+  GeneratedBy,
+  PlayFrontmatter,
+  PlayFrontmatterSchema,
+  PlayOrigin,
+  PlayRecord,
+} from "./types.js";
+import { productPlaysDir, projectRoot } from "./paths.js";
+import { nowIso, slugify } from "./ids.js";
+import { uniqueSlug } from "./features.js";
+import { events } from "./events.js";
+import { listProducts, productSlug, readProduct } from "./growth.js";
+
+/** Play id for a product slug and a play slug. */
+export function playId(productSlug: string, playSlug: string): string {
+  return `play-${productSlug}-${playSlug}`;
+}
+
+/** True when a body holds any text; whitespace alone is empty. */
+export function hasBody(body: string): boolean {
+  return body.trim() !== "";
+}
+
+/**
+ * Write a play file with the body byte for byte: gray-matter's own stringify appends a
+ * newline, and a social body is posted exactly as stored, so the head is built separately.
+ */
+async function writePlayFile(filePath: string, fm: PlayFrontmatter, body: string): Promise<void> {
+  const clean = JSON.parse(JSON.stringify(PlayFrontmatterSchema.parse(fm)));
+  const head = matter.stringify("", clean).replace(/\n$/, "");
+  await fs.writeFile(filePath, head + body, "utf8");
+}
+
+/** Read one play file; the body is everything after the frontmatter, unchanged. */
+async function readPlayFile(filePath: string): Promise<PlayRecord> {
+  const parsed = matter(await fs.readFile(filePath, "utf8"));
+  return { frontmatter: PlayFrontmatterSchema.parse(parsed.data), body: parsed.content, filePath };
+}
+
+/** One product's plays, oldest first; a malformed play is skipped with a stderr warning. */
+export async function listPlays(productId: string, root = projectRoot()): Promise<PlayRecord[]> {
+  const dir = productPlaysDir(productSlug(productId), root);
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const plays: PlayRecord[] = [];
+  for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
+    const file = path.join(dir, name);
+    try {
+      plays.push(await readPlayFile(file));
+    } catch (err) {
+      console.error(`specmanager: skipping malformed ${file}: ${(err as Error).message}`);
+    }
+  }
+  plays.sort((a, b) => a.frontmatter.createdAt.localeCompare(b.frontmatter.createdAt));
+  return plays;
+}
+
+/** Find a play by id across products. */
+export async function readPlayById(id: string, root = projectRoot()): Promise<PlayRecord> {
+  if (!id.startsWith("play-")) throw new Error(`Not a play id: ${id}`);
+  for (const product of await listProducts(root)) {
+    const prefix = `play-${product.slug}-`;
+    if (!id.startsWith(prefix)) continue;
+    const file = path.join(productPlaysDir(product.slug, root), `${id.slice(prefix.length)}.md`);
+    const play = await readPlayFile(file).catch(() => null);
+    if (play && play.frontmatter.id === id) return play;
+  }
+  throw new Error(`Play not found: ${id}`);
+}
+
+export interface CreatePlayInput {
+  productId: string;
+  title: string;
+  channel: string;
+  hook?: string;
+  format?: string;
+  body?: string;
+  origin?: PlayOrigin;
+  scheduledFor?: string;
+  generatedBy?: GeneratedBy;
+}
+
+/**
+ * Create `plays/<slug>.md`. Needs an audited product; channel is required, and hook too
+ * except on ship-to-content cards. An empty body makes an idea, any text a draft.
+ */
+export async function createPlay(input: CreatePlayInput, root = projectRoot()): Promise<PlayRecord> {
+  const product = await readProduct(input.productId, root);
+  if (!product.auditedAt) {
+    throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
+  }
+  if (input.title.trim() === "") throw new Error("A play needs a title");
+  if (input.channel.trim() === "") throw new Error("A play needs a channel");
+  const hook = input.hook ?? "";
+  if (hook.trim() === "" && input.origin?.kind !== "ship") throw new Error("A play needs a hook");
+
+  const dir = productPlaysDir(product.slug, root);
+  await fs.mkdir(dir, { recursive: true });
+  const slug = await uniqueSlug(slugify(input.title), dir, ".md");
+  const body = input.body ?? "";
+  const now = nowIso();
+  const frontmatter = PlayFrontmatterSchema.parse({
+    id: playId(product.slug, slug),
+    productId: product.id,
+    title: input.title,
+    channel: input.channel,
+    hook,
+    format: input.format,
+    status: hasBody(body) ? "drafted" : "idea",
+    version: 1,
+    generatedBy: input.generatedBy ?? "human",
+    origin: input.origin,
+    scheduledFor: input.scheduledFor,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const filePath = path.join(dir, `${slug}.md`);
+  await writePlayFile(filePath, frontmatter, body);
+  events.emit({ type: "play.created", playId: frontmatter.id, productId: product.id });
+  return { frontmatter, body, filePath };
+}

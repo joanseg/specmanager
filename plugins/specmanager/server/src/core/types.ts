@@ -251,6 +251,69 @@ export const ScorecardSchema = z.object({
 });
 export type Scorecard = z.infer<typeof ScorecardSchema>;
 
+export const PLAY_STATUS = z.enum(["idea", "drafted", "approved", "published", "measured"]);
+export type PlayStatus = z.infer<typeof PLAY_STATUS>;
+
+// Where a play came from: a shipped feature, a parent play, a launch venue, or a research note.
+export const PlayOriginSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("ship"), featureId: z.string(), walkthroughId: z.string(), template: z.string() }),
+  z.object({ kind: z.literal("fanout"), parentId: z.string() }),
+  z.object({ kind: z.literal("launch"), venue: z.string() }),
+  z.object({ kind: z.literal("notes"), docId: z.string() }),
+]);
+export type PlayOrigin = z.infer<typeof PlayOriginSchema>;
+
+// A stamp tying a status to the exact text: SHA-256 of the body as stored.
+export const PlayStampSchema = z.object({
+  at: z.string(),
+  version: z.number().int().nonnegative(),
+  bodyHash: z.string(),
+});
+export type PlayStamp = z.infer<typeof PlayStampSchema>;
+
+// `plays/<play-slug>.md` frontmatter; the body is the draft and nothing else.
+export const PlayFrontmatterSchema = z.object({
+  id: z.string(),
+  productId: z.string(),
+  title: z.string(),
+  channel: z.string().min(1),
+  hook: z.string().default(""),
+  format: z.string().optional(),
+  status: PLAY_STATUS,
+  version: z.number().int().nonnegative().default(1),
+  generatedBy: GENERATED_BY.default("human"),
+  origin: PlayOriginSchema.optional(),
+  scheduledFor: z.string().optional(),
+  approval: PlayStampSchema.optional(),
+  confirmation: PlayStampSchema.optional(),
+  publication: z
+    .object({
+      at: z.string(),
+      via: z.enum(["connector", "manual"]),
+      url: z.string(),
+      connector: z.string().optional(),
+    })
+    .optional(),
+  result: z
+    .object({
+      at: z.string(),
+      metrics: z.record(z.string(), z.number()),
+      source: z.string(),
+      worked: z.boolean(),
+      note: z.string().optional(),
+    })
+    .optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type PlayFrontmatter = z.infer<typeof PlayFrontmatterSchema>;
+
+export interface PlayRecord {
+  frontmatter: PlayFrontmatter;
+  body: string;
+  filePath: string;
+}
+
 export interface ResearchDocRecord {
   frontmatter: ResearchDocFrontmatter;
   body: string;
