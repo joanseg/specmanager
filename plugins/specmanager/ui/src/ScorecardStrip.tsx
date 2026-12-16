@@ -150,11 +150,18 @@ export function splitChannels(product: ProductSummary): { shown: ChannelSummary[
   return { shown, folded };
 }
 
-function ProductLabel({ product }: { product: ProductSummary }) {
+/** The row label, also the filter: pressing it narrows the board, pressing it again returns to All. */
+function ProductLabel({ product, on, onPress }: { product: ProductSummary; on: boolean; onPress: () => void }) {
   return (
-    <div className="sc-prod" title={product.title}>
+    <button
+      type="button"
+      className={`sc-prod${on ? " sc-prod--on" : ""}`}
+      title={on ? product.title : `Show only ${product.title}`}
+      aria-pressed={on}
+      onClick={onPress}
+    >
       <span className="badge badge--kind">{product.code}</span> <b>{product.title}</b>
-    </div>
+    </button>
   );
 }
 
@@ -176,19 +183,29 @@ function UnauditedTile({ product }: { product: ProductSummary }) {
 
 function ProductRow({
   product,
+  focus,
   openKey,
   onToggle,
+  onFilter,
 }: {
   product: ProductSummary;
+  focus: "all" | "on" | "off";
   openKey: string | null;
   onToggle: (key: string) => void;
+  onFilter: (slug: string | null) => void;
 }) {
   const { shown, folded } = splitChannels(product);
   const openChannel = shown.find((c) => c.id === openKey);
+  const label = (
+    <ProductLabel product={product} on={focus === "on"} onPress={() => onFilter(focus === "on" ? null : product.slug)} />
+  );
+  if (focus === "off") {
+    return <div className="sc__row sc__row--off">{label}</div>;
+  }
   return (
     <>
     <div className="sc__row">
-      <ProductLabel product={product} />
+      {label}
       <div className="sc__tiles">
         {product.auditedAt === null ? (
           <UnauditedTile product={product} />
@@ -234,7 +251,16 @@ function Legend() {
 }
 
 /** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product. */
-export default function ScorecardStrip({ products }: { products: ProductSummary[] }) {
+export default function ScorecardStrip({
+  products,
+  filter,
+  onFilter,
+}: {
+  products: ProductSummary[];
+  /** Slug of the one product shown, or null for All. */
+  filter: string | null;
+  onFilter: (slug: string | null) => void;
+}) {
   const [open, setOpen] = useState<OpenDetail>(null);
 
   useEffect(() => {
@@ -252,13 +278,25 @@ export default function ScorecardStrip({ products }: { products: ProductSummary[
   return (
     <section className="sc" aria-label="Scorecard">
       <div className="sc__top">
+        {products.length > 1 && (
+          <button
+            type="button"
+            className={`sc-all${filter === null ? " sc-all--on" : ""}`}
+            aria-pressed={filter === null}
+            onClick={() => onFilter(null)}
+          >
+            All
+          </button>
+        )}
         <Legend />
       </div>
       {products.map((p) => (
         <ProductRow
           key={p.id}
           product={p}
+          focus={filter === null ? "all" : filter === p.slug ? "on" : "off"}
           openKey={open?.productId === p.id ? open.key : null}
+          onFilter={onFilter}
           onToggle={(key) => toggle(p.id, key)}
         />
       ))}

@@ -4,10 +4,10 @@ import DocPanel from "./DocPanel";
 import BuildPanel from "./BuildPanel";
 import EmptyGrowth from "./EmptyGrowth";
 import EvidencePanel from "./EvidencePanel";
+import GrowthBoard from "./GrowthBoard";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
 import ResearchBoard from "./ResearchBoard";
-import ScorecardStrip from "./ScorecardStrip";
 import {
   Board,
   Column,
@@ -550,7 +550,7 @@ export default function App() {
       </header>
 
       {mode === "growth" ? (
-        products && (products.length === 0 ? <EmptyGrowth /> : <ScorecardStrip products={products} />)
+        products && (products.length === 0 ? <EmptyGrowth /> : <GrowthBoard products={products} />)
       ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (

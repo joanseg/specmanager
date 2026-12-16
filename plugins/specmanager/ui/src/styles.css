@@ -2920,3 +2920,32 @@ button.tile-more:hover { color: var(--on-surface); }
 @media (max-width: 700px) {
   .sc-detail { margin-left: 0; }
 }
+/* Product filter (mockups 4 and 5): All chip, row labels as aria-pressed buttons, folded rows. */
+.sc-all {
+  all: unset;
+  cursor: pointer;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 0.15rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--on-surface-variant);
+}
+.sc-all:hover { color: var(--on-surface); }
+.sc-all--on {
+  color: var(--primary);
+  background: var(--tb-active-bg);
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-variant));
+}
+.sc-all:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+button.sc-prod {
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.sc-prod:hover { background: var(--surface-container-low); }
+button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.sc-prod--on { box-shadow: inset 0 0 0 1px var(--primary); }
+.sc__row--off .sc-prod { opacity: 0.55; }
