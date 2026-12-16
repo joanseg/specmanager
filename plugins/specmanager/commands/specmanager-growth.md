@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init now; research, plays, draft, publish, measure and the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials.
+description: Run one Growth mode step for a product (init, research, plays, draft; publish, measure and the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -17,9 +17,13 @@ This command runs in the main session, because it asks the owner questions. Ever
 2. **Pick the path.**
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
-   - A product with no step, or any other step: only `init` is available in this release. Report that, show the product's `nextStep` from `list_products` if it has one, and stop.
+   - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
+   - A product with `research`, `plays` or `draft`: see that step below.
+   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays` and `draft` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
-3. **Report.** See Report.
+3. **Check.** For `research`, `plays` and `draft`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` doc, new plays in Ideas, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
+4. **Report.** See Report.
 
 ## Init (new product)
 
@@ -38,6 +42,21 @@ Running init on an existing product refreshes its audit and keeps its plays, not
 1. Do not ask the questions again and do not call `create_product`.
 2. Gather a fresh `Connected:` block (see Connected block). The session's tools may have changed since the last audit.
 3. Dispatch exactly one `marketer` `audit` job with the product id, the `Connected:` block and the line `Re-audit: rewrite profile and scorecard with baseVersion; keep every play, note and digest.`
+
+## Research
+
+1. Gather a fresh `Connected:` block (see Connected block).
+2. Dispatch one `marketer` job: the product id, the job `research`, the `Connected:` block, and any extra context as a topic to look at.
+
+## Plays
+
+1. The number of ideas is the first number in the extra context, else 5.
+2. Dispatch one `marketer` job: the product id, the job `plays` and the line `Ideas: <n>`. Pass a research note id when the extra context names one.
+
+## Draft
+
+1. Play ids in the extra context name the plays to draft; with none, the job drafts every idea with an empty body.
+2. Dispatch one `marketer` job: the product id, the job `draft` and those play ids, if any.
 
 ## Connected block
 
@@ -58,6 +77,9 @@ Connected:
 - The product's id, code and folder (`.claude/specs/growth/<slug>/`).
 - The audit's summary as the `marketer` job returned it: the two or three recommended channels with their reasons, and each channel's state.
 - When the job says the site was not read (no web tool), say so; those checks stay `unknown`.
+- For `research`: the note's id and path, the competitors added, and whether the web was read.
+- For `plays`: each new play's code, channel and hook; they wait in Ideas.
+- For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.
 
 ## Don't
@@ -66,5 +88,5 @@ Connected:
 - Don't post, publish or send anything to any channel, and don't record a publication.
 - Don't ask for a credential, token or account login.
 - Don't write files under `.claude/specs/` directly. Products and audits are written only through the growth MCP tools.
-- Don't dispatch more than one `marketer` job for `init`, and don't run a second step after it.
+- Don't dispatch more than one `marketer` job per run, and don't run a second step after it. `/specmanager-growth-loop` runs research, plays and draft in one go.
 - Don't approve anything. Approving a play happens on the board.
