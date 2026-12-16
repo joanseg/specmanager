@@ -499,6 +499,21 @@ const missingCells = $prose(() => new Plugin({
     }
   }
 }));
+function emptyPlaceholder(text) {
+  return $prose(() => new Plugin({
+    props: {
+      decorations: (state) => {
+        const { doc } = state;
+        const only = doc.childCount === 1 ? doc.firstChild : null;
+        if (!only || only.type.name !== "paragraph" || only.content.size > 0)
+          return null;
+        return DecorationSet.create(doc, [
+          Decoration.node(0, only.nodeSize, { class: "md-placeholder", "data-placeholder": text })
+        ]);
+      }
+    }
+  }));
+}
 function runAction(editor, action, payload) {
   editor.action((ctx) => {
     switch (action) {
@@ -528,7 +543,7 @@ function runAction(editor, action, payload) {
     }
   });
 }
-function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, onChange }) {
+function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, placeholder, onChange }) {
   const hostRef = useRef(null);
   const editorRef = useRef(null);
   const onChangeRef = useRef(onChange);
@@ -577,6 +592,8 @@ function MarkdownEditor({ value, readOnly, markMissing, noReadOnlyHint, onChange
     })));
     if (markMissing)
       maker.use(missingCells);
+    if (placeholder)
+      maker.use(emptyPlaceholder(placeholder));
     maker.create().then((made) => {
       if (destroyed) {
         made.destroy();
@@ -3069,7 +3086,7 @@ function PlayCard({ play, product, titles, onOpen }) {
         createVNode("span", { className: "badge badge--kind", title: product.title, children: product.code }),
         createVNode("span", { className: "play__ch", children: channelLabel(play.channel) }),
         createVNode(PlayMarks, { play, titles }),
-        createVNode("span", { className: `play__status ${STATUS_BADGE[play.status]}`, children: play.status })
+        !(play.status === "measured" && play.worked !== null) && createVNode("span", { className: `play__status ${STATUS_BADGE[play.status]}`, children: play.status })
       ] }),
       createVNode("span", { className: "card__title", children: play.title }),
       approved && createVNode("span", { className: "play__line", children: [
@@ -3081,10 +3098,11 @@ function PlayCard({ play, product, titles, onOpen }) {
 }
 function portfolioChannels(products) {
   const seen = /* @__PURE__ */ new Map();
-  for (const p of products)
+  for (const p of products) {
     for (const c of p.channels)
-      if (!seen.has(c.id))
+      if (c.state !== "missing" && !seen.has(c.id))
         seen.set(c.id, c.label);
+  }
   return [...seen].map(([id, label]) => ({ id, label })).sort((a, b) => presetRank(a.id) - presetRank(b.id));
 }
 function cellNumber(channel) {
@@ -3106,9 +3124,29 @@ function Cell$1({ channel }) {
     createVNode("span", { className: "sr-only", children: channel.state })
   ] });
 }
+function useMoreRight(ref) {
+  const [more, setMore] = useState(false);
+  const check = () => {
+    const el = ref.current;
+    if (el)
+      setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el)
+      return;
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [more, check];
+}
 function Portfolio({ products }) {
   const channels = portfolioChannels(products);
-  return createVNode("div", { className: "pf", role: "region", "aria-label": "Portfolio", tabIndex: 0, children: createVNode("table", { className: "pf__table", children: [
+  const scroller = useRef(null);
+  const [more, onScroll] = useMoreRight(scroller);
+  return createVNode("div", { className: `pf-wrap${more ? " pf-wrap--more" : ""}`, children: createVNode("div", { className: "pf", role: "region", "aria-label": "Portfolio", tabIndex: 0, ref: scroller, onScroll, children: createVNode("table", { className: "pf__table", children: [
     createVNode("thead", { children: createVNode("tr", { children: [
       createVNode("th", { scope: "col", className: "pf__corner", children: "Product" }),
       channels.map((c) => createVNode("th", { scope: "col", children: channelLabel(c.id, c.label) }, c.id))
@@ -3124,7 +3162,7 @@ function Portfolio({ products }) {
         p.slug
       ] }) : channels.map((c) => createVNode(Cell$1, { channel: p.channels.find((x) => x.id === c.id) }, c.id))
     ] }, p.id)) })
-  ] }) });
+  ] }) }) });
 }
 const MORE = "+more";
 const NOTES = "+notes";
@@ -3395,7 +3433,7 @@ function ProductRow({ product, focus, openKey, onToggle, onFilter, onOpenDoc, on
   const label = product.auditedAt === null ? productLabel : createVNode("div", { className: "sc-head", children: [
     productLabel,
     createVNode("span", { className: "sc-chips", children: [
-      createVNode(NotesChip, { product, open: openKey === NOTES, onToggle: () => onToggle(NOTES) }),
+      product.docs.length > 0 && createVNode(NotesChip, { product, open: openKey === NOTES, onToggle: () => onToggle(NOTES) }),
       product.gaps.length > 0 && createVNode(GapsChip, { product, open: openKey === GAPS, onToggle: () => onToggle(GAPS) })
     ] })
   ] });
@@ -3419,7 +3457,7 @@ function ProductRow({ product, focus, openKey, onToggle, onFilter, onOpenDoc, on
     ] }),
     openChannel && createVNode(ChannelDetail, { product, channel: openChannel }),
     openKey === MORE && folded.length > 0 && createVNode(MissingDetail, { folded }),
-    openKey === NOTES && createVNode(NotesDetail, { product, onOpenDoc }),
+    openKey === NOTES && product.docs.length > 0 && createVNode(NotesDetail, { product, onOpenDoc }),
     openKey === GAPS && product.gaps.length > 0 && createVNode(GapsDetail, { product, onShowFeature })
   ] });
 }
@@ -3835,6 +3873,13 @@ function shortPath(filePath) {
   const i = filePath.indexOf(".claude/");
   return i === -1 ? filePath : filePath.slice(i);
 }
+function FooterPath({ path }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return createVNode("span", { className: "panel__path", title: path, children: [
+    createVNode("span", { className: "panel__path-head", children: path.slice(0, cut) }),
+    createVNode("span", { className: "panel__path-file", children: path.slice(cut) })
+  ] });
+}
 function HoldLine({ slug }) {
   const cmd = `/specmanager-growth ${slug} publish`;
   return createVNode("div", { className: "ro-hint hold", children: [
@@ -3927,6 +3972,7 @@ function PlayPanel({ playId, product, featureTitle: featureTitle2, onOpenDoc, on
   const frozen = play.status === "published" || play.status === "measured";
   const dirty = body !== play.body || hook !== play.hook || channel !== play.channel;
   const empty = play.body.trim() === "";
+  const placeholder = `Write the post here, or run /specmanager-growth ${(product == null ? void 0 : product.slug) ?? play.productId} draft.`;
   const reload = async () => {
     show(await fetchPlay(play.id));
     setSave({ kind: "idle" });
@@ -3969,10 +4015,7 @@ function PlayPanel({ playId, product, featureTitle: featureTitle2, onOpenDoc, on
             play.version
           ] }) })
         ] }),
-        createVNode("div", { className: "panel__badges", children: [
-          createVNode("span", { className: STATUS_BADGE[play.status], children: play.status }),
-          product && createVNode("span", { className: "badge badge--kind", title: product.title, children: product.code })
-        ] }),
+        createVNode("div", { className: "panel__badges", children: createVNode("span", { className: STATUS_BADGE[play.status], children: play.status }) }),
         createVNode(OriginLink, {
           origin: play.origin,
           product,
@@ -4030,12 +4073,19 @@ function PlayPanel({ playId, product, featureTitle: featureTitle2, onOpenDoc, on
     createVNode("div", { className: "panel__body panel__body--cols-1", children: createVNode("div", { className: "panel__editor", children: play.plainText ? createVNode("textarea", {
       className: "plain-text",
       "aria-label": "Text",
+      placeholder: frozen ? void 0 : placeholder,
       value: body,
       readOnly: frozen,
       onInput: (e) => setBody(e.currentTarget.value)
-    }) : createVNode(MarkdownEditor, { value: body, readOnly: frozen, noReadOnlyHint: true, onChange: setBody }, play.id) }) }),
+    }) : createVNode(MarkdownEditor, {
+      value: body,
+      readOnly: frozen,
+      noReadOnlyHint: true,
+      placeholder: frozen ? void 0 : placeholder,
+      onChange: setBody
+    }, play.id) }) }),
     createVNode("footer", { className: "panel__footer", children: [
-      createVNode("span", { children: shortPath(play.filePath) }),
+      createVNode(FooterPath, { path: shortPath(play.filePath) }),
       createVNode("span", { className: "panel__hint", children: "the board never posts" })
     ] })
   ] }) });
@@ -4499,7 +4549,7 @@ function App() {
         createVNode("span", { className: "board__count", children: mode === "builder" ? plural(board.features.length, "feature", "features") : mode === "growth" ? products ? plural(products.length, "product", "products") : "…" : studies ? plural(studies.length, "study", "studies") : "…" }),
         lastEvent && createVNode("span", { className: "board__pulse", children: [
           "· ",
-          lastEvent
+          mode === "growth" ? "Updated" : lastEvent
         ] })
       ] })
     ] }),

@@ -1972,7 +1972,12 @@ label.handoff-item { cursor: pointer; }
 .btn--readonly:disabled { cursor: default; }
 .panel__footer:has(.panel__hint) { display: flex; justify-content: space-between; gap: 1rem; }
 .panel__footer:has(.panel__hint) > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+/* Play footer path: one line, the middle ellipsised, the file name kept whole. */
+.panel__footer > .panel__path { display: flex; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.panel__path-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.panel__path-file { flex: none; max-width: calc(100% - 8ch); overflow: hidden; text-overflow: ellipsis; }
 .panel__hint { opacity: 0.75; white-space: nowrap; flex-shrink: 0; }
+.panel__footer:has(.panel__path) .panel__hint { white-space: normal; flex-shrink: 1; min-width: 11ch; text-align: right; }
 /* Empty state: the loop covers the first four rail steps. */
 .steps li.loop { color: var(--on-surface); }
 .steps li.loop i { background: color-mix(in srgb, var(--primary) 35%, var(--surface-container-highest)); }
@@ -3226,6 +3231,19 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 .pf:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+/* Right-edge fade while the table has more to the right; gone at the end. */
+.pf-wrap { position: relative; }
+.pf-wrap--more::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 2.5rem;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: linear-gradient(to right, transparent, var(--surface));
+  pointer-events: none;
+}
 .pf__table { border-collapse: collapse; min-width: 100%; font-size: 0.8rem; }
 .pf__table th, .pf__table td {
   padding: 0.45rem 0.6rem;
@@ -3336,6 +3354,12 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .panel--play .panel__header { flex-wrap: wrap; }
 .panel--play .panel__header-main { flex: 1 1 14rem; }
 .panel--play .panel__header-actions { flex-wrap: wrap; }
+/* Below 640px the close × stays top-right on the title line; Read-only or Save drops under the badges. */
+@media (max-width: 639px) {
+  .panel--play .panel__header { position: relative; padding-right: 2.75rem; }
+  .panel--play .panel__header-actions { flex-basis: 100%; }
+  .panel--play .panel__close { position: absolute; top: 1.85rem; right: 0.75rem; margin: 0; }
+}
 /* Approved play (mockup 9): the .ro-hint row with a hollow ring and the publish command to copy. */
 .hold { flex-wrap: wrap; gap: 0.3rem 0.6rem; padding: 0.5rem 1.25rem; color: var(--on-surface); }
 .hold .ring {
@@ -3455,3 +3479,12 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 .plain-text:focus-visible { box-shadow: inset 0 0 0 1px var(--outline-variant); }
 .plain-text[readonly] { color: var(--on-surface-variant); }
+/* One-line placeholder in an empty body (plain text box and markdown editor). */
+.plain-text::placeholder { color: var(--on-surface-variant); opacity: 1; }
+.md-surface .md-placeholder::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--on-surface-variant);
+}
