@@ -242,7 +242,7 @@ export async function setPlayApproval(id: string, approved: boolean, root = proj
   const fm = current.frontmatter;
   const from = approved ? "drafted" : "approved";
   if (fm.status !== from) {
-    throw new Error(`Play ${id} is ${fm.status}; only a ${from} play can move to ${approved ? "approved" : "drafted"}`);
+    throw new Error(`Play ${id} is ${fm.status}; only ${approved ? "a" : "an"} ${from} play can move to ${approved ? "approved" : "drafted"}`);
   }
   if (approved && !hasBody(current.body)) throw new Error(`Play ${id} has an empty draft; write it before approving`);
   const version = fm.version + 1;
