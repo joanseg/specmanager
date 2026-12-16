@@ -1,5 +1,10 @@
+import { useEffect, useState } from "react";
 import { ChannelState, ChannelSummary, ProductSummary } from "./types";
-import { CHANNEL_STATES, channelLabel, daysSince, shortDate } from "./growthLabels";
+import { CHANNEL_STATES, channelLabel, daysSince, presetRank, shortDate } from "./growthLabels";
+
+/** The one open detail: a channel tile, or a product's "+N" list. */
+type OpenDetail = { productId: string; key: string } | null;
+const MORE = "+more";
 
 /** Three 7×4px pips; count and colour both carry the state. */
 export function Pips({ state }: { state: ChannelState }) {
@@ -46,19 +51,94 @@ export function tileTitle(channel: ChannelSummary): string {
   return `${name}: ${channel.state}.${tail}`;
 }
 
-function tileClass(channel: ChannelSummary): string {
-  return `tile${channel.state === "missing" ? " tile--missing" : ""}${channel.recommended ? " tile--rec" : ""}`;
+function tileClass(channel: ChannelSummary, open: boolean): string {
+  return `tile${channel.state === "missing" ? " tile--missing" : ""}${channel.recommended ? " tile--rec" : ""}${
+    open ? " tile--open" : ""
+  }`;
 }
 
-function Tile({ channel }: { channel: ChannelSummary }) {
+function Tile({ channel, open, onToggle }: { channel: ChannelSummary; open: boolean; onToggle: () => void }) {
   return (
-    <div className={tileClass(channel)} title={tileTitle(channel)}>
+    <button
+      type="button"
+      className={tileClass(channel, open)}
+      title={tileTitle(channel)}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
       <div className="tile__top">
         <Pips state={channel.state} />
         {channel.recommended && <Diamond />}
       </div>
       <div className="tile__label">{channelLabel(channel.id, channel.label)}</div>
       <TileNumber channel={channel} />
+    </button>
+  );
+}
+
+const STATE_BADGE: Record<ChannelState, string> = {
+  missing: "badge",
+  present: "badge",
+  connected: "badge badge--pub",
+  active: "badge badge--approved",
+};
+
+/** "pesso.xyz/blog" — a link's text without the scheme or a trailing slash. */
+function bareUrl(url: string): string {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
+/** Where the tile's number came from, in words. */
+function sourceLine(channel: ChannelSummary): string | null {
+  if (channel.metric) {
+    const m = channel.metric;
+    return `${m.value.toLocaleString("en-US")} ${m.label}. Read through ${m.source} on ${shortDate(m.asOf)}.`;
+  }
+  if (!channel.lastPostAt) return null;
+  const from =
+    channel.lastPostSource === "public"
+      ? ", read from the public page"
+      : channel.lastPostSource === "connector"
+      ? ", read through the connector"
+      : "";
+  return `Last post ${shortDate(channel.lastPostAt)}${from}.`;
+}
+
+/** Detail row under a product (mockup 6): state, source and date, the reason, the link. */
+function ChannelDetail({ product, channel }: { product: ProductSummary; channel: ChannelSummary }) {
+  const reason = product.recommendations.find((r) => r.channel === channel.id)?.reason;
+  const source = sourceLine(channel);
+  return (
+    <div className="sc-detail">
+      <div className="sc-detail__head">
+        <b>{channelLabel(channel.id, channel.label)}</b>
+        <span className={STATE_BADGE[channel.state]}>{channel.state}</span>
+        {channel.recommended && <span className="badge">recommended</span>}
+      </div>
+      {source && <p>{source}</p>}
+      {reason && <p>Why this channel: {reason}</p>}
+      {channel.url && (
+        <a href={channel.url} target="_blank" rel="noopener noreferrer">
+          {bareUrl(channel.url)}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Detail row for "+N" (mockup 7): the unlinked channels as names, preset order, custom last. */
+function MissingDetail({ folded }: { folded: ChannelSummary[] }) {
+  const sorted = [...folded].sort((a, b) => presetRank(a.id) - presetRank(b.id));
+  return (
+    <div className="sc-detail">
+      <div className="sc-detail__head">
+        <b>{folded.length} channels with no link yet</b>
+      </div>
+      <div className="sc-detail__chips">
+        {sorted.map((c) => (
+          <span key={c.id}>{channelLabel(c.id, c.label)}</span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -94,9 +174,19 @@ function UnauditedTile({ product }: { product: ProductSummary }) {
   );
 }
 
-function ProductRow({ product }: { product: ProductSummary }) {
+function ProductRow({
+  product,
+  openKey,
+  onToggle,
+}: {
+  product: ProductSummary;
+  openKey: string | null;
+  onToggle: (key: string) => void;
+}) {
   const { shown, folded } = splitChannels(product);
+  const openChannel = shown.find((c) => c.id === openKey);
   return (
+    <>
     <div className="sc__row">
       <ProductLabel product={product} />
       <div className="sc__tiles">
@@ -105,17 +195,26 @@ function ProductRow({ product }: { product: ProductSummary }) {
         ) : (
           <>
             {shown.map((c) => (
-              <Tile key={c.id} channel={c} />
+              <Tile key={c.id} channel={c} open={openKey === c.id} onToggle={() => onToggle(c.id)} />
             ))}
             {folded.length > 0 && (
-              <div className="tile-more" title={`${folded.length} channels with no link yet`}>
+              <button
+                type="button"
+                className={`tile-more${openKey === MORE ? " tile-more--open" : ""}`}
+                title={`${folded.length} channels with no link yet`}
+                aria-expanded={openKey === MORE}
+                onClick={() => onToggle(MORE)}
+              >
                 +{folded.length}
-              </div>
+              </button>
             )}
           </>
         )}
       </div>
     </div>
+    {openChannel && <ChannelDetail product={product} channel={openChannel} />}
+    {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
+    </>
   );
 }
 
@@ -136,13 +235,32 @@ function Legend() {
 
 /** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product. */
 export default function ScorecardStrip({ products }: { products: ProductSummary[] }) {
+  const [open, setOpen] = useState<OpenDetail>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const toggle = (productId: string, key: string): void =>
+    setOpen((cur) => (cur?.productId === productId && cur.key === key ? null : { productId, key }));
+
   return (
     <section className="sc" aria-label="Scorecard">
       <div className="sc__top">
         <Legend />
       </div>
       {products.map((p) => (
-        <ProductRow key={p.id} product={p} />
+        <ProductRow
+          key={p.id}
+          product={p}
+          openKey={open?.productId === p.id ? open.key : null}
+          onToggle={(key) => toggle(p.id, key)}
+        />
       ))}
     </section>
   );

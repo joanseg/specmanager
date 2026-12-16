@@ -2836,7 +2836,7 @@ label.handoff-item { cursor: pointer; }
 .tile--missing { background: transparent; border-style: dashed; border-color: var(--outline-variant); }
 .tile--missing .tile__label { color: var(--on-surface-variant); }
 .tile--rec { border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant)); }
-.tile--pending { flex: 0 1 22rem; max-width: 100%; justify-content: center; }
+.tile.tile--pending { flex: 0 1 22rem; max-width: 100%; justify-content: center; }
 .tile--pending .card__empty-cmd { overflow-wrap: anywhere; }
 .tile-more {
   flex: 0 0 auto;
@@ -2874,4 +2874,49 @@ label.handoff-item { cursor: pointer; }
 @media (max-width: 700px) {
   .sc-prod { flex-basis: 100%; }
   .sc-prod b { display: inline; }
+}
+/* Tile and "+N" detail row (mockups 6 and 7): buttons with aria-expanded, one open at a time. */
+button.tile { font: inherit; cursor: pointer; }
+button.tile-more { font-family: var(--font-mono); font-size: 0.72rem; cursor: pointer; }
+button.tile:focus-visible, button.tile-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+button.tile:hover { border-color: var(--card-border-hover); }
+button.tile-more { background: transparent; }
+button.tile-more:hover { color: var(--on-surface); }
+.tile--open { border-color: var(--primary); border-style: solid; box-shadow: 0 0 0 3px var(--tb-active-bg); }
+.tile-more--open {
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--primary);
+  box-shadow: 0 0 0 3px var(--tb-active-bg);
+}
+.badge--pub { color: var(--primary); }
+.sc-detail {
+  margin: 2px 0 6px 11.6rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--card-border);
+  border-left: 2px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: var(--surface-container-low);
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--on-surface-variant);
+  max-width: 44rem;
+}
+.sc-detail__head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--on-surface); margin-bottom: 0.35rem; }
+.sc-detail__head b { font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+.sc-detail p { margin: 0.25rem 0; }
+.sc-detail a { color: var(--primary); font-family: var(--font-mono); font-size: 0.74rem; overflow-wrap: anywhere; }
+.sc-detail__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.5rem; }
+.sc-detail__chips span {
+  border: 1px dashed var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 0.12rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+@media (max-width: 1024px) {
+  .sc-detail { margin-left: calc(3.4rem + 8px); }
+}
+@media (max-width: 700px) {
+  .sc-detail { margin-left: 0; }
 }
