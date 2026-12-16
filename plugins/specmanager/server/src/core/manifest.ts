@@ -6,6 +6,7 @@ import { listTasks, readTasksMeta } from "./tasks.js";
 import { PhaseDescriptor, rollupPhases } from "./phases.js";
 import { DEFAULT_PHASE, FeatureOrigin } from "./types.js";
 import { listResearchDocs, listStudies } from "./research.js";
+import { listProducts } from "./growth.js";
 
 export interface PhaseManifestEntry extends PhaseDescriptor {
   walkthroughId: string | null;
@@ -18,6 +19,13 @@ export interface StudyManifestEntry {
   slug: string;
   title: string;
   documents: Array<{ id: string; kind: string; docType?: string; title: string; version: number }>;
+}
+
+export interface ProductManifestEntry {
+  id: string;
+  slug: string;
+  title: string;
+  code: string;
 }
 
 export interface Manifest {
@@ -42,6 +50,7 @@ export interface Manifest {
     phases: PhaseManifestEntry[];
   }>;
   studies?: StudyManifestEntry[];
+  products?: ProductManifestEntry[];
 }
 
 export async function buildManifest(root = projectRoot()): Promise<Manifest> {
@@ -98,6 +107,8 @@ export async function buildManifest(root = projectRoot()): Promise<Manifest> {
   }
   const studies = await buildStudyEntries(root);
   if (studies.length > 0) out.studies = studies;
+  const products = (await listProducts(root)).map(({ id, slug, title, code }) => ({ id, slug, title, code }));
+  if (products.length > 0) out.products = products;
   return out;
 }
 
