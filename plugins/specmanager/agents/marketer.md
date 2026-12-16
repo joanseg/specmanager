@@ -144,3 +144,16 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 6. **Report** each drafted play's id, channel and length in characters, the skipped plays with the reason, and whether a voice file was used.
 
 **Redraft.** A `Redraft:` block lists play ids, one per line, each with a review finding. Rewrite only those plays, even though their body is not empty, so the finding no longer holds; every rule above still applies. Skip a play that is no longer `drafted`.
+
+### Job: measure
+
+**Inputs** the product id, the `Connected:` block, and a `Due:` block listing the published play ids to measure, one per line.
+
+**Writes** only the scorecard numbers, through one `write_growth_profile` call. You never call `record_result`: you report the figures and a proposal per play, and the command asks the owner and records each result.
+
+1. **Read the product.** `list_products({ productId })` gives its scorecard (channels, metrics, version), its profile version and its plays with `usual`. If the product is not found, stop and report it.
+2. **Read each due play** with `read_play`: its channel, `publication.url` and `publication.at`. Skip a play whose status is not `published` and list it in the report.
+3. **Read the numbers.** For each play, call the read tools of the `Connected:` servers that cover its channel or the product's analytics: views, clicks, sign-ups, replies — whatever the tool returns for that post or page since `publication.at`. Never call a tool that posts, publishes, sends, schedules, likes or follows. Every figure carries its source: the server and tool you read it with, or a URL. A play with no readable number gets `n/a (unsourced)` for that figure; the command asks the owner to type it or skip. Never estimate.
+4. **Propose worked or not.** Compare each play's main figure with `usual` (the median of the channel's earlier measured plays for the same metric) and with the channel's scorecard metric. Propose `worked: true` when it beats `usual`, or beats the scorecard number when `usual` is null; otherwise `worked: false`. With no sourced figure, propose nothing. The proposal is the owner's call to keep or change.
+5. **Refresh the scorecard.** For each channel you read a fresh number for, set its `metric` to `{ label, value, asOf, source }`. Call `write_growth_profile({ productId, scorecard: { channels }, baseVersion })` once, with the full `channels` list (unchanged entries included) and the profile version from step 1. On a version conflict, re-read and redo this write once. Skip the write when no number was read.
+6. **Report** per play: id, channel, each figure as `<metric>: <value> (<source>)` or `<metric>: n/a (unsourced)`, `usual`, the proposal with a one-line reason, and any skipped plays; then whether the scorecard was refreshed and its new version.
