@@ -10,7 +10,9 @@
 // `baseVersion` conflict; the manifest entry and the CLAUDE.md growth line; every play move
 // and refusal (create gates, idea → drafted, approve with the body hash, Back to draft, edit
 // after approval, a frozen published text), plays in the overview, plain-text channels, and a
-// re-audit that leaves every play file byte for byte.
+// re-audit that leaves every play file byte for byte; growth docs (gates, ids, dated paths,
+// conflicts, docs[] in the overview); one case per `nextGrowthStep` branch and the rule order;
+// both measure windows (7 days, 30 for seo/docs/blog) and the waiting counts.
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -24,9 +26,24 @@ import {
   channelState,
   createFeature,
   createPlay,
+  createGrowthDoc,
   createProduct,
   growthDir,
   growthOverview,
+  growthSteps,
+  measureDueAt,
+  nextGrowthStep,
+  PlayFrontmatterSchema,
+  productDigestsDir,
+  productNotesDir,
+  readDoc,
+  readGrowthDocById,
+  readProductState,
+  summarizeProduct,
+  writeDoc,
+  writeGrowthDoc,
+  type PlayFrontmatter,
+  type PlayRecord,
   initProject,
   isPlainTextChannel,
   listPlays,
@@ -284,6 +301,8 @@ async function main(): Promise<void> {
   );
 
   await playChecks(root, a.id, a.slug, b.id);
+  await docChecks(root);
+  await stepChecks(root);
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -400,6 +419,144 @@ async function playChecks(root: string, aId: string, aSlug: string, bId: string)
   assert(
     afterAudit.size === beforeAudit.size && [...beforeAudit].every(([name, text]) => afterAudit.get(name) === text),
     `a re-audit keeps all ${beforeAudit.size} play files byte for byte`
+  );
+}
+
+/** 13. Growth docs: gate, dated paths and ids, conflicts, docs[] in the overview. */
+async function docChecks(root: string): Promise<void> {
+  const p = await createProduct({ title: "Docs Co", site: "https://docs.example", repos: [], code: "DC" }, root);
+  await rejects(
+    () => createGrowthDoc({ productId: p.id, kind: "research", title: "Too early" }, root),
+    "no audit yet",
+    "createGrowthDoc on an unaudited product refused"
+  );
+  await writeGrowthProfile({ productId: p.id, profile: { recommendations: recs("x", "blog") } }, root);
+  const date = new Date().toISOString().slice(0, 10);
+  const note = await createGrowthDoc({ productId: p.id, kind: "research", title: "What works", body: "# Niche\n" }, root);
+  assert(note.frontmatter.id === `gdoc-docs-co-${date}-research`, "a research note's id is gdoc-<product>-<date>-research");
+  assert(note.filePath === path.join(productNotesDir(p.slug, root), `${date}-research.md`), "a research note lives at notes/<date>-research.md");
+  assert(note.frontmatter.version === 1 && note.frontmatter.kind === "research", "a new note is v1 of its kind");
+  const again = await createGrowthDoc({ productId: p.id, kind: "research", title: "Second pass" }, root);
+  assert(again.frontmatter.id === `gdoc-docs-co-${date}-research-2`, "a second note of one kind on one day gets a -2 stem");
+  for (const kind of ["competitors", "ai-visibility"] as const) {
+    const d = await createGrowthDoc({ productId: p.id, kind, title: kind }, root);
+    assert(d.filePath === path.join(productNotesDir(p.slug, root), `${date}-${kind}.md`), `a ${kind} note lives at notes/<date>-${kind}.md`);
+  }
+  const digest = await createGrowthDoc({ productId: p.id, kind: "digest", title: "Week" }, root);
+  assert(
+    digest.frontmatter.id === `gdoc-docs-co-${date}` && digest.filePath === path.join(productDigestsDir(p.slug, root), `${date}.md`),
+    "a digest lives at digests/<date>.md with id gdoc-<product>-<date>"
+  );
+  await rejects(() => createGrowthDoc({ productId: p.id, kind: "voice", title: "Voice" }, root), "voice", "the voice file is not created as a dated doc");
+  await rejects(() => createGrowthDoc({ productId: p.id, kind: "research", title: " " }, root), "needs a title", "a doc without a title refused");
+
+  const written = await writeGrowthDoc({ id: note.frontmatter.id, body: "# Niche v2\n", baseVersion: 1 }, root);
+  assert(written.frontmatter.version === 2, "writeGrowthDoc bumps the version");
+  assert((await readGrowthDocById(note.frontmatter.id, root)).body.includes("Niche v2"), "the saved body reads back by id");
+  await rejects(() => writeGrowthDoc({ id: note.frontmatter.id, body: "late", baseVersion: 1 }, root), "version conflict", "a stale baseVersion on writeGrowthDoc refused");
+  await rejects(() => readGrowthDocById("gdoc-docs-co-nope", root), "not found", "an unknown growth doc id is not found");
+  await rejects(() => readGrowthDocById("play-docs-co-x", root), "Not a growth doc id", "a non-gdoc id refused");
+
+  const summary = (await growthOverview(p.id, root)).products[0]!;
+  assert(summary.docs.length === 5, "docs[] lists the product's five docs");
+  assert(summary.docs[0]?.id === note.frontmatter.id && summary.docs[0]?.version === 2, "docs[] is oldest first with the current version");
+  assert((await growthOverview(undefined, root)).products.filter((x) => x.id !== p.id).every((x) => x.docs.length === 0), "other products' docs stay separate");
+}
+
+/** Rewrite a play's frontmatter by hand, for states whose core rows land later (publish, result). */
+async function patchPlay(play: PlayRecord, patch: Partial<PlayFrontmatter>): Promise<void> {
+  const current = await readDoc(play.filePath, PlayFrontmatterSchema);
+  await writeDoc(play.filePath, { ...current.frontmatter, ...patch }, current.body, PlayFrontmatterSchema);
+}
+
+async function stepsOf(productId: string, root: string) {
+  const state = await readProductState(productId, root);
+  return { state, steps: growthSteps(state), next: nextGrowthStep(state), summary: summarizeProduct(state) };
+}
+
+/** 14. One case per `nextGrowthStep` branch, the rule order, both measure windows, waiting counts. */
+async function stepChecks(root: string): Promise<void> {
+  const p = await createProduct({ title: "Steps Co", site: "https://steps.example", repos: [], code: "SC" }, root);
+  let s = await stepsOf(p.id, root);
+  assert(s.next === "init" && s.steps.length === 1, "no audit → init, alone");
+
+  await writeGrowthProfile({ productId: p.id, profile: { recommendations: recs("x", "blog") } }, root);
+  s = await stepsOf(p.id, root);
+  assert(s.next === "research", "audited, no research note → research");
+
+  const note = await createGrowthDoc({ productId: p.id, kind: "research", title: "Notes" }, root);
+  s = await stepsOf(p.id, root);
+  assert(s.next === "plays" && s.summary.nextStep === "plays", "a research note and nothing else to do → plays");
+
+  const idea = await createPlay({ productId: p.id, title: "Thread", channel: "x", hook: "h" }, root);
+  s = await stepsOf(p.id, root);
+  assert(s.next === "draft", "an idea with an empty body → draft");
+
+  await writePlay({ id: idea.frontmatter.id, body: "the draft" }, root);
+  s = await stepsOf(p.id, root);
+  assert(s.next === "plays" && s.summary.waiting.toApprove === 1, "a draft waiting for approval is counted, not a step");
+
+  const approved = await setPlayApproval(idea.frontmatter.id, true, root);
+  s = await stepsOf(p.id, root);
+  assert(s.next === "publish" && s.summary.waiting.toPublish === 1, "an approved play → publish");
+
+  const stamp = { at: new Date().toISOString(), version: approved.frontmatter.version, bodyHash: approved.frontmatter.approval!.bodyHash };
+  await patchPlay(approved, { confirmation: stamp });
+  s = await stepsOf(p.id, root);
+  assert(s.next === "publish" && s.summary.waiting.unrecorded === 1, "a confirmed, unpublished play → publish, counted unrecorded");
+
+  // 7-day window on a social channel.
+  const publishedAt = daysAgo(3);
+  await patchPlay(approved, { status: "published", publication: { at: publishedAt, via: "manual", url: "https://x.example/1" } });
+  s = await stepsOf(p.id, root);
+  const play = s.state.plays.find((x) => x.frontmatter.id === idea.frontmatter.id)!;
+  assert(measureDueAt(play) === new Date(Date.parse(publishedAt) + 7 * DAY).toISOString(), "an x play is due 7 days after publishing");
+  const card = s.summary.plays.find((x) => x.id === idea.frontmatter.id)!;
+  assert(card.measureDueAt === measureDueAt(play) && card.due === false, "the card carries measureDueAt and is not due at 3 days");
+  assert(s.next === "plays" && s.summary.waiting.toMeasure === 0 && s.summary.waiting.unrecorded === 0, "published, not yet due → no measure step");
+
+  await patchPlay(approved, { publication: { at: daysAgo(8), via: "manual", url: "https://x.example/1" } });
+  s = await stepsOf(p.id, root);
+  assert(s.next === "measure" && s.summary.waiting.toMeasure === 1, "a published play past its due date → measure");
+  assert(s.summary.plays.find((x) => x.id === idea.frontmatter.id)?.due === true, "the card is due at 8 days");
+
+  // 30-day window for seo, docs and blog.
+  const blog = await createPlay({ productId: p.id, title: "Post", channel: "blog", hook: "h", body: "text" }, root);
+  await patchPlay(blog, { status: "published", publication: { at: daysAgo(8), via: "manual", url: "https://b.example/1" } });
+  s = await stepsOf(p.id, root);
+  const blogPlay = s.state.plays.find((x) => x.frontmatter.id === blog.frontmatter.id)!;
+  assert(measureDueAt(blogPlay) === new Date(Date.parse(daysAgo(8)) + 30 * DAY).toISOString(), "a blog play is due 30 days after publishing");
+  assert(s.summary.waiting.toMeasure === 1, "a blog play published 8 days ago is not yet due");
+  for (const channel of ["seo", "docs"]) {
+    const rec = { ...blogPlay, frontmatter: { ...blogPlay.frontmatter, channel } };
+    assert(measureDueAt(rec) === measureDueAt(blogPlay), `${channel} uses the 30-day window`);
+  }
+  await patchPlay(blog, { publication: { at: daysAgo(31), via: "manual", url: "https://b.example/1" } });
+  s = await stepsOf(p.id, root);
+  assert(s.summary.waiting.toMeasure === 2, "a blog play published 31 days ago is due");
+  assert(measureDueAt(idea) === null, "an unpublished play has no measure date");
+
+  // Measured before the newest note → no research; after it → research.
+  const noteAt = Date.parse(note.frontmatter.createdAt);
+  const result = (at: number) => ({ at: new Date(at).toISOString(), metrics: { likes: 3 }, source: "public", worked: true });
+  await patchPlay(approved, { status: "measured", result: result(noteAt - DAY) });
+  await patchPlay(blog, { status: "measured", result: result(noteAt - DAY) });
+  s = await stepsOf(p.id, root);
+  assert(s.next === "plays" && s.summary.waiting.toMeasure === 0, "plays measured before the newest note → plays; measured plays are not due");
+  await patchPlay(blog, { result: result(noteAt + 60_000) });
+  s = await stepsOf(p.id, root);
+  assert(s.next === "research", "a play measured after the newest note → research");
+
+  // Rule order: publish, measure, draft, research.
+  await createPlay({ productId: p.id, title: "Idea", channel: "x", hook: "h" }, root);
+  const due = await createPlay({ productId: p.id, title: "Due", channel: "x", hook: "h", body: "t" }, root);
+  await patchPlay(due, { status: "published", publication: { at: daysAgo(10), via: "manual", url: "https://x.example/2" } });
+  const toPublish = await createPlay({ productId: p.id, title: "Ready", channel: "x", hook: "h", body: "t" }, root);
+  await setPlayApproval(toPublish.frontmatter.id, true, root);
+  s = await stepsOf(p.id, root);
+  assert(
+    JSON.stringify(s.steps) === JSON.stringify(["publish", "measure", "draft", "research"]) && s.next === "publish",
+    "steps follow the rule order: publish, measure, draft, research"
   );
 }
 
