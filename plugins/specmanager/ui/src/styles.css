@@ -3020,3 +3020,15 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .panel--play .panel__header { flex-wrap: wrap; }
 .panel--play .panel__header-main { flex: 1 1 14rem; }
 .panel--play .panel__header-actions { flex-wrap: wrap; }
+/* Approved play (mockup 9): the .ro-hint row with a hollow ring and the publish command to copy. */
+.hold { flex-wrap: wrap; gap: 0.3rem 0.6rem; padding: 0.5rem 1.25rem; color: var(--on-surface); }
+.hold .ring {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  flex-shrink: 0;
+}
+.hold__cmd { font-family: var(--font-mono); font-size: inherit; text-underline-offset: 2px; overflow-wrap: anywhere; text-align: left; }
+.hold__note { margin-left: auto; color: var(--on-surface-variant); }

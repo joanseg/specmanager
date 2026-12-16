@@ -33,7 +33,27 @@ function shortPath(filePath: string): string {
   return i === -1 ? filePath : filePath.slice(i);
 }
 
-/** Card panel for one play (mockup 8): channel, hook and text; Save keeps it, Approve marks the saved text ready. */
+/** An approved play waits on Claude: the publish command to copy, and what an edit does (mockup 9). */
+function HoldLine({ slug }: { slug: string }) {
+  const cmd = `/specmanager-growth ${slug} publish`;
+  return (
+    <div className="ro-hint hold">
+      <i className="ring" aria-hidden="true" />
+      <span>Waiting to be published from Claude</span>
+      <button
+        type="button"
+        className="link hold__cmd"
+        title="copy to clipboard"
+        onClick={() => void navigator.clipboard?.writeText(cmd)}
+      >
+        {cmd}
+      </button>
+      <span className="hold__note">Edits return it to Drafted</span>
+    </div>
+  );
+}
+
+/** Card panel for one play (mockups 8 and 9): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that. */
 export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) {
   const [play, setPlay] = useState<PlayFull | null>(null);
   const [body, setBody] = useState("");
@@ -66,6 +86,7 @@ export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) 
 
   if (error || !play) return <PanelMessage error={error} onClose={onClose} />;
 
+  const approved = play.status === "approved";
   const frozen = play.status === "published" || play.status === "measured";
   const dirty = body !== play.body || hook !== play.hook || channel !== play.channel;
   const empty = play.body.trim() === "";
@@ -123,7 +144,7 @@ export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) 
               <button className="btn btn--readonly" disabled>Read-only</button>
             ) : (
               <button className="btn" disabled={!dirty || save.kind === "saving"} onClick={onSave}>
-                {save.kind === "saving" ? "Saving…" : dirty ? "Save" : "Saved"}
+                {save.kind === "saving" ? "Saving…" : !dirty ? "Saved" : approved ? "Save as draft" : "Save"}
               </button>
             )}
             {(play.status === "idea" || play.status === "drafted") && (
@@ -136,9 +157,16 @@ export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) 
                 Approve
               </button>
             )}
+            {approved && (
+              <button className="btn" onClick={() => void onStatus("drafted")}>
+                Back to draft
+              </button>
+            )}
             <button className="panel__close" onClick={onClose} aria-label="Close">×</button>
           </div>
         </header>
+
+        {approved && product && <HoldLine slug={product.slug} />}
 
         <SaveBanners
           save={save}
