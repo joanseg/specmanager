@@ -444,6 +444,30 @@ positive row red. The harness checks 305 invariants.
 | INV-107b | `specmanager-growth.md` | **add** | `min:1, max:1` | "Don't post, publish or send anything". |
 | INV-107c | `specmanager-growth.md` | **add** | `min:2, max:2` | "Dispatch exactly one" at audit and re-audit. |
 
+### `INV-105` recount and `INV-108`…`INV-109`: the loop (`task-044`, plan row 2.32)
+
+**Prompt tasks:** `task-040`/`task-041` (`marketer.md` research, plays and draft jobs: `8e2b183`,
+`62e7ab9`), `task-042` (`specmanager-growth.md` steps: `daf8462`), `task-043`
+(`specmanager-growth-loop.md`, plus the draft job's `Redraft:` block: `a80f11e`). Every phrase is
+pinned as written. The research job moved the evidence and no-unsourced-number paragraphs from
+the audit section to "Rules for every job", so `INV-105` and `INV-106a` still count one each in
+`marketer.md`. The new steps in `specmanager-growth.md` say "Dispatch one", so `INV-107c` stays
+`2/2`. `INV-108a`…`d` are negative rows: the mutation pass injects each forbidden text into the
+loop file and the row goes red. The harness checks 314 invariants.
+
+| Id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-105 | `marketer.md` + both growth commands | **keep, recounted** | `min:3, max:3` (was 2/2) | The loop states the evidence rule too. |
+| INV-108a | `specmanager-growth-loop.md` | **add** | `min:0, max:0` | No `confirm_play`. |
+| INV-108b | `specmanager-growth-loop.md` | **add** | `min:0, max:0` | No `record_publish`. |
+| INV-108c | `specmanager-growth-loop.md` | **add** | `min:0, max:0` | No approval: no `set_status`, no `status: "approved"`. |
+| INV-108d | `specmanager-growth-loop.md` | **add** | `min:0, max:0` | No `publish` or `measure` job, no `record_result`. |
+| INV-109a | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | "Don't approve anything — plays are approved on the board". |
+| INV-109b | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | "Don't publish, post or measure anything". |
+| INV-109c | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | "Don't draft a note or a play inline". |
+| INV-109d | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | "The review writes nothing". |
+| INV-109e | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | The report ends at drafts, with publish as the next step. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
