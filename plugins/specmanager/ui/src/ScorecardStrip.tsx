@@ -387,7 +387,7 @@ function ProductRow({
       <div className="sc-head">
         {productLabel}
         <span className="sc-chips">
-          <NotesChip product={product} open={openKey === NOTES} onToggle={() => onToggle(NOTES)} />
+          {product.docs.length > 0 && <NotesChip product={product} open={openKey === NOTES} onToggle={() => onToggle(NOTES)} />}
           {product.gaps.length > 0 && <GapsChip product={product} open={openKey === GAPS} onToggle={() => onToggle(GAPS)} />}
         </span>
       </div>
@@ -421,7 +421,7 @@ function ProductRow({
     </div>
     {openChannel && <ChannelDetail product={product} channel={openChannel} />}
     {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
-    {openKey === NOTES && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
+    {openKey === NOTES && product.docs.length > 0 && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
     {openKey === GAPS && product.gaps.length > 0 && <GapsDetail product={product} onShowFeature={onShowFeature} />}
     </>
   );
