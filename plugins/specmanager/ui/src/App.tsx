@@ -583,7 +583,9 @@ export default function App() {
               ? plural(studies.length, "study", "studies")
               : "…"}
           </span>
-          {lastEvent && <span className="board__pulse">· {lastEvent}</span>}
+          {lastEvent && (
+            <span className="board__pulse">· {mode === "growth" ? "Updated" : lastEvent}</span>
+          )}
         </div>
       </header>
 
