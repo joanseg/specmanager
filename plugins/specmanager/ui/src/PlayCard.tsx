@@ -1,15 +1,25 @@
-import { channelLabel } from "./growthLabels";
+import { channelLabel, shortDate } from "./growthLabels";
 import { PlayStatus, PlaySummary, ProductSummary } from "./types";
 
-/** Titles the card marks name: a shipped feature's, by feature id. */
+/** Titles the card marks name: a shipped feature's, by feature id; a fan-out parent's, by play id. */
 export interface MarkTitles {
   feature: (featureId: string) => string;
+  play: (playId: string) => string;
 }
 
 function ArrowUp() {
   return (
     <svg className="ic" viewBox="0 0 12 12" aria-hidden="true">
       <path d="M6 10V3M3 6l3-3 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Fan-out parent: one play branching into children (not drawn in the design). */
+function Branch() {
+  return (
+    <svg className="ic" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M3 2v8M3 6h2.5a3 3 0 003-3V2M8.5 2L7 3.5M8.5 2L10 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -23,6 +33,22 @@ function PlayMarks({ play, titles }: { play: PlaySummary; titles: MarkTitles }) 
     marks.push(
       <span key="ship" className="play__mark" title={text} aria-label={text} role="img">
         <ArrowUp />
+      </span>
+    );
+  }
+  if (origin?.kind === "fanout") {
+    const text = `Fan-out of: ${titles.play(origin.parentId)}`;
+    marks.push(
+      <span key="fanout" className="play__mark" title={text} aria-label={text} role="img">
+        <Branch />
+      </span>
+    );
+  }
+  if (play.scheduledFor) {
+    const text = `Scheduled for ${shortDate(play.scheduledFor)}; nothing posts on the date by itself`;
+    marks.push(
+      <span key="scheduled" className="play__mark" title={text}>
+        {shortDate(play.scheduledFor)}
       </span>
     );
   }

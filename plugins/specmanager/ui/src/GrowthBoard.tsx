@@ -127,7 +127,10 @@ export default function GrowthBoard({
   const [filter, setFilter] = useProductFilter(products);
   const shown = filter ? products.filter((p) => p.slug === filter) : products;
   const loopSlug = shown.length === 1 ? shown[0]!.slug : "<product>";
-  const titles: MarkTitles = { feature: featureTitle };
+  const titles: MarkTitles = {
+    feature: featureTitle,
+    play: (id) => products.flatMap((p) => p.plays).find((x) => x.id === id)?.title ?? id,
+  };
   return (
     <>
       <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />

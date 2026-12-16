@@ -13,6 +13,8 @@ interface PlayPanelProps {
   featureTitle: (featureId: string) => string;
   /** Opens a feature document (the shipped feature's walkthrough) in its own panel. */
   onOpenDoc: (docId: string) => void;
+  /** Opens another play's panel (a fan-out child's parent). */
+  onOpenPlay: (playId: string) => void;
   onClose: () => void;
 }
 
@@ -57,16 +59,34 @@ function HoldLine({ slug }: { slug: string }) {
   );
 }
 
-/** Where the play came from, as a link: a shipped feature's walkthrough. */
+/** Where the play came from, as a link: a shipped feature's walkthrough, or a fan-out child's parent play. */
 function OriginLink({
   origin,
+  product,
   featureTitle,
   onOpenDoc,
+  onOpenPlay,
 }: {
   origin: PlayOrigin | undefined;
+  product: ProductSummary | undefined;
   featureTitle: (featureId: string) => string;
   onOpenDoc: (docId: string) => void;
+  onOpenPlay: (playId: string) => void;
 }) {
+  if (origin?.kind === "fanout") {
+    const parent = product?.plays.find((p) => p.id === origin.parentId)?.title ?? origin.parentId;
+    return (
+      <button
+        type="button"
+        className="chip-origin play-origin"
+        title={`Fan-out of: ${parent}\nClick to open it`}
+        onClick={() => onOpenPlay(origin.parentId)}
+      >
+        <span className="ring" />
+        <span className="chip-origin__text">fan-out of {parent}</span>
+      </button>
+    );
+  }
   if (origin?.kind !== "ship") return null;
   const title = featureTitle(origin.featureId);
   return (
@@ -88,7 +108,7 @@ function OriginLink({
  * Plain-text channels get a plain text box in the editor's slot, saved exactly as typed:
  * the markdown editor would escape `#tag`, `_` and bare URLs and collapse blank lines.
  */
-export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, onClose }: PlayPanelProps) {
+export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, onOpenPlay, onClose }: PlayPanelProps) {
   const [play, setPlay] = useState<PlayFull | null>(null);
   const [body, setBody] = useState("");
   const [hook, setHook] = useState("");
@@ -172,7 +192,13 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
               <span className={STATUS_BADGE[play.status]}>{play.status}</span>
               {product && <span className="badge badge--kind" title={product.title}>{product.code}</span>}
             </div>
-            <OriginLink origin={play.origin} featureTitle={featureTitle} onOpenDoc={onOpenDoc} />
+            <OriginLink
+              origin={play.origin}
+              product={product}
+              featureTitle={featureTitle}
+              onOpenDoc={onOpenDoc}
+              onOpenPlay={onOpenPlay}
+            />
           </div>
           <div className="panel__header-actions">
             {frozen ? (

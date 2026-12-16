@@ -142,7 +142,15 @@ async function seedPlays(pesso: string, sm: string, root: string): Promise<Recor
   const plain = await draft(pesso, "Send home without a wallet", "x", "Their email is enough.", THREAD);
   const approved = await draft(pesso, "Send USD by email", "x", "All you need is their email.", SEND_BY_EMAIL);
   await setPlayApproval(approved, true, root);
-  return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved };
+  // Formats: a launch play with only a date (scheduledFor), and two fan-out children of the approved play.
+  const launch = await play(pesso, "Pesso on Product Hunt", "product-hunt", "Send dollars with an email.", {
+    origin: { kind: "launch", venue: "product-hunt" },
+    scheduledFor: new Date(Date.now() + 23 * DAY_MS).toISOString(),
+  });
+  const fanout = { origin: { kind: "fanout", parentId: approved } };
+  const child = await play(pesso, "Send USD by email, for LinkedIn", "linkedin", "All you need is their email.", fanout);
+  await play(pesso, "Send USD by email, the long version", "blog", "All you need is their email.", fanout);
+  return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved, launch: launch.frontmatter.id, child: child.frontmatter.id };
 }
 
 /**
@@ -222,6 +230,9 @@ async function main(): Promise<void> {
     ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
     ["card-shipped", g, 'mockup 3; the up-arrow mark on "Changelog: Balance charts" in Ideas (hover for its title)'],
     ["panel-shipped-origin", g, 'mockup 8; press "Changelog: Balance charts", then its "from shipped" link opens the walkthrough'],
+    ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],
+    ["card-fanout", g, `no mockup; the branch mark on "Send USD by email, for LinkedIn" (${ids.child})`],
+    ["panel-fanout-origin", g, 'mockup 8; press "Send USD by email, for LinkedIn", then "fan-out of" opens the parent'],
     ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
     ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
     ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],

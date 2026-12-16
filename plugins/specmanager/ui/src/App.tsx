@@ -666,6 +666,7 @@ export default function App() {
           product={products?.find((p) => p.plays.some((x) => x.id === openPlay))}
           featureTitle={featureTitle}
           onOpenDoc={openPlayOrigin}
+          onOpenPlay={setOpenPlay}
           onClose={closePlay}
         />
       )}
