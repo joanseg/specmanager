@@ -3,9 +3,11 @@ import {
   DocFull,
   DocStatus,
   GateResult,
+  GrowthOverview,
   HandoffResult,
   PhaseEvidence,
   PhaseUiCheck,
+  PlayFull,
   PolishFile,
   ResearchDocFull,
   Stage,
@@ -188,6 +190,51 @@ export async function postHandoff(studyId: string, itemIds: string[]): Promise<H
   });
   if (!res.ok) throw new Error(await errorOf(res));
   return (await res.json()) as HandoffResult;
+}
+
+/** Every product (or one, by id) with channels and plays. */
+export async function fetchProducts(productId?: string): Promise<GrowthOverview> {
+  const qs = productId ? `?productId=${encodeURIComponent(productId)}` : "";
+  const res = await fetch(`/api/products${qs}`);
+  if (!res.ok) throw new Error(`/api/products → ${res.status}`);
+  return (await res.json()) as GrowthOverview;
+}
+
+export async function fetchPlay(id: string): Promise<PlayFull> {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`/api/growth/plays/${id} → ${res.status}`);
+  return (await res.json()) as PlayFull;
+}
+
+export interface PlayEdit {
+  body?: string;
+  title?: string;
+  hook?: string;
+  channel?: string;
+}
+
+export interface PutPlayOk { ok: true; play: PlayFull; }
+
+/** Save a play; a 409 means the file moved past `baseVersion`. */
+export async function putPlay(id: string, edit: PlayEdit, baseVersion: number): Promise<PutPlayOk | PutDocConflict> {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...edit, baseVersion }),
+  });
+  if (res.ok) return { ok: true, play: (await res.json()) as PlayFull };
+  return { ok: false, status: res.status, error: await errorOf(res) };
+}
+
+/** Approve a play, or send it back to draft; the board can do nothing else. */
+export async function postPlayStatus(id: string, status: "approved" | "drafted"): Promise<PlayFull> {
+  const res = await fetch(`/api/growth/plays/${encodeURIComponent(id)}/status`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new Error(await errorOf(res));
+  return (await res.json()) as PlayFull;
 }
 
 export function openWebSocket(onEvent: (event: WsEvent) => void): () => void {

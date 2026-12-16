@@ -303,6 +303,105 @@ export interface PolishFile {
   backlog: BacklogItem[];
 }
 
+// Mirror of core/growth.ts and core/plays.ts (GET /api/products, /api/growth/plays/:id).
+export type ChannelState = "missing" | "present" | "connected" | "active";
+export type PlayStatus = "idea" | "drafted" | "approved" | "published" | "measured";
+export const PLAY_STATUSES: PlayStatus[] = ["idea", "drafted", "approved", "published", "measured"];
+
+export interface ChannelMetric {
+  label: string;
+  value: number;
+  asOf: string;
+  source: string;
+}
+
+export interface ChannelSummary {
+  id: string;
+  label?: string;
+  url: string | null;
+  connector: { name: string; read: boolean; post: boolean } | null;
+  lastPostAt: string | null;
+  lastPostSource: "connector" | "public" | null;
+  metric: ChannelMetric | null;
+  state: ChannelState;
+  recommended: boolean;
+}
+
+export type PlayOrigin =
+  | { kind: "ship"; featureId: string; walkthroughId: string; template: string }
+  | { kind: "fanout"; parentId: string }
+  | { kind: "launch"; venue: string }
+  | { kind: "notes"; docId: string };
+
+export interface PlaySummary {
+  id: string;
+  title: string;
+  channel: string;
+  hook: string;
+  status: PlayStatus;
+  version: number;
+  origin: PlayOrigin | null;
+  scheduledFor: string | null;
+  url: string | null;
+  worked: boolean | null;
+  measureDueAt: string | null;
+  due: boolean;
+}
+
+export interface PlayStamp {
+  at: string;
+  version: number;
+  bodyHash: string;
+}
+
+/** One play read in full: frontmatter, the body exactly as stored, and whether it is plain text. */
+export interface PlayFull {
+  id: string;
+  productId: string;
+  title: string;
+  channel: string;
+  hook: string;
+  format?: string;
+  status: PlayStatus;
+  version: number;
+  generatedBy: "agent" | "human";
+  origin?: PlayOrigin;
+  scheduledFor?: string;
+  approval?: PlayStamp;
+  confirmation?: PlayStamp;
+  publication?: { at: string; via: "connector" | "manual"; url: string; connector?: string };
+  result?: { at: string; metrics: Record<string, number>; source: string; worked: boolean; note?: string };
+  createdAt: string;
+  updatedAt: string;
+  body: string;
+  plainText: boolean;
+  filePath: string;
+}
+
+export interface ProductSummary {
+  id: string;
+  slug: string;
+  title: string;
+  code: string;
+  site: string;
+  repos: { name: string; sourcePath: string }[];
+  audience: string;
+  pitch: string;
+  recommendations: { channel: string; reason: string }[];
+  competitors: { name: string; url: string }[];
+  version: number;
+  createdAt: string;
+  auditedAt: string | null;
+  channels: ChannelSummary[];
+  plays: PlaySummary[];
+  waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
+}
+
+export interface GrowthOverview {
+  products: ProductSummary[];
+  pendingShips: unknown[];
+}
+
 export type WsEvent =
   | { type: "feature.created"; featureId: string }
   | { type: "study.created"; studyId: string }
