@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { growthSlugFromHash } from "./ModeToggle";
+import PlayCard from "./PlayCard";
 import ScorecardStrip from "./ScorecardStrip";
 import { PLAY_STATUSES, PlayStatus, PlaySummary, ProductSummary } from "./types";
 
@@ -69,16 +70,16 @@ function EmptyColumn({ status, loopCmd }: { status: PlayStatus; loopCmd: string 
   );
 }
 
-function PlayCardStub({ item }: { item: BoardPlay }) {
-  return (
-    <div className="card">
-      <span className="card__title">{item.play.title}</span>
-    </div>
-  );
-}
-
 /** Five play columns (mockups 2–5): dotted heads, dashed empty columns, no counts. */
-function PlayColumns({ shown, loopCmd }: { shown: ProductSummary[]; loopCmd: string }) {
+function PlayColumns({
+  shown,
+  loopCmd,
+  onOpenPlay,
+}: {
+  shown: ProductSummary[];
+  loopCmd: string;
+  onOpenPlay: (id: string) => void;
+}) {
   const cols = playsByStatus(shown);
   return (
     <section className="grid grid--growth" aria-label="Plays">
@@ -93,7 +94,9 @@ function PlayColumns({ shown, loopCmd }: { shown: ProductSummary[]; loopCmd: str
           {cols[s].length === 0 ? (
             <EmptyColumn status={s} loopCmd={loopCmd} />
           ) : (
-            cols[s].map((item) => <PlayCardStub key={item.play.id} item={item} />)
+            cols[s].map((item) => (
+              <PlayCard key={item.play.id} play={item.play} product={item.product} onOpen={onOpenPlay} />
+            ))
           )}
         </div>
       ))}
@@ -102,14 +105,21 @@ function PlayColumns({ shown, loopCmd }: { shown: ProductSummary[]; loopCmd: str
 }
 
 /** Growth mode: the scorecard strip (with the product filter) above the play columns. */
-export default function GrowthBoard({ products }: { products: ProductSummary[] }) {
+export default function GrowthBoard({
+  products,
+  onOpenPlay = () => {},
+}: {
+  products: ProductSummary[];
+  /** Opens the play's card panel; the panel lands with the PlayPanel rows. */
+  onOpenPlay?: (id: string) => void;
+}) {
   const [filter, setFilter] = useProductFilter(products);
   const shown = filter ? products.filter((p) => p.slug === filter) : products;
   const loopSlug = shown.length === 1 ? shown[0]!.slug : "<product>";
   return (
     <>
       <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />
-      <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} />
+      <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} onOpenPlay={onOpenPlay} />
     </>
   );
 }

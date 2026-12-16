@@ -2975,3 +2975,31 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   .grid--growth { --grid-cols: 1fr; gap: 6px; }
   .grid--growth .grid__header, .grid--growth .card--empty-col { display: none; }
 }
+/* Play cards (mockup 3): automatic height, code + channel + title; approved waits on Claude. */
+.grid--growth .play { gap: 0.35rem; }
+.play__top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 1.1rem; }
+.play__ch { font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.02em; color: var(--on-surface-variant); }
+.play__status { display: none; margin-left: auto; }
+.play__line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.02em;
+  color: var(--primary);
+}
+.play__line .ring {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  flex-shrink: 0;
+}
+.card--button.play--approved { border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-variant)); }
+/* Below 640px the column heads are hidden, so each card names its status. */
+@media (max-width: 639px) {
+  .play__status { display: inline-flex; }
+}
