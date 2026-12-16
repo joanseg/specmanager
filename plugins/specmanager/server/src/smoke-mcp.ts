@@ -71,6 +71,7 @@ async function main(): Promise<void> {
     "check_gate",
     "create_document",
     "create_feature",
+    "create_product",
     "create_research_doc",
     "create_study",
     "create_task",
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     "link_documents",
     "list_documents",
     "list_features",
+    "list_products",
     "list_stale",
     "list_studies",
     "list_tasks",
@@ -90,6 +92,7 @@ async function main(): Promise<void> {
     "sync_claude_md",
     "update_task",
     "write_document",
+    "write_growth_profile",
     "write_research_doc",
   ];
   const missing = expected.filter((n) => !names.includes(n));
