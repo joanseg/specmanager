@@ -93,6 +93,7 @@ async function main(): Promise<void> {
     "read_play",
     "read_research_doc",
     "record_publish",
+    "record_result",
     "set_feature_product",
     "set_status",
     "specmanager_init",

@@ -63,6 +63,7 @@ import {
   writePlay,
   confirmPlay,
   recordPublish,
+  recordResult,
   isPlainTextChannel,
   PlayOriginSchema,
   createGrowthDoc,
@@ -1155,6 +1156,32 @@ server.registerTool(
   async (input) => {
     try {
       const p = await recordPublish(input, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(playPayload(p));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "record_result",
+  {
+    title: "Record a play's result",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Record a published play's result after the owner confirmed it: metrics (name → number, at least one), the source of the figures (n/a (unsourced) when none), worked (the owner's mark) and an optional note. Needs a published play; it moves to measured. The next research job reads the marks.",
+    inputSchema: z.object({
+      id: z.string(),
+      metrics: z.record(z.string(), z.number()),
+      source: z.string().min(1),
+      worked: z.boolean(),
+      note: z.string().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const p = await recordResult(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(playPayload(p));
     } catch (err) {

@@ -372,6 +372,45 @@ export async function recordPublish(input: RecordPublishInput, root = projectRoo
   return { frontmatter, body: current.body, filePath: current.filePath };
 }
 
+export interface RecordResultInput {
+  id: string;
+  metrics: Record<string, number>;
+  source: string;
+  worked: boolean;
+  note?: string;
+}
+
+/**
+ * Record a published play's result (R23): metrics (at least one finite number), the source of
+ * the figures, the owner's worked mark and an optional note. Needs `published`; the play moves
+ * to Measured and its text stays frozen.
+ */
+export async function recordResult(input: RecordResultInput, root = projectRoot()): Promise<PlayRecord> {
+  const current = await readPlayById(input.id, root);
+  const fm = current.frontmatter;
+  if (fm.status !== "published") {
+    throw new Error(`Play ${input.id} is ${fm.status}; only a published play can have a result recorded`);
+  }
+  const entries = Object.entries(input.metrics);
+  if (entries.length === 0) throw new Error(`Play ${input.id} needs at least one metric`);
+  const bad = entries.find(([k, v]) => k.trim() === "" || !Number.isFinite(v));
+  if (bad) throw new Error(`Metric "${bad[0]}" needs a name and a finite number`);
+  if (input.source.trim() === "") throw new Error(`Play ${input.id} needs the source of its figures`);
+  const version = fm.version + 1;
+  const now = nowIso();
+  const note = input.note?.trim() ? input.note : undefined;
+  const frontmatter = PlayFrontmatterSchema.parse({
+    ...fm,
+    status: "measured",
+    result: { at: now, metrics: input.metrics, source: input.source.trim(), worked: input.worked, note },
+    version,
+    updatedAt: now,
+  });
+  await writePlayFile(current.filePath, frontmatter, current.body);
+  events.emit({ type: "play.updated", playId: fm.id, productId: fm.productId, version });
+  return { frontmatter, body: current.body, filePath: current.filePath };
+}
+
 /**
  * Set a feature's growth product: a product id, or null for "none, skip". A product id must name
  * an audited product, and a shipped feature then gets its three ideas (`shipToContent`); null
