@@ -471,6 +471,16 @@ export interface CreateGrowthDocInput {
   generatedBy?: GeneratedBy;
 }
 
+/**
+ * A creation stamp strictly after the product's newest doc, so docs created in one millisecond
+ * still list in creation order instead of falling back to file names.
+ */
+async function nextDocStamp(productId: string, root: string): Promise<string> {
+  const newest = (await listGrowthDocs(productId, root)).at(-1)?.frontmatter.createdAt;
+  const after = newest ? Date.parse(newest) + 1 : 0;
+  return new Date(Math.max(Date.now(), after)).toISOString();
+}
+
 /** Create a dated growth doc; needs an audited product. A second doc on one day gets a `-2` stem. */
 export async function createGrowthDoc(input: CreateGrowthDocInput, root = projectRoot()): Promise<GrowthDocRecord> {
   const product = await readProduct(input.productId, root);
@@ -481,7 +491,7 @@ export async function createGrowthDoc(input: CreateGrowthDocInput, root = projec
   const target = newGrowthDocTarget(input.kind, product.slug, root);
   await fs.mkdir(target.dir, { recursive: true });
   const stem = await uniqueSlug(target.stem, target.dir, ".md");
-  const now = nowIso();
+  const now = await nextDocStamp(product.id, root);
   const frontmatter = GrowthDocFrontmatterSchema.parse({
     id: growthDocId(product.slug, stem),
     productId: product.id,
