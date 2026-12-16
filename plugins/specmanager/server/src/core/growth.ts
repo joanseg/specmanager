@@ -268,7 +268,7 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
   return {
     ...state.profile,
     channels,
-    plays: state.plays.map((p) => playSummary(p, now)),
+    plays: state.plays.map((p) => playSummary(p, state.plays, now)),
     docs: state.docs.map(({ frontmatter: fm }) => ({
       id: fm.id,
       kind: fm.kind,

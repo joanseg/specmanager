@@ -64,6 +64,8 @@ import {
   confirmPlay,
   recordPublish,
   recordResult,
+  playUsual,
+  PlayRecord,
   isPlainTextChannel,
   PlayOriginSchema,
   createGrowthDoc,
@@ -1040,9 +1042,14 @@ server.registerTool(
 // ---- Growth mode (plays) ----
 
 /** A play as the tools return it: frontmatter, the exact body, and whether it is plain text. */
-function playPayload(p: { frontmatter: object; body: string; filePath: string }) {
-  const fm = p.frontmatter as { channel: string };
-  return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(fm.channel), filePath: p.filePath };
+async function playPayload(p: PlayRecord) {
+  return {
+    ...p.frontmatter,
+    body: p.body,
+    plainText: isPlainTextChannel(p.frontmatter.channel),
+    usual: await playUsual(p, PROJECT_DIR),
+    filePath: p.filePath,
+  };
 }
 
 server.registerTool(
@@ -1067,7 +1074,7 @@ server.registerTool(
     try {
       const p = await createPlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
-      return ok(playPayload(p));
+      return ok(await playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }
@@ -1085,7 +1092,7 @@ server.registerTool(
   },
   async ({ id }) => {
     try {
-      return ok(playPayload(await readPlayById(id, PROJECT_DIR)));
+      return ok(await playPayload(await readPlayById(id, PROJECT_DIR)));
     } catch (err) {
       return fail((err as Error).message);
     }
@@ -1112,7 +1119,7 @@ server.registerTool(
     try {
       const p = await writePlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
-      return ok(playPayload(p));
+      return ok(await playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }
@@ -1132,7 +1139,7 @@ server.registerTool(
     try {
       const p = await confirmPlay(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
-      return ok(playPayload(p));
+      return ok(await playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }
@@ -1157,7 +1164,7 @@ server.registerTool(
     try {
       const p = await recordPublish(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
-      return ok(playPayload(p));
+      return ok(await playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }
@@ -1183,7 +1190,7 @@ server.registerTool(
     try {
       const p = await recordResult(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
-      return ok(playPayload(p));
+      return ok(await playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }

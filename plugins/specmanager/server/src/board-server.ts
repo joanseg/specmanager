@@ -15,6 +15,7 @@ import {
   growthOverview,
   GrowthDocRecord,
   isPlainTextChannel,
+  playUsual,
   PlayRecord,
   readGrowthDocById,
   readPlayById,
@@ -81,8 +82,14 @@ function growthError(reply: FastifyReply, err: unknown): { error: string } {
 }
 
 /** A play as the board reads it: frontmatter, the exact body, and whether it is plain text. */
-function playPayload(p: PlayRecord) {
-  return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
+async function playPayload(p: PlayRecord, root: string) {
+  return {
+    ...p.frontmatter,
+    body: p.body,
+    plainText: isPlainTextChannel(p.frontmatter.channel),
+    usual: await playUsual(p, root),
+    filePath: p.filePath,
+  };
 }
 
 /** A growth doc as the board reads it: frontmatter, body and file path. */
@@ -437,7 +444,7 @@ export async function startBoardServer(opts: {
 
   app.get<{ Params: { id: string } }>("/api/growth/plays/:id", async (req, reply) => {
     try {
-      return playPayload(await readPlayById(req.params.id, root));
+      return playPayload(await readPlayById(req.params.id, root), root);
     } catch (err) {
       return growthError(reply, err);
     }
@@ -461,7 +468,7 @@ export async function startBoardServer(opts: {
         },
         root
       );
-      return playPayload(updated);
+      return playPayload(updated, root);
     } catch (err) {
       return growthError(reply, err);
     }
@@ -476,7 +483,7 @@ export async function startBoardServer(opts: {
         return { error: `status must be "approved" or "drafted", got ${JSON.stringify(status ?? null)}` };
       }
       try {
-        return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+        return playPayload(await setPlayApproval(req.params.id, status === "approved", root), root);
       } catch (err) {
         return growthError(reply, err);
       }
@@ -519,7 +526,7 @@ export async function startBoardServer(opts: {
       }
       try {
         const { created } = await setFeatureProduct(req.params.id, productId, root);
-        return { featureId: req.params.id, productId, created: created.map(playPayload) };
+        return { featureId: req.params.id, productId, created: await Promise.all(created.map((p) => playPayload(p, root))) };
       } catch (err) {
         return growthError(reply, err);
       }

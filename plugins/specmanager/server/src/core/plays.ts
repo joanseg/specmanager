@@ -41,7 +41,7 @@ export function isPlainTextChannel(channel: string): boolean {
   return !MARKDOWN_CHANNELS.has(channel);
 }
 
-/** The board's card view of one play; `usual` is filled by the measure rows. */
+/** The board's card view of one play. */
 export interface PlaySummary {
   id: string;
   title: string;
@@ -55,6 +55,38 @@ export interface PlaySummary {
   worked: boolean | null;
   measureDueAt: string | null;
   due: boolean;
+  usual: number | null;
+}
+
+function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+/**
+ * The channel's usual result for a play: the median of the same metric over the channel's
+ * earlier measured plays (same product). A measured play compares on its first metric against
+ * plays measured before it; any other play on the first metric of the channel's newest measured
+ * play. Null when fewer than two such plays exist.
+ */
+export function usualResult(play: PlayRecord, plays: PlayRecord[]): number | null {
+  const fm = play.frontmatter;
+  const measured = plays
+    .map((p) => p.frontmatter)
+    .filter((p) => p.id !== fm.id && p.channel === fm.channel && p.status === "measured" && p.result)
+    .filter((p) => !fm.result || Date.parse(p.result!.at) < Date.parse(fm.result.at))
+    .sort((a, b) => a.result!.at.localeCompare(b.result!.at));
+  const own = fm.result ?? measured.at(-1)?.result;
+  const metric = own ? Object.keys(own.metrics)[0] : undefined;
+  if (metric === undefined) return null;
+  const values = measured.map((p) => p.result!.metrics[metric]).filter((v): v is number => typeof v === "number");
+  return values.length < 2 ? null : median(values);
+}
+
+/** `usual` for one play, read against its product's plays. */
+export async function playUsual(play: PlayRecord, root = projectRoot()): Promise<number | null> {
+  return usualResult(play, await listPlays(play.frontmatter.productId, root));
 }
 
 /** Channels measured 30 days after publishing; every other channel at 7 days. */
@@ -75,7 +107,8 @@ export function isMeasureDue(play: PlayRecord, now = new Date()): boolean {
   return play.frontmatter.status === "published" && dueAt !== null && now.getTime() >= Date.parse(dueAt);
 }
 
-export function playSummary(play: PlayRecord, now = new Date()): PlaySummary {
+/** One play's card view; `plays` is its product's plays, for `usual`. */
+export function playSummary(play: PlayRecord, plays: PlayRecord[], now = new Date()): PlaySummary {
   const fm = play.frontmatter;
   return {
     id: fm.id,
@@ -90,6 +123,7 @@ export function playSummary(play: PlayRecord, now = new Date()): PlaySummary {
     worked: fm.result?.worked ?? null,
     measureDueAt: measureDueAt(play),
     due: isMeasureDue(play, now),
+    usual: usualResult(play, plays),
   };
 }
 
