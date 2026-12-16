@@ -415,6 +415,24 @@ export interface GrowthDocFull extends GrowthDocSummary {
 /** The `/specmanager-growth` steps the server can name as next. */
 export type GrowthStep = "init" | "publish" | "measure" | "draft" | "research" | "plays";
 
+export type GrowthArea = "analytics" | "seo" | "channels" | "connected" | "positioning";
+
+/** A profile check with result "gap", and the draft feature it became once handed off. */
+export interface GapSummary {
+  id: string;
+  area: GrowthArea;
+  label: string;
+  evidence: string;
+  featureId: string | null;
+  slug: string | null;
+}
+
+/** POST /api/products/:id/gaps/handoff: the draft features created, and the gaps already handed off. */
+export interface GapHandoffResult {
+  created: { id: string; slug: string; title: string }[];
+  skipped: { gapId: string; featureId: string }[];
+}
+
 export interface ProductSummary {
   id: string;
   slug: string;
@@ -432,6 +450,7 @@ export interface ProductSummary {
   channels: ChannelSummary[];
   plays: PlaySummary[];
   docs: GrowthDocSummary[];
+  gaps: GapSummary[];
   steps: GrowthStep[];
   nextStep: GrowthStep | null;
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };

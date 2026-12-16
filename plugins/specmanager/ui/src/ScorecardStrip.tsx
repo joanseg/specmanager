@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ChannelState, ChannelSummary, ProductSummary } from "./types";
+import { postGapHandoff } from "./api";
+import { ChannelState, ChannelSummary, GapSummary, GrowthArea, ProductSummary } from "./types";
 import { CHANNEL_STATES, channelLabel, daysSince, DOC_KIND_LABEL, presetRank, shortDate } from "./growthLabels";
 import Portfolio from "./Portfolio";
 
@@ -7,6 +8,7 @@ import Portfolio from "./Portfolio";
 type OpenDetail = { productId: string; key: string } | null;
 const MORE = "+more";
 const NOTES = "+notes";
+const GAPS = "+gaps";
 
 /** Three 7×4px pips; count and colour both carry the state. */
 export function Pips({ state }: { state: ChannelState }) {
@@ -227,6 +229,118 @@ function NotesDetail({ product, onOpenDoc }: { product: ProductSummary; onOpenDo
   );
 }
 
+/** The gaps chip beside the notes chip: opens the tracking gaps list in the detail row. */
+function GapsChip({ product, open, onToggle }: { product: ProductSummary; open: boolean; onToggle: () => void }) {
+  const n = product.gaps.length;
+  const text = `${product.title}: ${n} tracking ${n === 1 ? "gap" : "gaps"}`;
+  return (
+    <button
+      type="button"
+      className={`sc-notes sc-notes--gaps${open ? " sc-notes--open" : ""}`}
+      title={text}
+      aria-label={text}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      <span className="sc-notes__word">gaps </span>
+      {n}
+    </button>
+  );
+}
+
+const AREA_LABEL: Record<GrowthArea, string> = {
+  analytics: "Analytics",
+  seo: "SEO",
+  channels: "Channels",
+  connected: "Connected",
+  positioning: "Positioning",
+};
+
+/** What a hand-off left on its gap: the result line, kept for this session. */
+type GapOutcome = { ok: true; slug: string; featureId: string } | { ok: false; text: string };
+
+function GapRow({
+  gap,
+  outcome,
+  onHandOff,
+  onShowFeature,
+}: {
+  gap: GapSummary;
+  outcome: GapOutcome | undefined;
+  onHandOff: () => Promise<void>;
+  onShowFeature: (featureId: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const handedOff = outcome?.ok ? outcome : gap.featureId && gap.slug ? { slug: gap.slug, featureId: gap.featureId } : null;
+  const press = async (): Promise<void> => {
+    setBusy(true);
+    await onHandOff();
+    setBusy(false);
+  };
+  return (
+    <li className="gaps__row">
+      <span className="notes__kind">{AREA_LABEL[gap.area]}</span>
+      <span className="gaps__body">
+        <span className="notes__title">{gap.label}</span>
+        <small className="gaps__evidence">{gap.evidence}</small>
+      </span>
+      {handedOff ? (
+        <span className="handoff__result">
+          {outcome?.ok ? "Draft feature " : "Handed off to "}
+          <button
+            type="button"
+            className="link"
+            title="Show this feature on the Builder board"
+            onClick={() => onShowFeature(handedOff.featureId)}
+          >
+            {handedOff.slug}
+          </button>
+          {outcome?.ok && (
+            <>
+              {" "}· next <span className="mono">/specmanager-prd {handedOff.slug}</span>
+            </>
+          )}
+        </span>
+      ) : (
+        <button type="button" className="status-pill" disabled={busy} title="Create a draft feature for this gap" onClick={press}>
+          Hand off
+        </button>
+      )}
+      {outcome && !outcome.ok && <span className="handoff__result handoff__result--error gaps__error">{outcome.text}</span>}
+    </li>
+  );
+}
+
+/** Tracking gaps list (not drawn): each gap with its evidence, a hand-off button, then the result line. */
+function GapsDetail({ product, onShowFeature }: { product: ProductSummary; onShowFeature: (featureId: string) => void }) {
+  const [outcomes, setOutcomes] = useState<Record<string, GapOutcome>>({});
+  const handOff = (gapId: string) => async (): Promise<void> => {
+    try {
+      const res = await postGapHandoff(product.id, [gapId]);
+      const made = res.created[0];
+      const kept = res.skipped[0];
+      const outcome: GapOutcome = made
+        ? { ok: true, slug: made.slug, featureId: made.id }
+        : { ok: false, text: `Already handed off (${kept?.featureId ?? gapId})` };
+      setOutcomes((o) => ({ ...o, [gapId]: outcome }));
+    } catch (err) {
+      setOutcomes((o) => ({ ...o, [gapId]: { ok: false, text: `Not handed off: ${(err as Error).message}` } }));
+    }
+  };
+  return (
+    <div className="sc-detail">
+      <div className="sc-detail__head">
+        <b>{product.title} tracking gaps</b>
+      </div>
+      <ul className="notes">
+        {product.gaps.map((g) => (
+          <GapRow key={g.id} gap={g} outcome={outcomes[g.id]} onHandOff={handOff(g.id)} onShowFeature={onShowFeature} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function UnauditedTile({ product }: { product: ProductSummary }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
   return (
@@ -250,6 +364,7 @@ function ProductRow({
   onToggle,
   onFilter,
   onOpenDoc,
+  onShowFeature,
 }: {
   product: ProductSummary;
   focus: "all" | "on" | "off";
@@ -257,6 +372,7 @@ function ProductRow({
   onToggle: (key: string) => void;
   onFilter: (slug: string | null) => void;
   onOpenDoc: (docId: string) => void;
+  onShowFeature: (featureId: string) => void;
 }) {
   const { shown, folded } = splitChannels(product);
   const openChannel = shown.find((c) => c.id === openKey);
@@ -272,7 +388,10 @@ function ProductRow({
     ) : (
       <div className="sc-head">
         {productLabel}
-        <NotesChip product={product} open={openKey === NOTES} onToggle={() => onToggle(NOTES)} />
+        <span className="sc-chips">
+          <NotesChip product={product} open={openKey === NOTES} onToggle={() => onToggle(NOTES)} />
+          {product.gaps.length > 0 && <GapsChip product={product} open={openKey === GAPS} onToggle={() => onToggle(GAPS)} />}
+        </span>
       </div>
     );
   return (
@@ -305,6 +424,7 @@ function ProductRow({
     {openChannel && <ChannelDetail product={product} channel={openChannel} />}
     {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
     {openKey === NOTES && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
+    {openKey === GAPS && product.gaps.length > 0 && <GapsDetail product={product} onShowFeature={onShowFeature} />}
     </>
   );
 }
@@ -324,12 +444,13 @@ function Legend() {
   );
 }
 
-/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product (label, notes chip, tiles), or the Portfolio table. */
+/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product (label, notes and gaps chips, tiles), or the Portfolio table. */
 export default function ScorecardStrip({
   products,
   filter,
   onFilter,
   onOpenDoc,
+  onShowFeature,
 }: {
   products: ProductSummary[];
   /** Slug of the one product shown, or null for All. */
@@ -337,6 +458,8 @@ export default function ScorecardStrip({
   onFilter: (slug: string | null) => void;
   /** Opens a growth doc (a note, digest or voice) in its panel. */
   onOpenDoc: (docId: string) => void;
+  /** Jumps to a feature's Builder row (a handed-off gap). */
+  onShowFeature: (featureId: string) => void;
 }) {
   const [open, setOpen] = useState<OpenDetail>(null);
   const [portfolio, setPortfolio] = useState(false);
@@ -362,6 +485,7 @@ export default function ScorecardStrip({
       openKey={open?.productId === p.id ? open.key : null}
       onFilter={onFilter}
       onOpenDoc={onOpenDoc}
+      onShowFeature={onShowFeature}
       onToggle={(key) => toggle(p.id, key)}
     />
   ));

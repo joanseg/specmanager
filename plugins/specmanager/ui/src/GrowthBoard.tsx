@@ -136,7 +136,7 @@ export default function GrowthBoard({
   };
   return (
     <>
-      <ScorecardStrip products={products} filter={filter} onFilter={setFilter} onOpenDoc={onOpenDoc} />
+      <ScorecardStrip products={products} filter={filter} onFilter={setFilter} onOpenDoc={onOpenDoc} onShowFeature={onShowFeature} />
       <PendingStrip pending={pendingShips} products={products} onShowFeature={onShowFeature} />
       <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} titles={titles} onOpenPlay={onOpenPlay} />
     </>

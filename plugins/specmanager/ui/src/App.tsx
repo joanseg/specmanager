@@ -410,12 +410,13 @@ function parseEvidenceHash(hash: string): { featureId: string; phase: string } |
   }
 }
 
-/** The events that change what Growth mode shows; only these refetch `/api/products` (`feature.updated` moves the pending strip). */
+/** The events that change what Growth mode shows; only these refetch `/api/products` (`feature.updated` moves the pending strip, `feature.created` a handed-off gap). */
 const GROWTH_EVENTS = new Set<WsEvent["type"]>([
   "product.created",
   "growth.updated",
   "play.created",
   "play.updated",
+  "feature.created",
   "feature.updated",
 ]);
 

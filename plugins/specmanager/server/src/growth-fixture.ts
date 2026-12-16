@@ -2,8 +2,9 @@
 // 127.0.0.1:4398 for the reviewer's UI check (plan row 2.22).
 //
 // Four boards: the main one (two audited products, Pesso and SpecManager, plus one with no
-// audit yet, plays in the columns and two shipped features waiting for a product), one with a
-// single product right after init, one with no product, and one with six waiting features. Prints one URL per state with what to press. Serves until Ctrl-C, then
+// audit yet, plays in the columns, three Pesso tracking gaps and two shipped features waiting
+// for a product), one with a single product right after init, one with no product, and one with
+// six waiting features. Prints one URL per state with what to press. Serves until Ctrl-C, then
 // deletes the tmp projects.
 //
 // Usage: node dist/growth-fixture.js
@@ -46,7 +47,25 @@ function channel(id: string, o: Partial<ScorecardChannel> = {}): ScorecardChanne
 /** Channels with no presence at all, so the strip folds them into the dashed missing tile. */
 const missing = (...ids: string[]): ScorecardChannel[] => ids.map((id) => channel(id, { url: null }));
 
-async function seedPesso(root: string): Promise<string> {
+const check = (id: string, label: string, result: "ok" | "gap", evidence: string) => ({ id, label, result, evidence });
+
+/** Pesso's audit areas on the main board: three tracking gaps for the gaps list, one ok check. */
+const PESSO_AREAS = {
+  analytics: {
+    summary: "PostHog is set up; no sign-up or activation event is sent.",
+    checks: [
+      check("analytics.sdk", "Analytics SDK", "ok", "src/app/providers.tsx"),
+      check("analytics.signup-event", "Send a sign-up event", "gap", "No sign-up capture in src/app/api/welcome/route.ts"),
+      check("analytics.activation-event", "Send an activation event", "gap", "No first-send capture in src/lib/send.ts"),
+    ],
+  },
+  seo: {
+    summary: "Titles and meta are set; there is no sitemap.",
+    checks: [check("seo.sitemap", "Publish a sitemap", "gap", "https://pesso.xyz/sitemap.xml returns 404")],
+  },
+};
+
+async function seedPesso(root: string, withGaps = false): Promise<string> {
   const p = await createProduct({ title: "Pesso", site: "https://pesso.xyz", repos: [], code: "PES" }, root);
   await writeGrowthProfile(
     {
@@ -54,6 +73,7 @@ async function seedPesso(root: string): Promise<string> {
       profile: {
         audience: "People in the US who send money to family abroad.",
         pitch: "Send dollars to anyone with an email address.",
+        ...(withGaps ? { areas: PESSO_AREAS } : {}),
         recommendations: [
           { channel: "short-video", reason: "Short clips show the send flow in seconds." },
           { channel: "seo", reason: "People search for a way to send dollars home, and the landing page answers that search." },
@@ -296,7 +316,7 @@ async function main(): Promise<void> {
   const manyRoot = await project(base, "growth-fixture-pending");
   process.env.SPECMANAGER_PROJECT_DIR = mainRoot;
 
-  const pesso = await seedPesso(mainRoot);
+  const pesso = await seedPesso(mainRoot, true);
   const sm = await seedSpecManager(mainRoot);
   await createProduct({ title: "Field Notes", site: "https://fieldnotes.example", repos: [], code: "FN" }, mainRoot);
   const ids = await seedPlays(pesso, sm, mainRoot);
@@ -354,6 +374,9 @@ async function main(): Promise<void> {
       `no mockup; open "Research, week 50", edit, run: curl -s -X PUT -H 'content-type: application/json' -d '{"body":"Changed on disk"}' ${board.url}/api/growth/docs/${note} ; then Save`,
     ],
     ["portfolio", g, "no mockup; press Portfolio, left of All: one row per product, one column per channel"],
+    ["gaps-list", g, 'no mockup; press the dashed "gaps 3" chip under the Pesso label'],
+    ["gap-handed-off", g, 'no mockup; in the gaps list press Hand off on "Send a sign-up event": the row names the draft feature'],
+    ["builder-origin-chip", `${board.url}/#builder`, 'no mockup; after the hand-off, the "from Pesso tracking gap" chip on the "Send a sign-up event" row'],
     ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
     ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
     ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],
@@ -362,7 +385,7 @@ async function main(): Promise<void> {
 
   console.log(`tmp projects: ${base}`);
   console.log(`board: ${board.url}${board.port === PORT ? "" : ` (port ${PORT} was taken)`}`);
-  for (const [state, url, how] of states) console.log(`  ${state.padEnd(18)} ${url}  ${how}`);
+  for (const [state, url, how] of states) console.log(`  ${state.padEnd(25)} ${url}  ${how}`);
   console.log("Ctrl-C to stop.");
 
   const stop = async (): Promise<void> => {

@@ -2990,9 +2990,19 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .notes__date { font-family: var(--font-mono); font-size: 0.64rem; color: var(--on-surface-variant); white-space: nowrap; }
 .notes__next { margin-top: 0.5rem !important; font-size: 0.8rem; }
 .notes__cmd { font-family: var(--font-mono); font-size: 0.72rem; overflow-wrap: anywhere; text-align: left; }
+/* Gaps chip beside the notes chip, dashed like a missing tile, and the tracking gaps list (not drawn). */
+.sc-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 0.5rem; }
+.sc-chips .sc-notes { margin-left: 0; }
+.sc-notes--gaps { border-style: dashed; }
+.gaps__row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 0.3rem 0.45rem; }
+.gaps__body { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gaps__body .notes__title { flex: none; }
+.gaps__evidence { font-family: var(--font-mono); font-size: 0.64rem; color: var(--on-surface-variant); overflow-wrap: anywhere; }
+.gaps__row .handoff__result { margin-bottom: 0; }
+.gaps__error { flex-basis: 100%; }
 @media (max-width: 1024px) {
   .sc-head { flex-basis: 3.4rem; }
-  .sc-notes { margin-left: 0.2rem; }
+  .sc-chips { margin-left: 0.2rem; }
   .sc-notes__word { display: none; }
 }
 @media (max-width: 700px) {

@@ -2,6 +2,7 @@ import {
   Board,
   DocFull,
   DocStatus,
+  GapHandoffResult,
   GateResult,
   GrowthDocFull,
   GrowthOverview,
@@ -272,6 +273,17 @@ export async function setFeatureProduct(featureId: string, productId: string | n
   });
   if (!res.ok) throw new Error(await errorOf(res));
   return (await res.json()) as FeatureProductResult;
+}
+
+/** Hand off a product's tracking gaps: one draft feature per gap not handed off yet. */
+export async function postGapHandoff(productId: string, gapIds: string[]): Promise<GapHandoffResult> {
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}/gaps/handoff`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ gapIds }),
+  });
+  if (!res.ok) throw new Error(await errorOf(res));
+  return (await res.json()) as GapHandoffResult;
 }
 
 export function openWebSocket(onEvent: (event: WsEvent) => void): () => void {
