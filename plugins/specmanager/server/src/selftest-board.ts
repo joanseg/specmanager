@@ -380,6 +380,58 @@ async function shipChecks(board: BoardServer, root: string): Promise<void> {
   assert(absent.status === 400, "POST /api/features/:id/product without productId → 400");
 }
 
+/**
+ * Gap handoff route: a picked gap becomes a draft feature with a growth origin, a second pick is
+ * skipped, gaps[] names the feature, and bad input is 400 or 404.
+ */
+async function gapChecks(board: BoardServer, root: string): Promise<void> {
+  const api = board.url;
+  type Handoff = { created: Array<{ id: string; currentStage: string; origin?: Record<string, unknown> }>; skipped: Array<{ gapId: string; featureId: string }> };
+  type Overview = { products: Array<{ gaps: Array<{ id: string; featureId: string | null }> }> };
+  const p = await createProduct({ title: "Gap Co", site: "https://gap.example", repos: [] }, root);
+  const { profile } = await writeGrowthProfile(
+    {
+      productId: p.id,
+      profile: {
+        recommendations: [{ channel: "x", reason: "a" }, { channel: "blog", reason: "b" }],
+        areas: {
+          analytics: { summary: "", checks: [{ id: "no-conversion-events", label: "Track sign-ups", result: "gap", evidence: "no events" }] },
+          seo: { summary: "", checks: [{ id: "sitemap", label: "Sitemap", result: "ok", evidence: "present" }] },
+          channels: { summary: "", checks: [] },
+          connected: { summary: "", checks: [] },
+          positioning: { summary: "", checks: [] },
+        },
+      },
+    },
+    root
+  );
+  const url = `${api}/api/products/${p.id}/gaps/handoff`;
+  const first = await call<Handoff>(url, "POST", { gapIds: ["no-conversion-events"] });
+  const made = first.json.created[0];
+  assert(
+    first.status === 200 && first.json.created.length === 1 && made?.currentStage === "prd" &&
+      made.origin?.productId === p.id && made.origin.gapId === "no-conversion-events" &&
+      made.origin.item === "Track sign-ups" && made.origin.profileVersion === profile.version,
+    "POST /api/products/:id/gaps/handoff creates a draft feature with a growth origin"
+  );
+  const again = await call<Handoff>(url, "POST", { gapIds: ["no-conversion-events"] });
+  assert(
+    again.status === 200 && again.json.created.length === 0 && again.json.skipped[0]?.featureId === made?.id,
+    "a second gap handoff is skipped with the existing feature"
+  );
+  const overview = await call<Overview>(`${api}/api/products?productId=${p.id}`);
+  const gaps = overview.json.products[0]?.gaps ?? [];
+  assert(
+    gaps.length === 1 && gaps[0]!.id === "no-conversion-events" && gaps[0]!.featureId === made?.id,
+    "GET /api/products lists the gap with the feature it became (an ok check is not a gap)"
+  );
+  assert((await call<{ error: string }>(url, "POST", { gapIds: ["sitemap"] })).status === 400, "handing off a check that is not a gap → 400");
+  assert((await call<{ error: string }>(url, "POST", { gapIds: [] })).status === 400, "gap handoff with no gapIds → 400");
+  assert((await call<{ error: string }>(url, "POST", {})).status === 400, "gap handoff without gapIds → 400");
+  const unknown = await call<{ error: string }>(`${api}/api/products/product-nope/gaps/handoff`, "POST", { gapIds: ["x"] });
+  assert(unknown.status === 404, "gap handoff on an unknown product → 404");
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** Raw GET that sends `rawPath` byte-for-byte (fetch would normalise `..`). */
@@ -953,6 +1005,7 @@ async function main(): Promise<void> {
     await evidenceChecks(board, port, root);
     await growthChecks(board, root);
     await shipChecks(board, root);
+    await gapChecks(board, root);
 
     console.log("\nPhase 2 board-server assertions passed.");
     console.log(`Inspect the tmp project at: ${root}`);

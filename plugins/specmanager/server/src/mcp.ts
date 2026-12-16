@@ -72,6 +72,7 @@ import {
   readGrowthDocById,
   writeGrowthDoc,
   setFeatureProduct,
+  handoffGrowthGaps,
   GROWTH_DOC_KIND,
   AuditAreaSchema,
   ScorecardChannelSchema,
@@ -1285,6 +1286,26 @@ server.registerTool(
       const { created } = await setFeatureProduct(featureId, productId, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok({ featureId, productId, created: created.map(playPayload) });
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "handoff_growth_gaps",
+  {
+    title: "Hand off growth tracking gaps to Builder",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Create one draft Builder feature per picked tracking gap of a product (a profile check with result gap; its id is the check id), recording origin { productId, gapId, item, profileVersion } on each. Idempotent per product and gap: an already handed-off gap is returned as skipped with its feature. An id that is not a current gap fails the whole call. The feature then follows /specmanager-prd. No growth tool posts or approves anything.",
+    inputSchema: z.object({ productId: z.string(), gapIds: z.array(z.string()).min(1) }),
+  },
+  async ({ productId, gapIds }) => {
+    try {
+      const result = await handoffGrowthGaps({ productId, gapIds }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(result);
     } catch (err) {
       return fail((err as Error).message);
     }

@@ -79,6 +79,7 @@ async function main(): Promise<void> {
     "create_study",
     "create_task",
     "get_spec_slice",
+    "handoff_growth_gaps",
     "handoff_study_items",
     "link_documents",
     "list_documents",

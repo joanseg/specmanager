@@ -14,6 +14,7 @@ import {
   createStudy,
   growthOverview,
   GrowthDocRecord,
+  handoffGrowthGaps,
   isPlainTextChannel,
   playUsual,
   PlayRecord,
@@ -527,6 +528,23 @@ export async function startBoardServer(opts: {
       try {
         const { created } = await setFeatureProduct(req.params.id, productId, root);
         return { featureId: req.params.id, productId, created: await Promise.all(created.map((p) => playPayload(p, root))) };
+      } catch (err) {
+        return growthError(reply, err);
+      }
+    }
+  );
+
+  // Tracking gaps: one draft feature per picked gap, idempotent per product and gap.
+  app.post<{ Params: { id: string }; Body: { gapIds?: string[] } }>(
+    "/api/products/:id/gaps/handoff",
+    async (req, reply) => {
+      const gapIds = req.body?.gapIds;
+      if (!Array.isArray(gapIds) || gapIds.length === 0 || !gapIds.every((g) => typeof g === "string")) {
+        reply.code(400);
+        return { error: "gapIds must be a non-empty array of gap ids" };
+      }
+      try {
+        return await handoffGrowthGaps({ productId: req.params.id, gapIds }, root);
       } catch (err) {
         return growthError(reply, err);
       }
