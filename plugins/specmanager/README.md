@@ -48,7 +48,8 @@ Init also helps you set up:
 | `/specmanager:specmanager-board` | Opens the board in your browser. |
 | `/specmanager:specmanager-research` | Runs one step of a research study (brief, market, Docs, research plan, marketing plan, findings, strategy, handoff), starting the study if needed. |
 | `/specmanager:specmanager-research-loop` | Asks all its questions up front, then drafts the brief, market research, Docs, research plan and marketing plan in one go. Approves nothing and stops before findings. |
-| `/specmanager:specmanager-growth` | Growth mode. This release has `init` only: starts a product and audits it. |
+| `/specmanager:specmanager-growth` | Runs one Growth mode step for a product: `init` starts and audits it; `research`, `plays` and `draft` write a niche note, idea cards and drafts. |
+| `/specmanager:specmanager-growth-loop` | Asks all its questions up front, then researches the niche, creates idea cards and drafts them in one go. Approves, posts and measures nothing; stops at drafts. |
 
 ## Researcher mode
 
@@ -59,6 +60,8 @@ The board's **Researcher** toggle shows research studies: work done before a fea
 Growth mode tracks how a product gets found and used. Each product is one folder under `.claude/specs/growth/<product>/`, so a project can hold several. `/specmanager:specmanager-growth init` asks for the product's name, repos and live site, then has the `marketer` agent audit it: analytics, SEO, channels, connected tools and positioning, each check with its evidence. The result is a scorecard with two or three recommendations. Each channel is in one of four states: missing (no page), present (a page, no recent post), connected (a connector in your session) or active (a dated post in the last 30 days). It asks for no credentials and posts nothing.
 
 The board's **Growth** toggle shows one scorecard row per product, with a tile per channel giving its state, its number and whether it is recommended, and the product's plays (one post or page each) in five columns: Ideas, Drafted, Approved, Published and Measured. Press a product's label to show only that product. Open a card to edit its text, approve it, or send it back to draft. Social channels get a plain text box, so the text is saved exactly as typed. Approving a play posts nothing.
+
+`/specmanager:specmanager-growth-loop <product>` runs the next steps in one go: it researches what works in the product's niche and what its competitors post, writes a dated research note, turns it into idea cards and drafts each one for its channel. It asks every question first, reviews the drafts, and stops at drafts for you to approve on the board. The same steps run one at a time with `/specmanager:specmanager-growth <product> research`, `plays` and `draft`. A product's notes open from the chip under its label on the board, where you can edit them.
 
 ## Examples
 
@@ -79,7 +82,7 @@ The board's **Growth** toggle shows one scorecard row per product, with a tile p
 - **Opens your browser.** The board command launches your default browser at the board's address through the system opener (`open`, `xdg-open` or `cmd /c start`).
 - **Keeps small state files.** A pidfile with the board's process id, in the plugin's data directory (or the system temporary directory if there is none). Under the git-ignored `.claude/specs/.cache/`: `active-build.json`, naming the build in flight; `stop-gate/`, the hook's retry counter; and `test-accounts/<id>.env`, a test login you give during a build, kept readable only by you so the reviewer can sign in to check the UI. Delete the file to revoke it.
 - **Sends no data on its own.** The plugin makes no model or API calls of its own and has no telemetry or analytics. Its only network use is the npm registry at install and the board on the loopback address; the board loads nothing from the internet. Drafting and building run in your own Claude session, where the architecture agent may use the session's web tools to look up public library documentation, the research agent to research the market, and the designer to read reference URLs you gave it. Plugins you pick during init are installed by Claude in your session with the `claude` CLI, not by the plugin's server.
-- **Reads a product's public pages in Growth mode.** The growth agent reads the product's live site and its public channel pages with your session's own web tools, under your permissions. It asks for no credentials and posts nothing. The plugin's server makes no network call; the audit is saved under `.claude/specs/growth/`.
+- **Reads a product's public pages and researches its niche in Growth mode.** The growth agent reads the product's live site and its public channel pages, and searches the web for what works in the product's niche and what its competitors post, with your session's own web tools, under your permissions. It asks for no credentials and posts nothing. The plugin's server makes no network call; the audit is saved under `.claude/specs/growth/`.
 - **Can open one GitHub issue, only if you choose to.** After a feature's last phase, the build command may offer to send that feature's SpecManager lessons to the plugin's repository as one issue. Paths, names, URLs and emails are stripped first, you see the exact text, and nothing is sent unless you pick **Preview and send**. Claude sends it in your session with your own `gh` login (`gh issue list` to skip duplicates, then `gh issue create`); the plugin's server makes no network call. Declining, or having no `gh`, keeps the lessons in your walkthroughs.
 
 ## Troubleshooting
