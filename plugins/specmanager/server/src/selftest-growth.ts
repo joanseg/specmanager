@@ -16,7 +16,9 @@
 // (zero products, the only product, growthProduct, lesson repo tags, the pending list, null, a
 // re-approved walkthrough, the only phase's walkthrough, an unaudited product, a deleted product);
 // the publish consent chain (every confirmPlay and recordPublish refusal, the exact body, the
-// unrecorded count, manual and connector records, the frozen body, `active` after a publish).
+// unrecorded count, manual and connector records, the frozen body, `active` after a publish);
+// results (the published gate, stored fields, `usual`, a scorecard refresh appending `history`,
+// research next after a result).
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -28,6 +30,8 @@ import {
   CONFIRM_TTL_MS,
   confirmPlay,
   recordPublish,
+  recordResult,
+  playUsual,
   createDocument,
   createTask,
   growthPendingFile,
@@ -320,6 +324,7 @@ async function main(): Promise<void> {
   await docChecks(root);
   await stepChecks(root);
   await consentChecks(root);
+  await resultChecks(root);
   await shipChecks();
 
   await fs.rm(root, { recursive: true, force: true });
@@ -588,6 +593,96 @@ async function consentChecks(root: string): Promise<void> {
     "only an approved",
     "recordPublish after an edit refused"
   );
+}
+
+/**
+ * 16. Results: the published gate, the stored fields, `usual` (median of the channel's earlier
+ * measured plays for one metric, null under two), a scorecard refresh that appends `history`,
+ * and research as the next step after a result.
+ */
+async function resultChecks(root: string): Promise<void> {
+  const p = await createProduct({ title: "Result Co", site: "https://result.example", repos: [], code: "RC" }, root);
+  const metric = (value: number) => ({ label: "likes", value, asOf: new Date().toISOString(), source: "x analytics" });
+  await writeGrowthProfile(
+    {
+      productId: p.id,
+      profile: { recommendations: recs("x", "blog") },
+      scorecard: { channels: [channel("x", { metric: metric(50) }), channel("blog")] },
+    },
+    root
+  );
+  await createGrowthDoc({ productId: p.id, kind: "research", title: "What works" }, root);
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const publish = async (title: string, channelId = "x") => {
+    const play = await createPlay({ productId: p.id, title, channel: channelId, hook: "h", body: `${title} text` }, root);
+    const ok = await setPlayApproval(play.frontmatter.id, true, root);
+    await confirmPlay({ id: play.frontmatter.id, baseVersion: ok.frontmatter.version }, root);
+    return recordPublish({ id: play.frontmatter.id, via: "manual", url: `https://x.example/${play.frontmatter.id}` }, root);
+  };
+  const usualOf = async (id: string) => (await growthOverview(p.id, root)).products[0]!.plays.find((x) => x.id === id)!.usual;
+  const good = { metrics: { likes: 10 }, source: "x analytics", worked: true };
+
+  // The gate: only a published play takes a result.
+  const draft = await createPlay({ productId: p.id, title: "Draft", channel: "x", hook: "h", body: "t" }, root);
+  await rejects(() => recordResult({ id: draft.frontmatter.id, ...good }, root), "only a published play", "recordResult on a drafted play refused");
+  await setPlayApproval(draft.frontmatter.id, true, root);
+  await rejects(() => recordResult({ id: draft.frontmatter.id, ...good }, root), "only a published play", "recordResult on an approved play refused");
+  await rejects(() => recordResult({ id: `play-${p.slug}-nope`, ...good }, root), "not found", "recordResult on an unknown play refused");
+
+  const first = await publish("First");
+  const id1 = first.frontmatter.id;
+  assert((await usualOf(id1)) === null, "a published play with no measured plays on its channel has usual null");
+  await rejects(() => recordResult({ id: id1, ...good, metrics: {} }, root), "at least one metric", "a result with no metrics refused");
+  await rejects(() => recordResult({ id: id1, ...good, metrics: { likes: Number.NaN } }, root), "finite number", "a non-finite metric refused");
+  await rejects(() => recordResult({ id: id1, ...good, source: "  " }, root), "source", "a result without a source refused");
+  assert((await readPlayById(id1, root)).frontmatter.status === "published", "refused results leave the play published");
+
+  // Stored fields.
+  const measured = await recordResult({ id: id1, metrics: { likes: 10, replies: 2 }, source: "x analytics", worked: true, note: "Above usual" }, root);
+  const r = measured.frontmatter.result!;
+  assert(measured.frontmatter.status === "measured" && measured.frontmatter.version === first.frontmatter.version + 1, "recordResult moves the play to measured and bumps the version");
+  assert(
+    r.metrics.likes === 10 && r.metrics.replies === 2 && r.source === "x analytics" && r.worked === true && r.note === "Above usual" && typeof r.at === "string",
+    "the result stores metrics, source, the worked mark, the note and its time"
+  );
+  assert((await readPlayById(id1, root)).body === "First text", "the measured body is the published text");
+  await rejects(() => writePlay({ id: id1, body: "rewrite" }, root), "record of what was posted", "a measured play's body is frozen");
+  await rejects(() => recordResult({ id: id1, ...good }, root), "is measured", "a second result on a measured play refused");
+  const card = (await growthOverview(p.id, root)).products[0]!.plays.find((x) => x.id === id1)!;
+  assert(card.status === "measured" && card.worked === true && card.usual === null, "the card carries measured, worked and usual null for the first result");
+
+  // usual: median of the same metric over the channel's earlier measured plays; null under two.
+  await tick();
+  const second = await publish("Second");
+  await recordResult({ id: second.frontmatter.id, metrics: { likes: 30 }, source: "x analytics", worked: false }, root);
+  assert((await usualOf(second.frontmatter.id)) === null, "one earlier measured play → usual null");
+  await tick();
+  const third = await publish("Third");
+  assert((await usualOf(third.frontmatter.id)) === 20, "a published play's usual is the median of two earlier results (10, 30 → 20)");
+  await recordResult({ id: third.frontmatter.id, metrics: { likes: 50 }, source: "x analytics", worked: true }, root);
+  assert((await usualOf(third.frontmatter.id)) === 20, "a measured play's usual counts only plays measured before it");
+  const fourth = await publish("Fourth");
+  assert((await usualOf(fourth.frontmatter.id)) === 30, "the median of three results is the middle one (10, 30, 50 → 30)");
+  assert((await playUsual(await readPlayById(fourth.frontmatter.id, root), root)) === 30, "playUsual (the play payload) agrees with the card");
+  const blogPost = await publish("Blog", "blog");
+  assert((await usualOf(blogPost.frontmatter.id)) === null, "another channel's results do not count");
+  await tick();
+  await recordResult({ id: fourth.frontmatter.id, metrics: { views: 900 }, source: "x analytics", worked: true }, root);
+  assert((await usualOf(fourth.frontmatter.id)) === null, "a metric no earlier play measured → usual null");
+
+  // A scorecard refresh appends the previous numbers to history.
+  const before = await readScorecard(p.id, root);
+  await writeGrowthProfile({ productId: p.id, scorecard: { channels: [channel("x", { metric: metric(80) }), channel("blog")] } }, root);
+  const after = await readScorecard(p.id, root);
+  assert(
+    after.history.length === before.history.length + 1 && after.history.at(-1)!.values.x === 50 && after.channels[0]!.metric?.value === 80,
+    "a scorecard refresh after measuring appends the previous number to history"
+  );
+
+  // A result newer than the newest research note makes research the next step.
+  await setPlayApproval(draft.frontmatter.id, false, root);
+  const s = await stepsOf(p.id, root);
+  assert(s.next === "research" && s.summary.nextStep === "research", "research is the next step after a result");
 }
 
 /** Rewrite a play's frontmatter by hand, for states whose core rows land later (publish, result). */
