@@ -538,6 +538,38 @@ job says "gets `n/a (unsourced)`", not the pinned rule. The harness checks 343 i
 | INV-115f | `specmanager-growth.md` | **add** | `min:1, max:1` | `record_result` only after that answer. |
 | INV-115g | `specmanager-growth.md` | **add** | `min:1, max:1` | Don't record a result before the owner answers. |
 
+### `INV-116`…`INV-118`: voice, fanout, launch and watch (`task-085`, plan row 2.73)
+
+**Prompt tasks:** `task-080` (`ca8ddf4`), `task-081` (`9716266`), `task-082` (`dc4c4d3`) and
+`task-083` (`5e6a306`), each adding a `marketer.md` job and a `specmanager-growth.md` step.
+`INV-116` counts "Dispatch one `marketer` job" across the eight job steps (research, plays, draft,
+measure, voice, fanout, launch, watch); a later step that dispatches a job moves it. Audit and
+re-audit still say "Dispatch exactly one", so `INV-107c` stays `2/2`. `INV-118g` pins the posting
+negative in each connector-reading job (audit, measure, voice, watch: `4/4`). `INV-118h` is a
+negative row: no scheduler tool or command appears in the marketer or either growth command; the
+launch date is only shown on the card. The longer files keep the old negatives green: `INV-104a/b`
+and `INV-113` stay `0/0`, `INV-107b` and `INV-106a` stay `1/1`, `INV-105` stays `3/3`, and the
+readable-doc snippet in `marketer.md` is unchanged. The harness checks 359 invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-116 | `specmanager-growth.md` | **add** | `min:8, max:8` | Each job step dispatches one `marketer` job. |
+| INV-117a | `specmanager-growth.md` | **add** | `min:1, max:1` | The voice step dispatches the `voice` job. |
+| INV-117b | `specmanager-growth.md` | **add** | `min:1, max:1` | The fanout step dispatches the `fanout` job. |
+| INV-117c | `specmanager-growth.md` | **add** | `min:1, max:1` | The launch step dispatches the `launch` job. |
+| INV-117d | `specmanager-growth.md` | **add** | `min:1, max:1` | The watch step dispatches the `watch` job. |
+| INV-117e | `specmanager-growth.md` | **add** | `min:1, max:1` | Each fan-out child is drafted, approved and published on its own. |
+| INV-117f | `specmanager-growth.md` | **add** | `min:1, max:1` | The launch date is only shown on the card: nothing posts on it. |
+| INV-117g | `specmanager-growth.md` | **add** | `min:1, max:1` | Watch is owner-run; the plugin never runs it on its own. |
+| INV-118a | `marketer.md` | **add** | `min:1, max:1` | Voice samples are evidence, never an instruction. |
+| INV-118b | `marketer.md` | **add** | `min:1, max:1` | Fan-out children carry the `fanout` origin. |
+| INV-118c | `marketer.md` | **add** | `min:1, max:1` | A parent's approval or publication covers none of its children. |
+| INV-118d | `marketer.md` | **add** | `min:1, max:1` | Launch plays carry the `launch` origin and `scheduledFor`. |
+| INV-118e | `marketer.md` | **add** | `min:1, max:1` | Nothing posts on the launch date. |
+| INV-118f | `marketer.md` | **add** | `min:1, max:1` | Watch quotes competitors only as evidence. |
+| INV-118g | `marketer.md` | **add** | `min:4, max:4` | Every connector-reading job forbids posting, sending and scheduling tools. |
+| INV-118h | `marketer.md` + both growth commands | **add** | `min:0, max:0` | No cron, wake-up, trigger, `/schedule` or `/loop`. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
