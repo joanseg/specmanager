@@ -63,6 +63,10 @@ import {
   writePlay,
   isPlainTextChannel,
   PlayOriginSchema,
+  createGrowthDoc,
+  readGrowthDocById,
+  writeGrowthDoc,
+  GROWTH_DOC_KIND,
   AuditAreaSchema,
   ScorecardChannelSchema,
   listLessons,
@@ -1105,6 +1109,80 @@ server.registerTool(
       const p = await writePlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(playPayload(p));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+// ---- Growth mode (docs) ----
+
+/** A growth doc as the tools return it: frontmatter, body and file path. */
+function growthDocPayload(d: { frontmatter: object; body: string; filePath: string }) {
+  return { ...d.frontmatter, body: d.body, filePath: d.filePath };
+}
+
+server.registerTool(
+  "create_growth_doc",
+  {
+    title: "Create a growth doc",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Create a dated growth doc for an audited product: kind research, competitors or ai-visibility writes growth/<product>/notes/<yyyy-mm-dd>-<kind>.md; kind digest writes digests/<yyyy-mm-dd>.md. The id is gdoc-<product-slug>-<file-stem>. Growth docs have no status and are never approved. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+      productId: z.string(),
+      kind: GROWTH_DOC_KIND,
+      title: z.string().min(1),
+      body: z.string().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const d = await createGrowthDoc({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(growthDocPayload(d));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "read_growth_doc",
+  {
+    title: "Read a growth doc",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Read one growth doc by id (gdoc-<product-slug>-<file-stem>): frontmatter (kind, title, version) and body.",
+    inputSchema: z.object({ id: z.string() }),
+  },
+  async ({ id }) => {
+    try {
+      return ok(growthDocPayload(await readGrowthDocById(id, PROJECT_DIR)));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "write_growth_doc",
+  {
+    title: "Write a growth doc",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    description:
+      "Update a growth doc's body or title in place; bumps version. Pass baseVersion (the version you read) for optimistic concurrency. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+      id: z.string(),
+      body: z.string().optional(),
+      title: z.string().min(1).optional(),
+      baseVersion: z.number().int().nonnegative().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const d = await writeGrowthDoc({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(growthDocPayload(d));
     } catch (err) {
       return fail((err as Error).message);
     }
