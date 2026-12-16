@@ -265,6 +265,10 @@ export const PlayOriginSchema = z.discriminatedUnion("kind", [
 ]);
 export type PlayOrigin = z.infer<typeof PlayOriginSchema>;
 
+// One `growth/pending.json` entry: a shipped feature waiting for a product.
+export const PendingShipSchema = z.object({ featureId: z.string(), walkthroughId: z.string(), at: z.string() });
+export type PendingShip = z.infer<typeof PendingShipSchema>;
+
 // A stamp tying a status to the exact text: SHA-256 of the body as stored.
 export const PlayStampSchema = z.object({
   at: z.string(),

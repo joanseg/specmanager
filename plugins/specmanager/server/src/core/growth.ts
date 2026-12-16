@@ -6,6 +6,8 @@ import {
   GrowthDocFrontmatterSchema,
   GrowthDocKind,
   GrowthDocRecord,
+  PendingShip,
+  PendingShipSchema,
   PlayRecord,
   ProductProfile,
   ProductProfileSchema,
@@ -22,7 +24,7 @@ import {
   projectRoot,
 } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
-import { ensureSpecsRoot, uniqueSlug } from "./features.js";
+import { ensureSpecsRoot, listFeatures, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
 import { readDoc, writeDoc } from "./frontmatter.js";
 import { hasBody, isMeasureDue, listPlays, playSummary, PlaySummary } from "./plays.js";
@@ -196,9 +198,14 @@ export interface ProductSummary extends ProductProfile {
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
 }
 
+/** A pending ship as the board shows it: the entry plus the feature's title. */
+export interface PendingShipSummary extends PendingShip {
+  title: string;
+}
+
 export interface GrowthOverview {
   products: ProductSummary[];
-  pendingShips: unknown[];
+  pendingShips: PendingShipSummary[];
 }
 
 /** Read a product's profile, scorecard, plays and docs into one state. */
@@ -282,12 +289,50 @@ export function summarizeProduct(state: ProductState, now = new Date()): Product
   };
 }
 
-/** Every product (or one, by id) summarised; `pendingShips` fills in phase `ship`. */
+/** `growth/pending.json` entries, oldest first; a missing file is an empty list. */
+export async function readPendingShips(root = projectRoot()): Promise<PendingShip[]> {
+  const raw = await fs.readFile(growthPendingFile(root), "utf8").catch(() => null);
+  if (raw === null) return [];
+  return PendingShipSchema.array().parse(JSON.parse(raw));
+}
+
+async function writePendingShips(entries: PendingShip[], root: string): Promise<void> {
+  await fs.mkdir(growthDir(root), { recursive: true });
+  await fs.writeFile(growthPendingFile(root), JSON.stringify(entries, null, 2), "utf8");
+}
+
+/** Queue a shipped feature for a product; one entry per feature, the first `at` kept. */
+export async function addPendingShip(featureId: string, walkthroughId: string, root = projectRoot()): Promise<void> {
+  const entries = await readPendingShips(root);
+  if (entries.some((e) => e.featureId === featureId)) return;
+  await writePendingShips([...entries, { featureId, walkthroughId, at: nowIso() }], root);
+  events.emit({ type: "feature.updated", featureId });
+}
+
+/** Drop a feature's pending entry; true when there was one. */
+export async function removePendingShip(featureId: string, root = projectRoot()): Promise<boolean> {
+  const entries = await readPendingShips(root);
+  const rest = entries.filter((e) => e.featureId !== featureId);
+  if (rest.length === entries.length) return false;
+  await writePendingShips(rest, root);
+  events.emit({ type: "feature.updated", featureId });
+  return true;
+}
+
+/** Every product (or one, by id) summarised, plus the shipped features waiting for a product. */
 export async function growthOverview(productId?: string, root = projectRoot()): Promise<GrowthOverview> {
   const ids = productId ? [productId] : (await listProducts(root)).map((p) => p.id);
   const products: ProductSummary[] = [];
   for (const id of ids) products.push(summarizeProduct(await readProductState(id, root)));
-  return { products, pendingShips: [] };
+  return { products, pendingShips: await pendingShipSummaries(root) };
+}
+
+/** Pending entries with their feature titles; an entry whose feature is gone is left out. */
+async function pendingShipSummaries(root: string): Promise<PendingShipSummary[]> {
+  const entries = await readPendingShips(root);
+  if (entries.length === 0) return [];
+  const titles = new Map((await listFeatures(root)).map((f) => [f.id, f.title]));
+  return entries.filter((e) => titles.has(e.featureId)).map((e) => ({ ...e, title: titles.get(e.featureId)! }));
 }
 
 /** Profile fields an audit may set; `areas` merges per area. */

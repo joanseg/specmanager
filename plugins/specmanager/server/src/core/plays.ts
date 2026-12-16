@@ -17,7 +17,7 @@ import { productPlaysDir, projectRoot } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
 import { findFeatureById, uniqueSlug, writeFeature } from "./features.js";
 import { events } from "./events.js";
-import { listProducts, productSlug, readProduct } from "./growth.js";
+import { addPendingShip, listProducts, productSlug, readProduct, removePendingShip } from "./growth.js";
 import { listDocuments } from "./documents.js";
 import { listPhases } from "./phases.js";
 import { isFeatureShipped } from "./shipped.js";
@@ -286,8 +286,9 @@ export async function setPlayApproval(id: string, approved: boolean, root = proj
 }
 
 /**
- * Set a feature's growth product: a product id, or null for "none, skip". A product id must
- * name an existing product.
+ * Set a feature's growth product: a product id, or null for "none, skip". A product id must name
+ * an audited product, and a shipped feature then gets its three ideas (`shipToContent`); null
+ * clears the feature's pending entry.
  */
 export async function setFeatureProduct(
   featureId: string,
@@ -296,10 +297,17 @@ export async function setFeatureProduct(
 ): Promise<{ created: PlayRecord[] }> {
   const feature = await findFeatureById(featureId, root);
   if (!feature) throw new Error(`Feature not found: ${featureId}`);
-  if (productId !== null) await readProduct(productId, root);
+  if (productId !== null) {
+    const product = await readProduct(productId, root);
+    if (!product.auditedAt) throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
+  }
   await writeFeature({ ...feature, growthProduct: productId }, root);
   events.emit({ type: "feature.updated", featureId });
-  return { created: [] };
+  if (productId === null) {
+    await removePendingShip(featureId, root);
+    return { created: [] };
+  }
+  return { created: (await shipToContent(featureId, root)).created };
 }
 
 /** The approved walkthrough that shipped a feature (the `final` roll-up, else the only phase's), or null. */
@@ -348,7 +356,7 @@ function shipIdeas(product: ProductProfile, title: string): Array<{ template: st
  * Ship-to-content (R18): when a feature has shipped, add three empty ideas with a `ship` origin
  * to its product, idempotent per feature and template. Not shipped, `growthProduct: null` or zero
  * products creates nothing; a feature with no certain product, or whose product is unaudited,
- * returns `pending`.
+ * is queued in `growth/pending.json` and returns `pending`. Creating or skipping clears the entry.
  */
 export async function shipToContent(
   featureId: string,
@@ -359,8 +367,14 @@ export async function shipToContent(
   const walkthroughId = await shippingWalkthroughId(featureId, root);
   if (!walkthroughId) return { created: [], pending: false };
   const product = await shipProduct(feature, root);
-  if (product === "skip") return { created: [], pending: false };
-  if (product === "pending" || !product.auditedAt) return { created: [], pending: true };
+  if (product === "skip") {
+    await removePendingShip(featureId, root);
+    return { created: [], pending: false };
+  }
+  if (product === "pending" || !product.auditedAt) {
+    await addPendingShip(featureId, walkthroughId, root);
+    return { created: [], pending: true };
+  }
 
   const existing = new Set(
     (await listPlays(product.id, root))
@@ -383,5 +397,6 @@ export async function shipToContent(
       )
     );
   }
+  await removePendingShip(featureId, root);
   return { created, pending: false };
 }
