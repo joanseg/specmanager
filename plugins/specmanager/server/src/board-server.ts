@@ -556,6 +556,8 @@ export async function startBoardServer(opts: {
     ws.on("close", () => clients.delete(ws));
   });
 
+  // Every core event reaches clients, the growth ones (product.created, growth.updated,
+  // play.created, play.updated) included; the UI mirrors them in its WsEvent.
   const broadcast = (event: SpecEvent): void => {
     const payload = JSON.stringify(event);
     for (const ws of clients) {
@@ -565,6 +567,8 @@ export async function startBoardServer(opts: {
   const unsubscribe = events.on(broadcast);
 
   // File watcher -> file.changed core event (debounced) -------------------
+  // The whole specs tree, so growth/ (profiles, scorecards, plays edited by hand) is covered,
+  // including a growth/ folder created after the board started.
   const watchTarget = specsDir(root);
   const pendingChanges = new Set<string>();
   let flushTimer: NodeJS.Timeout | null = null;

@@ -308,6 +308,10 @@ export type WsEvent =
   | { type: "study.created"; studyId: string }
   | { type: "research.created"; documentId: string; studyId: string }
   | { type: "research.updated"; documentId: string; studyId: string; version: number }
+  | { type: "product.created"; productId: string }
+  | { type: "growth.updated"; productId: string }
+  | { type: "play.created"; playId: string; productId: string }
+  | { type: "play.updated"; playId: string; productId: string; version: number }
   | { type: "document.created"; documentId: string; featureId: string }
   | { type: "document.updated"; documentId: string; featureId: string; version: number }
   | { type: "status.changed"; documentId: string; from: string; to: string }
