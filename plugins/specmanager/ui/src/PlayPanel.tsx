@@ -53,7 +53,11 @@ function HoldLine({ slug }: { slug: string }) {
   );
 }
 
-/** Card panel for one play (mockups 8 and 9): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that. */
+/**
+ * Card panel for one play (mockups 8 and 9): channel, hook and text; Save keeps it, Approve marks the saved text ready, Back to draft undoes that.
+ * Plain-text channels get a plain text box in the editor's slot, saved exactly as typed:
+ * the markdown editor would escape `#tag`, `_` and bare URLs and collapse blank lines.
+ */
 export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) {
   const [play, setPlay] = useState<PlayFull | null>(null);
   const [body, setBody] = useState("");
@@ -204,7 +208,17 @@ export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) 
 
         <div className="panel__body panel__body--cols-1">
           <div className="panel__editor">
-            <MarkdownEditor key={play.id} value={body} readOnly={frozen} onChange={setBody} />
+            {play.plainText ? (
+              <textarea
+                className="plain-text"
+                aria-label="Text"
+                value={body}
+                readOnly={frozen}
+                onInput={(e) => setBody(e.currentTarget.value)}
+              />
+            ) : (
+              <MarkdownEditor key={play.id} value={body} readOnly={frozen} onChange={setBody} />
+            )}
           </div>
         </div>
 
