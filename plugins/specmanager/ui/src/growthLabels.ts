@@ -21,6 +21,9 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 const PRESET_ORDER = Object.keys(CHANNEL_LABELS);
 
+/** The preset channel ids, in preset order. */
+export const CHANNEL_PRESETS: readonly string[] = PRESET_ORDER;
+
 /** A channel's display name: the preset label, else the scorecard label, else the id verbatim. */
 export function channelLabel(id: string, label?: string): string {
   return CHANNEL_LABELS[id] ?? label ?? id;

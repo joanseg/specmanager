@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import MarkdownEditor from "./MarkdownEditor";
+import { fetchPlay, postPlayStatus, putPlay } from "./api";
+import { CHANNEL_PRESETS, channelLabel } from "./growthLabels";
+import { PanelMessage, SaveBanners, SaveState, useEscClose } from "./panelParts";
+import { STATUS_BADGE } from "./PlayCard";
+import { PlayFull, ProductSummary } from "./types";
+
+interface PlayPanelProps {
+  playId: string;
+  product: ProductSummary | undefined;
+  onClose: () => void;
+}
+
+/** The product's scorecard channels, then the presets it lacks, then the play's own channel if neither has it. */
+function channelOptions(product: ProductSummary | undefined, current: string): { id: string; label: string }[] {
+  const seen = new Set<string>();
+  const out: { id: string; label: string }[] = [];
+  const add = (id: string, label?: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push({ id, label: channelLabel(id, label) });
+  };
+  for (const c of product?.channels ?? []) add(c.id, c.label);
+  for (const id of CHANNEL_PRESETS) add(id);
+  add(current);
+  return out;
+}
+
+/** The path from `.claude/` on, as the footer shows it. */
+function shortPath(filePath: string): string {
+  const i = filePath.indexOf(".claude/");
+  return i === -1 ? filePath : filePath.slice(i);
+}
+
+/** Card panel for one play (mockup 8): channel, hook and text; Save keeps it, Approve marks the saved text ready. */
+export default function PlayPanel({ playId, product, onClose }: PlayPanelProps) {
+  const [play, setPlay] = useState<PlayFull | null>(null);
+  const [body, setBody] = useState("");
+  const [hook, setHook] = useState("");
+  const [channel, setChannel] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [save, setSave] = useState<SaveState>({ kind: "idle" });
+
+  const show = (p: PlayFull): void => {
+    setPlay(p);
+    setBody(p.body);
+    setHook(p.hook);
+    setChannel(p.channel);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setPlay(null);
+    setError(null);
+    setSave({ kind: "idle" });
+    fetchPlay(playId)
+      .then((p) => !cancelled && show(p))
+      .catch((e: Error) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [playId]);
+
+  useEscClose(onClose);
+
+  if (error || !play) return <PanelMessage error={error} onClose={onClose} />;
+
+  const frozen = play.status === "published" || play.status === "measured";
+  const dirty = body !== play.body || hook !== play.hook || channel !== play.channel;
+  const empty = play.body.trim() === "";
+
+  const reload = async (): Promise<void> => {
+    show(await fetchPlay(play.id));
+    setSave({ kind: "idle" });
+  };
+
+  const onSave = async (): Promise<void> => {
+    setSave({ kind: "saving" });
+    const res = await putPlay(play.id, { body, hook, channel }, play.version);
+    if (res.ok) {
+      show(res.play);
+      setSave({ kind: "saved", at: Date.now() });
+    } else if (res.status === 409) {
+      const current = await fetchPlay(play.id);
+      setSave({ kind: "conflict", serverVersion: current.version });
+    } else {
+      setSave({ kind: "error", message: res.error });
+    }
+  };
+
+  const onStatus = async (status: "approved" | "drafted"): Promise<void> => {
+    try {
+      show(await postPlayStatus(play.id, status));
+      setSave({ kind: "idle" });
+    } catch (e) {
+      setSave({ kind: "error", message: (e as Error).message });
+    }
+  };
+
+  return (
+    <div className="panel-backdrop" onClick={onClose}>
+      <aside className="panel panel--play" onClick={(e) => e.stopPropagation()}>
+        <header className="panel__header">
+          <div className="panel__header-main">
+            <nav className="panel__crumb">
+              {product?.title ?? play.productId} <span className="panel__crumb-sep">›</span>{" "}
+              {channelLabel(play.channel)}
+            </nav>
+            <div className="panel__title-row">
+              <h2 className="panel__title">{play.title}</h2>
+              <span className="panel__meta">
+                <span className="panel__version">v{play.version}</span>
+              </span>
+            </div>
+            <div className="panel__badges">
+              <span className={STATUS_BADGE[play.status]}>{play.status}</span>
+              {product && <span className="badge badge--kind" title={product.title}>{product.code}</span>}
+            </div>
+          </div>
+          <div className="panel__header-actions">
+            {frozen ? (
+              <button className="btn btn--readonly" disabled>Read-only</button>
+            ) : (
+              <button className="btn" disabled={!dirty || save.kind === "saving"} onClick={onSave}>
+                {save.kind === "saving" ? "Saving…" : dirty ? "Save" : "Saved"}
+              </button>
+            )}
+            {(play.status === "idea" || play.status === "drafted") && (
+              <button
+                className="btn btn--primary"
+                disabled={dirty || empty}
+                title={dirty ? "save your changes first" : empty ? "write the draft first" : ""}
+                onClick={() => void onStatus("approved")}
+              >
+                Approve
+              </button>
+            )}
+            <button className="panel__close" onClick={onClose} aria-label="Close">×</button>
+          </div>
+        </header>
+
+        <SaveBanners
+          save={save}
+          version={play.version}
+          onReload={reload}
+          onDismiss={() => setSave({ kind: "idle" })}
+        />
+
+        <div className="play-fields">
+          <div className="field field--ch">
+            <label htmlFor="play-channel">Channel</label>
+            <select
+              id="play-channel"
+              className="input input--select"
+              value={channel}
+              disabled={frozen}
+              onChange={(e) => setChannel(e.currentTarget.value)}
+            >
+              {channelOptions(product, play.channel).map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field field--hook">
+            <label htmlFor="play-hook">Hook</label>
+            <input
+              id="play-hook"
+              className="input"
+              value={hook}
+              readOnly={frozen}
+              onInput={(e) => setHook(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+
+        <div className="panel__body panel__body--cols-1">
+          <div className="panel__editor">
+            <MarkdownEditor key={play.id} value={body} readOnly={frozen} onChange={setBody} />
+          </div>
+        </div>
+
+        <footer className="panel__footer">
+          <span>{shortPath(play.filePath)}</span>
+          <span className="panel__hint">the board never posts</span>
+        </footer>
+      </aside>
+    </div>
+  );
+}

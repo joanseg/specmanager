@@ -3003,3 +3003,20 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 @media (max-width: 639px) {
   .play__status { display: inline-flex; }
 }
+/* Play panel (mockups 8 and 9): channel and hook above the text. */
+.play-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--outline-variant);
+}
+.play-fields .field { min-width: 0; }
+.play-fields .field--ch { flex: 0 0 9.5rem; }
+.play-fields .field--hook { flex: 1 1 16rem; }
+.play-fields .input { min-height: 2.3rem; font-size: 0.85rem; }
+.play-fields .input--select { cursor: pointer; }
+.play-fields .input[readonly], .play-fields .input:disabled { color: var(--on-surface-variant); cursor: default; }
+.panel--play .panel__header { flex-wrap: wrap; }
+.panel--play .panel__header-main { flex: 1 1 14rem; }
+.panel--play .panel__header-actions { flex-wrap: wrap; }

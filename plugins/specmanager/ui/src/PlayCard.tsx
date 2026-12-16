@@ -1,7 +1,7 @@
 import { channelLabel } from "./growthLabels";
 import { PlayStatus, PlaySummary, ProductSummary } from "./types";
 
-const STATUS_BADGE: Record<PlayStatus, string> = {
+export const STATUS_BADGE: Record<PlayStatus, string> = {
   idea: "badge",
   drafted: "badge badge--draft",
   approved: "badge badge--approved",

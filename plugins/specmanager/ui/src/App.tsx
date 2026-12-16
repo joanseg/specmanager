@@ -7,6 +7,7 @@ import EvidencePanel from "./EvidencePanel";
 import GrowthBoard from "./GrowthBoard";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
+import PlayPanel from "./PlayPanel";
 import ResearchBoard from "./ResearchBoard";
 import {
   Board,
@@ -421,11 +422,13 @@ export default function App() {
   const [products, setProducts] = useState<ProductSummary[] | null>(null);
   const [tick, setTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
+  const [openPlay, setOpenPlay] = useState<string | null>(null);
   const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
 
   const openFeatureDoc = useCallback((id: string) => setOpenDoc({ id, source: "feature" }), []);
   const openResearchDoc = useCallback((id: string) => setOpenDoc({ id, source: "research" }), []);
   const closeDoc = useCallback(() => setOpenDoc(null), []);
+  const closePlay = useCallback(() => setOpenPlay(null), []);
   const openBuildFor = useCallback((featureId: string, title: string) => {
     setOpenBuild({ featureId, title });
   }, []);
@@ -550,7 +553,7 @@ export default function App() {
       </header>
 
       {mode === "growth" ? (
-        products && (products.length === 0 ? <EmptyGrowth /> : <GrowthBoard products={products} />)
+        products && (products.length === 0 ? <EmptyGrowth /> : <GrowthBoard products={products} onOpenPlay={setOpenPlay} />)
       ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (
@@ -620,6 +623,13 @@ export default function App() {
           source={openDoc.source}
           onClose={closeDoc}
           onJumpTo={openDoc.source === "research" ? openResearchDoc : openFeatureDoc}
+        />
+      )}
+      {mode === "growth" && openPlay && (
+        <PlayPanel
+          playId={openPlay}
+          product={products?.find((p) => p.plays.some((x) => x.id === openPlay))}
+          onClose={closePlay}
         />
       )}
       {openBuild && (
