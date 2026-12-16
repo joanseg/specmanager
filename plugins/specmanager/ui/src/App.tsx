@@ -20,6 +20,7 @@ import {
   STAGES,
   StudySummary,
   TaskCounts,
+  WsEvent,
 } from "./types";
 
 const DEFAULT_PHASE = "default";
@@ -407,6 +408,9 @@ function parseEvidenceHash(hash: string): { featureId: string; phase: string } |
   }
 }
 
+/** The events that change what Growth mode shows; only these refetch `/api/products`. */
+const GROWTH_EVENTS = new Set<WsEvent["type"]>(["product.created", "growth.updated", "play.created", "play.updated"]);
+
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -421,6 +425,7 @@ export default function App() {
   const [studies, setStudies] = useState<StudySummary[] | null>(null);
   const [products, setProducts] = useState<ProductSummary[] | null>(null);
   const [tick, setTick] = useState(0);
+  const [growthTick, setGrowthTick] = useState(0);
   const [focusFeature, setFocusFeature] = useState<string | null>(null);
   const [openPlay, setOpenPlay] = useState<string | null>(null);
   const [openEvidence, setOpenEvidence] = useState(() => parseEvidenceHash(window.location.hash));
@@ -467,8 +472,13 @@ export default function App() {
   useEffect(() => {
     reload();
     let pending = 0;
+    let growthPending = 0;
     const close = openWebSocket((event) => {
       setLastEvent(event.type);
+      if (GROWTH_EVENTS.has(event.type)) {
+        window.clearTimeout(growthPending);
+        growthPending = window.setTimeout(() => setGrowthTick((t) => t + 1), 100);
+      }
       // Coalesce bursts of events into a single reload.
       window.clearTimeout(pending);
       pending = window.setTimeout(() => {
@@ -478,6 +488,7 @@ export default function App() {
     });
     return () => {
       window.clearTimeout(pending);
+      window.clearTimeout(growthPending);
       close();
     };
   }, []);
@@ -497,7 +508,7 @@ export default function App() {
     fetchProducts()
       .then((o) => setProducts(o.products))
       .catch((err: Error) => setError(err.message));
-  }, [growth, tick]);
+  }, [growth, growthTick]);
 
   useEffect(() => {
     if (mode !== "builder" || !focusFeature) return;
