@@ -58,6 +58,11 @@ import {
   createProduct,
   growthOverview,
   writeGrowthProfile,
+  createPlay,
+  readPlayById,
+  writePlay,
+  isPlainTextChannel,
+  PlayOriginSchema,
   AuditAreaSchema,
   ScorecardChannelSchema,
   listLessons,
@@ -1018,6 +1023,88 @@ server.registerTool(
       const result = await writeGrowthProfile(input, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(result);
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+// ---- Growth mode (plays) ----
+
+/** A play as the tools return it: frontmatter, the exact body, and whether it is plain text. */
+function playPayload(p: { frontmatter: object; body: string; filePath: string }) {
+  const fm = p.frontmatter as { channel: string };
+  return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(fm.channel), filePath: p.filePath };
+}
+
+server.registerTool(
+  "create_play",
+  {
+    title: "Create a growth play",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description:
+      "Create a play (growth/<product>/plays/<slug>.md) for an audited product. channel is required, and hook too except on a ship-to-content card (origin kind ship). An empty body makes an idea; any text makes a draft, stored exactly as given. No input sets a status: no tool approves or posts a play.",
+    inputSchema: z.object({
+      productId: z.string(),
+      title: z.string().min(1),
+      channel: z.string().min(1),
+      hook: z.string().optional(),
+      format: z.string().optional(),
+      body: z.string().optional(),
+      origin: PlayOriginSchema.optional(),
+      scheduledFor: z.string().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const p = await createPlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(playPayload(p));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "read_play",
+  {
+    title: "Read a growth play",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Read one play by id: frontmatter (status idea|drafted|approved|published|measured, version, origin, approval, confirmation, publication, result), the exact body, and plainText (true unless the channel is seo, docs, blog, changelog or github).",
+    inputSchema: z.object({ id: z.string() }),
+  },
+  async ({ id }) => {
+    try {
+      return ok(playPayload(await readPlayById(id, PROJECT_DIR)));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "write_play",
+  {
+    title: "Write a growth play",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    description:
+      "Save a play's body, title, hook or channel; bumps version. Pass baseVersion (the version you read) for optimistic concurrency. A non-empty body moves an idea to drafted; changing an approved play returns it to drafted. A published or measured play's text cannot change. No input sets a status: no tool approves or posts a play.",
+    inputSchema: z.object({
+      id: z.string(),
+      body: z.string().optional(),
+      title: z.string().min(1).optional(),
+      hook: z.string().optional(),
+      channel: z.string().min(1).optional(),
+      baseVersion: z.number().int().nonnegative().optional(),
+    }),
+  },
+  async (input) => {
+    try {
+      const p = await writePlay({ ...input, generatedBy: "agent" }, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok(playPayload(p));
     } catch (err) {
       return fail((err as Error).message);
     }
