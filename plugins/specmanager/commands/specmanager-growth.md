@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init, research, plays, draft, ship; publish, measure and the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards.
+description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish; measure and the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -18,8 +18,8 @@ This command runs in the main session, because it asks the owner questions. Ever
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
    - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
-   - A product with `research`, `plays`, `draft` or `ship`: see that step below.
-   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft` and `ship` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product with `research`, `plays`, `draft`, `ship` or `publish`: see that step below.
+   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship` and `publish` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
    - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
 3. **Check.** For `research`, `plays` and `draft`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` doc, new plays in Ideas, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
@@ -67,6 +67,25 @@ For a feature that shipped before the product existed, or one waiting in the boa
 3. **Read the result.** `created` holds the new ideas: a changelog, a launch post and a demo script, with empty bodies and a `ship` origin. When `created` is empty, call `list_products({ productId })` and look for plays whose origin names the feature: if they exist, the ideas were already made; if not, the feature has not shipped yet and its ideas arrive when it does.
 4. The ship step dispatches no `marketer` job. The `draft` step drafts the new ideas from the feature's walkthrough.
 
+## Publish
+
+This step runs here in the main session and never in a `marketer` job: only the owner's answer to a question about one play's exact text is consent to post it. A board status is never consent.
+
+1. **Read.** Call `list_products({ productId })`. Re-read this session's tool names now, on every run: a connector named in the scorecard may be gone. Before asking anything about a play, check the connector you would post through is in this session's tool list; when it is not, that play takes the manual path.
+2. **Unrecorded plays first.** A play with a `confirmation` and no `publication` was confirmed and maybe posted, but never recorded. Ask about each one before any approved play, one question per play: **was this posted?**
+   - **Yes, here is the link:** call `record_publish({ id, via, url, connector })` with the pasted link (`via: "connector"` and its name when it went out through a connector, else `via: "manual"`). If the confirmation is over an hour old the call fails: call `confirm_play({ id, baseVersion })` again, then `record_publish`.
+   - **No:** the play goes on the list below with the approved plays. Never post an unrecorded play before this answer.
+3. **Each approved play, alone.** For one play at a time, print before the question:
+   - the product, the channel, and the connector and the account it posts as when known (read the account from the connector's own profile or whoami tool when it has one; else write `account: unknown`, and say the post goes to whatever account the connector is signed in to);
+   - the full text, exactly as stored, in a fenced block, with nothing summarised or cut.
+
+   Then ask one question (`AskUserQuestion`, one play per question, nothing batched): **Post now** (only when the channel's connector has `post: true` and is in this session) · **I will post it myself** · **Skip**.
+4. **Post now.** Call `confirm_play({ id, baseVersion: <the play's version> })` before any post. If it fails, show the reason and go to the next play: the text changed since approval and the play is back in Drafted. On success, post the `body` that call returned through the connector, never your own copy and never an edited one. Then call `record_publish({ id, via: "connector", url: <the post's link>, connector: <the connector name> })` right after the post. If the post fails, record nothing and say so; the play stays unrecorded and the next run asks about it first.
+5. **I will post it myself.** The owner posts the text shown and pastes the post's link. Then call `confirm_play({ id, baseVersion })` and `record_publish({ id, via: "manual", url: <the pasted link> })`. With no link, record nothing.
+6. **Skip.** Nothing is called; the play stays Approved.
+
+A published play's text is frozen. Every post ends in Published with a link.
+
 ## Connected block
 
 Build it from the tool names this session lists, before dispatching. Write names only, never a token, key or account secret.
@@ -89,13 +108,14 @@ Connected:
 - For `research`: the note's id and path, the competitors added, and whether the web was read.
 - For `plays`: each new play's code, channel and hook; they wait in Ideas.
 - For `ship`: the feature, the product (or none), and each new idea's code and channel; suggest `/specmanager-growth <slug> draft` to draft them.
+- For `publish`: each play with what happened (posted through which connector, posted by the owner, skipped, or refused with the reason) and the link; any play left unrecorded.
 - For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.
 
 ## Don't
 
 - Don't draft an audit, note, play or post inline. Every one goes through a `marketer` job.
-- Don't post, publish or send anything to any channel, and don't record a publication.
+- Don't post, publish or send anything to any channel, and don't record a publication, outside the Publish step. There, post only a body returned by `confirm_play`, only after the owner chose **Post now** for that one play.
 - Don't ask for a credential, token or account login.
 - Don't write files under `.claude/specs/` directly. Products and audits are written only through the growth MCP tools.
 - Don't dispatch more than one `marketer` job per run, and don't run a second step after it. `/specmanager-growth-loop` runs research, plays and draft in one go.
