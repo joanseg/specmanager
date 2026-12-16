@@ -327,6 +327,51 @@ export async function confirmPlay(input: { id: string; baseVersion: number }, ro
   return { frontmatter, body: current.body, filePath: current.filePath };
 }
 
+/** How long a confirmation stays good for `recordPublish`: one hour. */
+export const CONFIRM_TTL_MS = 60 * 60 * 1000;
+
+export interface RecordPublishInput {
+  id: string;
+  via: "connector" | "manual";
+  url: string;
+  connector?: string;
+}
+
+/**
+ * Publish consent, step 3 (R20): record that the confirmed text was posted. Needs an approved
+ * play with a confirmation of the current version and body, under `CONFIRM_TTL_MS` old, and an
+ * http(s) `url`; `manual` follows the same rule. The play moves to Published and its body is frozen.
+ */
+export async function recordPublish(input: RecordPublishInput, root = projectRoot()): Promise<PlayRecord> {
+  const current = await readPlayById(input.id, root);
+  const fm = current.frontmatter;
+  if (fm.status !== "approved") {
+    throw new Error(`Play ${input.id} is ${fm.status}; only an approved, confirmed play can be recorded as published`);
+  }
+  const c = fm.confirmation;
+  if (!c || c.version !== fm.version || c.bodyHash !== playBodyHash(current.body)) {
+    throw new Error(`Play ${input.id} has no confirmation of its current text; call confirm_play first`);
+  }
+  if (Date.now() - Date.parse(c.at) >= CONFIRM_TTL_MS) {
+    throw new Error(`Play ${input.id}'s confirmation is over an hour old; confirm it again`);
+  }
+  if (!/^https?:\/\/\S+$/i.test(input.url.trim())) {
+    throw new Error(`Play ${input.id} needs the link to the post (an http or https url)`);
+  }
+  const version = fm.version + 1;
+  const now = nowIso();
+  const frontmatter = PlayFrontmatterSchema.parse({
+    ...fm,
+    status: "published",
+    publication: { at: now, via: input.via, url: input.url.trim(), connector: input.connector },
+    version,
+    updatedAt: now,
+  });
+  await writePlayFile(current.filePath, frontmatter, current.body);
+  events.emit({ type: "play.updated", playId: fm.id, productId: fm.productId, version });
+  return { frontmatter, body: current.body, filePath: current.filePath };
+}
+
 /**
  * Set a feature's growth product: a product id, or null for "none, skip". A product id must name
  * an audited product, and a shipped feature then gets its three ideas (`shipToContent`); null
