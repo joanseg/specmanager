@@ -430,8 +430,11 @@ export async function readStudyState(studyId: string, root = projectRoot()): Pro
   const strategy = docs.find((d) => d.frontmatter.kind === "strategy");
   const features = await listFeatures(root);
   const handoffs = features
-    .filter((f) => f.origin?.studyId === study.id)
-    .map((f) => ({ itemId: f.origin!.itemId, featureId: f.id, slug: f.slug }));
+    .flatMap((f) =>
+      f.origin && "studyId" in f.origin && f.origin.studyId === study.id
+        ? [{ itemId: f.origin.itemId, featureId: f.id, slug: f.slug }]
+        : []
+    );
   return {
     study,
     docs,
@@ -566,7 +569,7 @@ export async function handoffStudyItems(
   const result: HandoffResult = { created: [], skipped: [] };
   for (const itemId of input.itemIds) {
     const existing = features.find(
-      (f) => f.origin?.studyId === state.study.id && f.origin.itemId === itemId
+      (f) => f.origin && "studyId" in f.origin && f.origin.studyId === state.study.id && f.origin.itemId === itemId
     );
     if (existing) {
       result.skipped.push({ itemId, featureId: existing.id });

@@ -39,7 +39,7 @@ export type DocKind = z.infer<typeof DOC_KIND>;
 
 // Provenance of a feature handed off from a research study's strategy build list.
 // Lives on feature.json, never in dependsOn, so research stays out of staleness.
-export const FeatureOriginSchema = z.object({
+export const StudyOriginSchema = z.object({
   studyId: z.string(),
   strategyId: z.string(),
   strategyVersion: z.number().int().nonnegative(),
@@ -47,6 +47,20 @@ export const FeatureOriginSchema = z.object({
   itemId: z.string(),
   item: z.string(),
 });
+export type StudyOrigin = z.infer<typeof StudyOriginSchema>;
+
+// Provenance of a feature handed off from a growth product's tracking gap (a profile check
+// with result "gap", keyed by its check id).
+export const GrowthOriginSchema = z.object({
+  productId: z.string(),
+  gapId: z.string(),
+  item: z.string(),
+  profileVersion: z.number().int().nonnegative(),
+});
+export type GrowthOrigin = z.infer<typeof GrowthOriginSchema>;
+
+// A feature's origin: a research handoff or a growth gap. Narrow with `"studyId" in origin`.
+export const FeatureOriginSchema = z.union([StudyOriginSchema, GrowthOriginSchema]);
 export type FeatureOrigin = z.infer<typeof FeatureOriginSchema>;
 
 export const FeatureSchema = z.object({

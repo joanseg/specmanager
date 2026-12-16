@@ -313,7 +313,9 @@ async function main(): Promise<void> {
   assert(first.created.length === 1 && first.skipped.length === 0, "first handoff creates one feature");
   const origin = first.created[0]!.origin;
   assert(
-    origin?.studyId === a.id &&
+    origin !== undefined &&
+      "studyId" in origin &&
+      origin.studyId === a.id &&
       origin.strategyId === "strategy-oposiciones" &&
       origin.strategyVersion === 2 &&
       origin.itemId === "S1" &&

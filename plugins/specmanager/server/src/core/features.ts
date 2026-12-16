@@ -73,7 +73,7 @@ export async function uniqueSlug(base: string, parentDir: string, ext = ""): Pro
   }
 }
 
-/** Create a feature folder; `origin` records a research-study handoff on `feature.json`. */
+/** Create a feature folder; `origin` records a research-study or growth-gap handoff on `feature.json`. */
 export async function createFeature(
   title: string,
   root = projectRoot(),
