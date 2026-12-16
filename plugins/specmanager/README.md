@@ -48,10 +48,15 @@ Init also helps you set up:
 | `/specmanager:specmanager-board` | Opens the board in your browser. |
 | `/specmanager:specmanager-research` | Runs one step of a research study (brief, market, Docs, research plan, marketing plan, findings, strategy, handoff), starting the study if needed. |
 | `/specmanager:specmanager-research-loop` | Asks all its questions up front, then drafts the brief, market research, Docs, research plan and marketing plan in one go. Approves nothing and stops before findings. |
+| `/specmanager:specmanager-growth` | Growth mode. This release has `init` only: starts a product and audits it. |
 
 ## Researcher mode
 
 The board's **Researcher** toggle shows research studies: work done before a feature exists. A study starts from an idea and a short business brief, then gathers market research, Docs (wireframes and other HTML documents), a user-research plan and a marketing plan; `/specmanager:specmanager-research-loop` drafts all of these in one go. After you run interviews, paste your notes: they are masked (participant codes, `[redacted]`) before Claude reads them for the findings. A strategy follows, and its build list hands off to Builder as new features. Studies are files under `.claude/specs/research/` in your repository; research runs in your own Claude session, and the plugin makes no model or API calls.
+
+## Growth mode
+
+Growth mode tracks how a product gets found and used. Each product is one folder under `.claude/specs/growth/<product>/`, so a project can hold several. `/specmanager:specmanager-growth init` asks for the product's name, repos and live site, then has the `marketer` agent audit it: analytics, SEO, channels, connected tools and positioning, each check with its evidence. The result is a scorecard with two or three recommendations. Each channel is in one of four states: missing (no page), present (a page, no recent post), connected (a connector in your session) or active (a dated post in the last 30 days). It asks for no credentials and posts nothing.
 
 ## Examples
 
@@ -72,6 +77,7 @@ The board's **Researcher** toggle shows research studies: work done before a fea
 - **Opens your browser.** The board command launches your default browser at the board's address through the system opener (`open`, `xdg-open` or `cmd /c start`).
 - **Keeps small state files.** A pidfile with the board's process id, in the plugin's data directory (or the system temporary directory if there is none). Under the git-ignored `.claude/specs/.cache/`: `active-build.json`, naming the build in flight; `stop-gate/`, the hook's retry counter; and `test-accounts/<id>.env`, a test login you give during a build, kept readable only by you so the reviewer can sign in to check the UI. Delete the file to revoke it.
 - **Sends no data on its own.** The plugin makes no model or API calls of its own and has no telemetry or analytics. Its only network use is the npm registry at install and the board on the loopback address; the board loads nothing from the internet. Drafting and building run in your own Claude session, where the architecture agent may use the session's web tools to look up public library documentation, the research agent to research the market, and the designer to read reference URLs you gave it. Plugins you pick during init are installed by Claude in your session with the `claude` CLI, not by the plugin's server.
+- **Reads a product's public pages in Growth mode.** The growth agent reads the product's live site and its public channel pages with your session's own web tools, under your permissions. It asks for no credentials and posts nothing. The plugin's server makes no network call; the audit is saved under `.claude/specs/growth/`.
 - **Can open one GitHub issue, only if you choose to.** After a feature's last phase, the build command may offer to send that feature's SpecManager lessons to the plugin's repository as one issue. Paths, names, URLs and emails are stripped first, you see the exact text, and nothing is sent unless you pick **Preview and send**. Claude sends it in your session with your own `gh` login (`gh issue list` to skip duplicates, then `gh issue create`); the plugin's server makes no network call. Declining, or having no `gh`, keeps the lessons in your walkthroughs.
 
 ## Troubleshooting

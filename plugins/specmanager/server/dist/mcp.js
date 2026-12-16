@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
-import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
+import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, createProduct, growthOverview, writeGrowthProfile, AuditAreaSchema, ScorecardChannelSchema, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
@@ -640,6 +640,86 @@ server.registerTool("handoff_study_items", {
         return fail(err.message);
     }
 });
+// ---- Growth mode (products) ----
+server.registerTool("create_product", {
+    title: "Create a growth product",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    description: "Create a growth product (growth/<slug>/profile.json, unaudited, plus an empty scorecard.json). repos are paths, absolute or relative to the project root; code is 2–4 capital letters, derived from the title when omitted. The name \"init\" is refused. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+        title: z.string().min(1),
+        site: z.string().min(1),
+        repos: z.array(z.string()),
+        code: z.string().optional(),
+    }),
+}, async (input) => {
+    try {
+        const p = await createProduct(input, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(p);
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("list_products", {
+    title: "List growth products",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "List growth products (or one, by productId): each profile with channels[] (scorecard channel plus computed state missing|present|connected|active and recommended), plays, docs, gaps, steps, nextStep and waiting counts, plus pendingShips[]. No growth tool posts or approves anything.",
+    inputSchema: z.object({ productId: z.string().optional() }),
+}, async ({ productId }) => {
+    try {
+        return ok(await growthOverview(productId, PROJECT_DIR));
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
+server.registerTool("write_growth_profile", {
+    title: "Write a growth audit or scorecard",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    description: "Write an audit (profile patch) and/or a scorecard refresh for a product; bumps version. A profile patch that sets areas or recommendations is an audit: it needs two or three recommendations, each with a reason, and stamps auditedAt. A scorecard patch keeps the previous metric values in history. Pass baseVersion (the profile's version) for optimistic concurrency. Plays, notes and digests are untouched. No growth tool posts or approves anything.",
+    inputSchema: z.object({
+        productId: z.string(),
+        profile: z
+            .object({
+            title: z.string().min(1),
+            site: z.string(),
+            audience: z.string(),
+            pitch: z.string(),
+            areas: z
+                .object({
+                analytics: AuditAreaSchema,
+                seo: AuditAreaSchema,
+                channels: AuditAreaSchema,
+                connected: AuditAreaSchema,
+                positioning: AuditAreaSchema,
+            })
+                .partial(),
+            recommendations: z.array(z.object({ channel: z.string().min(1), reason: z.string() })),
+            competitors: z.array(z.object({ name: z.string(), url: z.string() })),
+        })
+            .partial()
+            .optional(),
+        scorecard: z
+            .object({
+            channels: z.array(ScorecardChannelSchema),
+            analytics: z.array(z.object({ tool: z.string(), connector: z.string().nullable() })),
+            checkedAt: z.string().nullable(),
+        })
+            .partial()
+            .optional(),
+        baseVersion: z.number().int().nonnegative().optional(),
+    }),
+}, async (input) => {
+    try {
+        const result = await writeGrowthProfile(input, PROJECT_DIR);
+        await writeManifest(PROJECT_DIR);
+        return ok(result);
+    }
+    catch (err) {
+        return fail(err.message);
+    }
+});
 // Refresh the CLAUDE.md managed block whenever any mutation flows through core —
 // covers MCP tool calls AND board-server REST writes, since both emit the same events.
 function startClaudeMdAutoSync(root) {
@@ -665,6 +745,7 @@ function startClaudeMdAutoSync(root) {
             case "stale.cleared":
             case "study.created":
             case "research.created":
+            case "product.created":
                 schedule();
                 break;
             default:

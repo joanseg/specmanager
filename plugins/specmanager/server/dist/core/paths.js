@@ -28,6 +28,21 @@ export function studyNotesDir(slug, root = projectRoot()) {
 export function studyDocsDir(slug, root = projectRoot()) {
     return path.join(studyDir(slug, root), "docs");
 }
+export function growthDir(root = projectRoot()) {
+    return path.join(specsDir(root), "growth");
+}
+export function productDir(slug, root = projectRoot()) {
+    return path.join(growthDir(root), slug);
+}
+export function productPlaysDir(slug, root = projectRoot()) {
+    return path.join(productDir(slug, root), "plays");
+}
+export function productNotesDir(slug, root = projectRoot()) {
+    return path.join(productDir(slug, root), "notes");
+}
+export function productDigestsDir(slug, root = projectRoot()) {
+    return path.join(productDir(slug, root), "digests");
+}
 export function reposDir(root = projectRoot()) {
     return path.join(root, "repos");
 }

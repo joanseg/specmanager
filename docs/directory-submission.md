@@ -273,10 +273,11 @@ These are suggestions. You sign the form, so check each one against `plugins/spe
 | How long does it keep data? | **It keeps none.** Nothing reaches the publisher, so there is nothing to retain. The documents stay in the user's repository until the user deletes them. | "Sends no data on its own." plus "Keeps small state files.", which lists the pidfile and the cache files under `.claude/specs/.cache/`, all local. |
 | Is it intended for people under 18? | **No.** It is a tool for people running software projects. | The README's opening paragraph. This one is a statement of your intent, not a fact about the code. |
 
-If the form has a free-text box, state these four facts there. None of them changes an answer above, but a reviewer will find all three in the source and should not find them undisclosed:
+If the form has a free-text box, state these five facts there. None of them changes an answer above, but a reviewer will find all five in the source and should not find them undisclosed:
 
 - Dependencies are downloaded from the npm registry when the plugin is installed. ("Installs dependencies.") Claude Code does this, from the lockfile; no user data is involved.
 - The architecture agent's prompt tells Claude it may look up public library documentation with the session's own web tools (Context7 or web fetch). That runs inside the user's Claude session under the user's permissions; the plugin's code makes no request. The designer may likewise read reference URLs the user gave it. ("Sends no data on its own.")
+- In Growth mode, the growth agent reads the product's live site and its public channel pages with the session's own web tools. It asks for no credentials and posts nothing; the plugin's code makes no request. ("Reads a product's public pages in Growth mode.")
 - During a build Claude makes local git commits and never pushes. ("Edits code and commits during a build.")
 - After a feature's last phase, the build command may offer to send that feature's anonymised SpecManager lessons to the plugin's own GitHub repository as one issue. It is off unless the user picks it and sees the exact text first, and Claude sends it with the user's own `gh` login; the plugin's code makes no request. ("Can open one GitHub issue, only if you choose to.")
 

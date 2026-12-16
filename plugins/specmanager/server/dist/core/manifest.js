@@ -6,6 +6,7 @@ import { listTasks, readTasksMeta } from "./tasks.js";
 import { rollupPhases } from "./phases.js";
 import { DEFAULT_PHASE } from "./types.js";
 import { listResearchDocs, listStudies } from "./research.js";
+import { listProducts } from "./growth.js";
 export async function buildManifest(root = projectRoot()) {
     const features = await listFeatures(root);
     const out = { generatedAt: new Date().toISOString(), features: [] };
@@ -60,6 +61,9 @@ export async function buildManifest(root = projectRoot()) {
     const studies = await buildStudyEntries(root);
     if (studies.length > 0)
         out.studies = studies;
+    const products = (await listProducts(root)).map(({ id, slug, title, code }) => ({ id, slug, title, code }));
+    if (products.length > 0)
+        out.products = products;
     return out;
 }
 /** Study summaries re-derived from study.json and research doc frontmatter. */
