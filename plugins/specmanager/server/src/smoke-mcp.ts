@@ -91,6 +91,7 @@ async function main(): Promise<void> {
     "read_growth_doc",
     "read_play",
     "read_research_doc",
+    "set_feature_product",
     "set_status",
     "specmanager_init",
     "sync_claude_md",

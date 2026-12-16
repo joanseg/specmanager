@@ -19,7 +19,9 @@ import {
   initProject,
   nextEvidenceRun,
   pidFilePath,
+  readFeature,
   recordUiEvidence,
+  setStatus,
   studyNotesDir,
   writeGrowthProfile,
   writeResearchDoc,
@@ -308,6 +310,51 @@ async function growthChecks(board: BoardServer, root: string): Promise<void> {
     () => fs.appendFile(idea.filePath, "hand edit", "utf8")
   );
   assert(changed === idea.filePath, `WS file.changed fires for a play edited under growth/ (got ${changed})`);
+}
+
+/**
+ * Ship-to-content route: with two products a shipped feature waits in pendingShips; picking a
+ * product adds its three ideas and clears the entry, null skips it, an unknown feature is 404.
+ */
+async function shipChecks(board: BoardServer, root: string): Promise<void> {
+  const api = board.url;
+  type Overview = { pendingShips: Array<{ featureId: string; title: string }> };
+  type Picked = { productId: string | null; created: Array<{ origin: { kind: string; template: string } }> };
+  const second = await createProduct({ title: "Beta Tool", site: "https://beta.example", repos: [] }, root);
+  await writeGrowthProfile(
+    { productId: second.id, profile: { recommendations: [{ channel: "x", reason: "a" }, { channel: "blog", reason: "b" }] } },
+    root
+  );
+  const ship = async (title: string) => {
+    const f = await createFeature(title, root);
+    const wt = await createDocument({ featureId: f.id, stage: "walkthrough", title: "Final", phase: "final" }, root);
+    await setStatus(wt.frontmatter.id, "approved", root);
+    return f;
+  };
+  const picked = await ship("Ship pick");
+  const skipped = await ship("Ship skip");
+  const waiting = await call<Overview>(`${api}/api/products`);
+  assert(
+    waiting.json.pendingShips.map((e) => e.title).join(",") === "Ship pick,Ship skip",
+    "GET /api/products lists shipped features with no certain product in pendingShips"
+  );
+
+  const pick = await call<Picked>(`${api}/api/features/${picked.id}/product`, "POST", { productId: second.id });
+  assert(
+    pick.status === 200 && pick.json.created.map((p) => p.origin.template).join(",") === "changelog,launch-post,demo-script",
+    "POST /api/features/:id/product with a product adds its three ship ideas"
+  );
+  assert((await readFeature(picked.slug, root)).growthProduct === second.id, "the pick is stored as growthProduct");
+  const skip = await call<Picked>(`${api}/api/features/${skipped.id}/product`, "POST", { productId: null });
+  assert(skip.status === 200 && skip.json.created.length === 0, "POST /api/features/:id/product with null skips");
+  assert((await readFeature(skipped.slug, root)).growthProduct === null, "the skip is stored as growthProduct null");
+  const after = await call<Overview>(`${api}/api/products`);
+  assert(after.json.pendingShips.length === 0, "a pick and a skip both clear pendingShips");
+
+  const unknown = await call<{ error: string }>(`${api}/api/features/feat-nope/product`, "POST", { productId: null });
+  assert(unknown.status === 404, "POST /api/features/:id/product on an unknown feature → 404");
+  const absent = await call<{ error: string }>(`${api}/api/features/${picked.id}/product`, "POST", {});
+  assert(absent.status === 400, "POST /api/features/:id/product without productId → 400");
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -882,6 +929,7 @@ async function main(): Promise<void> {
     await researchChecks(board, root);
     await evidenceChecks(board, port, root);
     await growthChecks(board, root);
+    await shipChecks(board, root);
 
     console.log("\nPhase 2 board-server assertions passed.");
     console.log(`Inspect the tmp project at: ${root}`);

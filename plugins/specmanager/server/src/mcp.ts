@@ -66,6 +66,7 @@ import {
   createGrowthDoc,
   readGrowthDocById,
   writeGrowthDoc,
+  setFeatureProduct,
   GROWTH_DOC_KIND,
   AuditAreaSchema,
   ScorecardChannelSchema,
@@ -1183,6 +1184,26 @@ server.registerTool(
       const d = await writeGrowthDoc({ ...input, generatedBy: "agent" }, PROJECT_DIR);
       await writeManifest(PROJECT_DIR);
       return ok(growthDocPayload(d));
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
+);
+
+server.registerTool(
+  "set_feature_product",
+  {
+    title: "Set a feature's growth product",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description:
+      "Set which growth product a feature's ship-to-content ideas go to: productId (an audited product) or null for none. When the feature has shipped, a product adds its three empty ideas (changelog, launch-post, demo-script), at most once per feature and template; null skips it. Either clears the feature's pending ship. No growth tool posts or approves anything.",
+    inputSchema: z.object({ featureId: z.string(), productId: z.string().nullable() }),
+  },
+  async ({ featureId, productId }) => {
+    try {
+      const { created } = await setFeatureProduct(featureId, productId, PROJECT_DIR);
+      await writeManifest(PROJECT_DIR);
+      return ok({ featureId, productId, created: created.map(playPayload) });
     } catch (err) {
       return fail((err as Error).message);
     }

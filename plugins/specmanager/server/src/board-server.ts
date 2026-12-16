@@ -38,6 +38,7 @@ import {
   reapStalePid,
   removePidFile,
   resolveEvidenceFile,
+  setFeatureProduct,
   setStatus,
   SpecEvent,
   specsDir,
@@ -468,6 +469,25 @@ export async function startBoardServer(opts: {
       }
       try {
         return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+      } catch (err) {
+        return growthError(reply, err);
+      }
+    }
+  );
+
+  // Ship-to-content: pick a product for a feature (a shipped one gets its three ideas), or
+  // null for none; either resolves a pending ship.
+  app.post<{ Params: { id: string }; Body: { productId?: string | null } }>(
+    "/api/features/:id/product",
+    async (req, reply) => {
+      const productId = req.body?.productId;
+      if (productId !== null && typeof productId !== "string") {
+        reply.code(400);
+        return { error: `productId must be a product id or null, got ${JSON.stringify(productId ?? "absent")}` };
+      }
+      try {
+        const { created } = await setFeatureProduct(req.params.id, productId, root);
+        return { featureId: req.params.id, productId, created: created.map(playPayload) };
       } catch (err) {
         return growthError(reply, err);
       }
