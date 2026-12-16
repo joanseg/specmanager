@@ -570,6 +570,20 @@ readable-doc snippet in `marketer.md` is unchanged. The harness checks 359 invar
 | INV-118g | `marketer.md` | **add** | `min:4, max:4` | Every connector-reading job forbids posting, sending and scheduling tools. |
 | INV-118h | `marketer.md` + both growth commands | **add** | `min:0, max:0` | No cron, wake-up, trigger, `/schedule` or `/loop`. |
 
+### `INV-116` and `INV-118g` recounts: the last job steps (`task-095`, plan row 2.83)
+
+**Prompt task:** `task-095` (`marketer.md` visibility job and `specmanager-growth.md` visibility
+step, one commit with these recounts). The visibility step dispatches one `marketer` job, so
+`INV-116` moves to `9/9`. The job asks assistants through connector tools, so it carries the
+posting negative and `INV-118g` moves to `5/5`. The gaps step (`task-092`, `d7bed6d`) dispatches
+no job and calls `handoff_growth_gaps` only after the owner's answer, so no count moved with it.
+Every other Part N row keeps its count. The harness checks 359 invariants.
+
+| Id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-116 | `specmanager-growth.md` | **keep, recounted** | `min:9, max:9` (was 8/8) | The visibility step dispatches one `marketer` job. |
+| INV-118g | `marketer.md` | **keep, recounted** | `min:5, max:5` (was 4/4) | The visibility job reads connectors, so it forbids posting tools too. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)

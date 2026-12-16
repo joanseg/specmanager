@@ -2441,11 +2441,11 @@ const INVARIANTS: PromptInvariant[] = [
   // of the four new steps names its job. The count moves only with a new step.
   {
     id: "INV-116",
-    what: "each job step dispatches one marketer job: research, plays, draft, measure, voice, fanout, launch, watch",
+    what: "each job step dispatches one marketer job: research, plays, draft, measure, voice, fanout, launch, watch, visibility",
     pattern: "Dispatch one `marketer` job",
     files: ["commands/specmanager-growth.md"],
-    min: 8,
-    max: 8,
+    min: 9,
+    max: 9,
   },
   ...polishRows("INV-117", "commands/specmanager-growth.md", [
     ["the voice step dispatches the `voice` job (R24)", "the job `voice`"],
@@ -2465,14 +2465,14 @@ const INVARIANTS: PromptInvariant[] = [
     ["watch quotes competitors only as evidence (R27)", "A competitor's text appears only as a `> Evidence [n]:` quote"],
   ]),
   // INV-118g — the posting negative holds in every job that reads connectors:
-  // audit, measure, voice and watch (4/4).
+  // audit, measure, voice, watch and visibility (5/5).
   {
     id: "INV-118g",
-    what: "every connector-reading job (audit, measure, voice, watch) forbids posting, sending and scheduling tools",
+    what: "every connector-reading job (audit, measure, voice, watch, visibility) forbids posting, sending and scheduling tools",
     pattern: "Never call a tool that posts, publishes, sends, schedules, likes or follows.",
     files: ["agents/marketer.md"],
-    min: 4,
-    max: 4,
+    min: 5,
+    max: 5,
   },
   // INV-118h — no step schedules anything: no scheduler tool or command is named
   // in the marketer or either growth command. Negative row.
