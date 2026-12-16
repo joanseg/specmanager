@@ -12,7 +12,9 @@
 // after approval, a frozen published text), plays in the overview, plain-text channels, and a
 // re-audit that leaves every play file byte for byte; growth docs (gates, ids, dated paths,
 // conflicts, docs[] in the overview); one case per `nextGrowthStep` branch and the rule order;
-// both measure windows (7 days, 30 for seo/docs/blog) and the waiting counts.
+// both measure windows (7 days, 30 for seo/docs/blog) and the waiting counts; ship-to-content
+// (zero products, the only product, growthProduct, lesson repo tags, the pending list, null, a
+// re-approved walkthrough, the only phase's walkthrough, an unaudited product, a deleted product).
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -21,6 +23,15 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   ACTIVE_WINDOW_MS,
+  createDocument,
+  createTask,
+  growthPendingFile,
+  readFeature,
+  readPendingShips,
+  setFeatureProduct,
+  setStatus,
+  shipToContent,
+  type Feature,
   GROWTH_HISTORY_CAP,
   buildManifest,
   channelState,
@@ -303,6 +314,7 @@ async function main(): Promise<void> {
   await playChecks(root, a.id, a.slug, b.id);
   await docChecks(root);
   await stepChecks(root);
+  await shipChecks();
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -558,6 +570,151 @@ async function stepChecks(root: string): Promise<void> {
     JSON.stringify(s.steps) === JSON.stringify(["publish", "measure", "draft", "research"]) && s.next === "publish",
     "steps follow the rule order: publish, measure, draft, research"
   );
+}
+
+/** A fresh temp root for one ship-to-content scenario. */
+async function shipRoot(): Promise<string> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-ship-"));
+  await initProject(root);
+  return root;
+}
+
+/** An audited product with the given repo folder names and recommended channels. */
+async function shipProduct(root: string, title: string, repos: string[], channels = ["x", "blog"]) {
+  const p = await createProduct({ title, site: "https://x.example", repos: repos.map((r) => `../${r}`) }, root);
+  await writeGrowthProfile({ productId: p.id, profile: { recommendations: channels.map((channel) => ({ channel, reason: "r" })) } }, root);
+  return p;
+}
+
+/** Approve a feature's final walkthrough (body may carry project lessons); returns its id. */
+async function shipFeature(root: string, feature: Feature, body = "", phase = "final"): Promise<string> {
+  const wt = await createDocument({ featureId: feature.id, stage: "walkthrough", title: "Final", phase, body }, root);
+  await setStatus(wt.frontmatter.id, "approved", root);
+  return wt.frontmatter.id;
+}
+
+/** A walkthrough body with one project lesson per repo tag. */
+function lessonsBody(repos: string[]): string {
+  const bullets = repos.map((r) => `- **Lesson on ${r}** · 2026-12-16 · ${r} · \`src/\` — a fact.`);
+  return ["## Lessons learned", "", "### Project lessons", "", ...bullets, ""].join("\n");
+}
+
+/** Ship origins of a product's plays as "template@channel", sorted (the three share a millisecond). */
+async function shipCards(root: string, productId: string, featureId: string): Promise<string[]> {
+  return (await listPlays(productId, root))
+    .filter((p) => p.frontmatter.origin?.kind === "ship" && p.frontmatter.origin.featureId === featureId)
+    .map((p) => `${(p.frontmatter.origin as { template: string }).template}@${p.frontmatter.channel}`)
+    .sort();
+}
+
+/** Ship-to-content (R18): each mapping rule, the pending list, null, idempotence and refusals. */
+async function shipChecks(): Promise<void> {
+  // Zero products: nothing created, nothing queued.
+  let root = await shipRoot();
+  const lone = await createFeature("Lone feature", root);
+  assert((await readFeature(lone.slug, root)).growthProduct === undefined, "a feature.json without growthProduct parses as undecided");
+  await shipFeature(root, lone);
+  assert((await readPendingShips(root)).length === 0, "a feature shipping with zero products queues nothing");
+  await rejects(() => fs.stat(growthPendingFile(root)), "ENOENT", "zero products writes no pending.json");
+
+  // The only product: three empty ideas with a ship origin; the launch post on the first eligible channel.
+  root = await shipRoot();
+  const only = await shipProduct(root, "Only App", [], ["short-video", "x", "linkedin"]);
+  const f1 = await createFeature("Fast checkout", root);
+  assert((await shipToContent(f1.id, root)).created.length === 0, "an unshipped feature gets no ideas");
+  const wt1 = await shipFeature(root, f1);
+  assert(
+    JSON.stringify(await shipCards(root, only.id, f1.id)) === JSON.stringify(["changelog@changelog", "demo-script@short-video", "launch-post@x"]),
+    "approving the final walkthrough adds changelog, launch-post on the first recommended non-changelog/short-video channel, and demo-script"
+  );
+  const cards = (await listPlays(only.id, root)).filter((p) => p.frontmatter.origin?.kind === "ship");
+  assert(
+    cards.every((p) => p.frontmatter.status === "idea" && p.body === "" && p.frontmatter.hook === "") &&
+      cards.every((p) => p.frontmatter.origin?.kind === "ship" && p.frontmatter.origin.walkthroughId === wt1),
+    "ship ideas have empty bodies and hooks and name the shipping walkthrough"
+  );
+  await setStatus(wt1, "draft", root);
+  await setStatus(wt1, "approved", root);
+  assert((await shipCards(root, only.id, f1.id)).length === 3, "a re-approved walkthrough adds nothing");
+  assert((await shipToContent(f1.id, root)).created.length === 0, "shipToContent is idempotent per feature and template");
+
+  // No eligible recommended channel → blog; the only phase's walkthrough ships a one-phase feature.
+  root = await shipRoot();
+  const narrow = await shipProduct(root, "Narrow App", [], ["changelog", "short-video"]);
+  const f2 = await createFeature("One phase", root);
+  await createTask({ featureId: f2.id, title: "Do it", phase: "core" }, root);
+  await shipFeature(root, f2, "", "core");
+  assert(
+    (await shipCards(root, narrow.id, f2.id)).includes("launch-post@blog"),
+    "the launch post falls back to blog, and a one-phase feature ships on its only phase's walkthrough"
+  );
+
+  // Two products: growthProduct, lesson repo tags, ambiguity and the pending list.
+  root = await shipRoot();
+  const alpha = await shipProduct(root, "Alpha App", ["alpha", "shared"]);
+  const beta = await shipProduct(root, "Beta App", ["beta", "shared"]);
+  const named = await createFeature("Named", root);
+  await setFeatureProduct(named.id, beta.id, root);
+  await shipFeature(root, named);
+  assert((await shipCards(root, beta.id, named.id)).length === 3 && (await shipCards(root, alpha.id, named.id)).length === 0, "growthProduct picks the product");
+
+  const tagged = await createFeature("Tagged", root);
+  await shipFeature(root, tagged, lessonsBody(["beta", "shared"]));
+  assert((await shipCards(root, beta.id, tagged.id)).length === 3, "the product whose repos cover every lesson repo tag gets the ideas");
+
+  const both = await createFeature("Both", root);
+  await shipFeature(root, both, lessonsBody(["shared"]));
+  const bare = await createFeature("Bare", root);
+  const bareWt = await shipFeature(root, bare);
+  const mixed = await createFeature("Mixed", root);
+  await shipFeature(root, mixed, lessonsBody(["alpha", "beta"]));
+  let pending = await readPendingShips(root);
+  assert(
+    pending.map((e) => e.featureId).join(",") === [both.id, bare.id, mixed.id].join(","),
+    "tags two products cover, no lessons, and tags no one product covers all wait in pending.json"
+  );
+  assert(pending[1]!.walkthroughId === bareWt && typeof pending[1]!.at === "string", "a pending entry records the feature, walkthrough and time");
+  await setStatus(bareWt, "draft", root);
+  await setStatus(bareWt, "approved", root);
+  assert((await readPendingShips(root)).length === 3, "re-approving a pending feature adds no second entry");
+  const overview = await growthOverview(undefined, root);
+  assert(overview.pendingShips.map((e) => e.title).join(",") === "Both,Bare,Mixed", "growthOverview lists pendingShips with feature titles");
+
+  const picked = await setFeatureProduct(both.id, alpha.id, root);
+  assert(picked.created.length === 3 && (await shipCards(root, alpha.id, both.id)).length === 3, "picking a product creates the three ideas");
+  await setFeatureProduct(bare.id, null, root);
+  assert((await readFeature(bare.slug, root)).growthProduct === null, "null is stored as growthProduct null");
+  pending = await readPendingShips(root);
+  assert(pending.map((e) => e.featureId).join(",") === mixed.id, "a pick and a null both clear their pending entries");
+  await setStatus(bareWt, "draft", root);
+  await setStatus(bareWt, "approved", root);
+  assert(
+    (await shipCards(root, alpha.id, bare.id)).length + (await shipCards(root, beta.id, bare.id)).length === 0 &&
+      (await readPendingShips(root)).length === 1,
+    "a feature set to null creates and queues nothing when re-approved"
+  );
+
+  await rejects(() => setFeatureProduct("feat-nope", alpha.id, root), "Feature not found", "setFeatureProduct on an unknown feature refused");
+  await rejects(() => setFeatureProduct(mixed.id, "product-nope", root), "Product not found", "setFeatureProduct with an unknown product refused");
+  const raw = await createProduct({ title: "Raw App", site: "https://x.example", repos: [] }, root);
+  await rejects(() => setFeatureProduct(mixed.id, raw.id, root), "no audit yet", "setFeatureProduct with an unaudited product refused");
+
+  // A deleted product folder: its growthProduct resolves as undecided.
+  root = await shipRoot();
+  const keep = await shipProduct(root, "Keep App", []);
+  const gone = await shipProduct(root, "Gone App", []);
+  const orphan = await createFeature("Orphan", root);
+  await setFeatureProduct(orphan.id, gone.id, root);
+  await fs.rm(path.join(growthDir(root), gone.slug), { recursive: true });
+  await shipFeature(root, orphan);
+  assert((await shipCards(root, keep.id, orphan.id)).length === 3, "a dangling growthProduct resolves as undecided (the only product left)");
+
+  // The only product, unaudited: the feature waits.
+  root = await shipRoot();
+  await createProduct({ title: "Fresh App", site: "https://x.example", repos: [] }, root);
+  const early = await createFeature("Early", root);
+  await shipFeature(root, early);
+  assert((await readPendingShips(root)).map((e) => e.featureId).join(",") === early.id, "an unaudited product's feature waits in pending.json");
 }
 
 main().catch((err) => {
