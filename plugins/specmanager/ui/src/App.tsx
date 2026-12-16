@@ -7,6 +7,7 @@ import EvidencePanel from "./EvidencePanel";
 import ModeToggle, { useMode } from "./ModeToggle";
 import OriginChip from "./OriginChip";
 import ResearchBoard from "./ResearchBoard";
+import ScorecardStrip from "./ScorecardStrip";
 import {
   Board,
   Column,
@@ -549,7 +550,7 @@ export default function App() {
       </header>
 
       {mode === "growth" ? (
-        products?.length === 0 && <EmptyGrowth />
+        products && (products.length === 0 ? <EmptyGrowth /> : <ScorecardStrip products={products} />)
       ) : mode === "researcher" ? (
         studies && <ResearchBoard studies={studies} onOpenDoc={openResearchDoc} onShowFeature={showFeature} />
       ) : board.features.length === 0 ? (
