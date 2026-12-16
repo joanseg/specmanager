@@ -2369,6 +2369,25 @@ const INVARIANTS: PromptInvariant[] = [
     ["the inline review writes nothing (R13)", "The review writes nothing"],
     ["the loop stops at drafts with the publish command as next step (R17)", "approve the drafts on the board, then"],
   ]),
+  // ---- Part N — INV-110…INV-111: the ship step and ship-card drafting (plan 2.42) ----
+  ...polishRows("INV-110", "agents/marketer.md", [
+    ["a ship card is drafted from its walkthrough (R18)", "Read the walkthrough with `read_document({ id: walkthroughId })`"],
+    ["the draft job fills a ship card's empty hook (R18)", "Fill the hook: one sentence, from the walkthrough"],
+    ["walkthrough internals stay out of a ship card (R18)", "Leave out what is internal to the walkthrough"],
+  ]),
+  // INV-110d — negative: the draft job no longer skips ship-origin ideas.
+  {
+    id: "INV-110d",
+    what: "the draft job no longer skips ship-origin ideas",
+    pattern: "skip a play whose origin is `ship`",
+    files: ["agents/marketer.md"],
+    min: 0,
+    max: 0,
+  },
+  ...polishRows("INV-111", "commands/specmanager-growth.md", [
+    ["the ship step picks the product with set_feature_product (R18)", "Call `set_feature_product({ featureId, productId })`"],
+    ["the ship step dispatches no marketer job (R18)", "The ship step dispatches no `marketer` job"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,

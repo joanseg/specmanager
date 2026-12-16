@@ -134,14 +134,23 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 
 1. **Read the product.** `list_products({ productId })` for its pitch, audience, plays and docs.
 2. **Read the voice.** Call `read_growth_doc({ id: "voice-<product-slug>" })`. When there is no voice file, write in the voice the profile's `pitch` and `audience` imply. Also read the wording rules the project records: the project's `CLAUDE.md` and each product repo's `CLAUDE.md` (copy rules, banned words, spelling of the brand). They override your own taste.
-3. **Read each play** with `read_play`. Skip a play whose body is no longer empty, and skip a play whose origin is `ship`; list both in the report as not drafted. When the origin is `notes`, read that note for the finding the hook rests on.
+3. **Read each play** with `read_play`. Skip a play whose body is no longer empty and list it in the report as not drafted. When the origin is `notes`, read that note for the finding the hook rests on. When the origin is `ship`, see Ship cards.
 4. **Draft the body.** The body is exactly the text to be posted, and nothing else: no preamble, no notes to the owner, no alternatives, no `[n]` citations.
    - **Plain text** when `read_play` returns `plainText: true` (every social channel): no markdown — no `#` headings, no `**`, no `[text](url)`; bare URLs, hashtags as typed, line breaks where the post breaks. The body is posted as stored. Keep within the channel's length limit; a thread on `x` is its posts in order, separated by one blank line.
    - **Markdown** for `seo`, `docs`, `blog`, `changelog` and `github`: an article or entry with headings.
    - **Video** (`short-video`, `youtube`): the draft ends at the script — scenes in order, each with what is said and the on-screen text. You make no image or video file.
    - Every claim about the product is true in its repos or notes. State no figure you could not source; leave it out rather than estimate.
-5. **Save.** `write_play({ id, body, baseVersion })` with the version from `read_play`. On a version conflict, re-read: if the body is now non-empty, skip the play; otherwise write once more.
-6. **Report** each drafted play's id, channel and length in characters, the skipped plays with the reason, and whether a voice file was used.
+5. **Save.** `write_play({ id, body, baseVersion })` with the version from `read_play`; a ship card's write also carries its `hook`. On a version conflict, re-read: if the body is now non-empty, skip the play; otherwise write once more.
+6. **Report** each drafted play's id, channel and length in characters, the skipped plays with the reason, and whether a voice file was used. For a ship card, also its template and the walkthrough id it was drafted from.
+
+**Ship cards.** A play whose origin is `ship` was made when a feature shipped. Its origin names the feature, the walkthrough and the template, and its hook starts empty.
+
+- Read the walkthrough with `read_document({ id: walkthroughId })`. It is the only source for what shipped: what the user can now do, and what changed for them.
+- Fill the hook: one sentence, from the walkthrough, on what changed for the user.
+- `changelog`: a markdown entry on the `changelog` channel — what shipped, who it is for, how to use it.
+- `launch-post`: a post on the play's channel announcing the feature, following that channel's format above.
+- `demo-script`: a `short-video` script showing the shipped flow, scene by scene.
+- Leave out what is internal to the walkthrough: task ids, commits, file paths, test names, lessons, reviewer notes and open questions. Claim nothing the walkthrough does not say happened.
 
 **Redraft.** A `Redraft:` block lists play ids, one per line, each with a review finding. Rewrite only those plays, even though their body is not empty, so the finding no longer holds; every rule above still applies. Skip a play that is no longer `drafted`.
 

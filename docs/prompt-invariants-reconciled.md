@@ -468,6 +468,25 @@ loop file and the row goes red. The harness checks 314 invariants.
 | INV-109d | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | "The review writes nothing". |
 | INV-109e | `specmanager-growth-loop.md` | **add** | `min:1, max:1` | The report ends at drafts, with publish as the next step. |
 
+### `INV-110`…`INV-111`: the ship step and ship-card drafting (`task-054`, plan row 2.42)
+
+**Prompt task:** `task-054` (`marketer.md` draft job and `specmanager-growth.md` ship step, one
+commit). The `draft` job used to skip `ship`-origin ideas; it now reads the walkthrough the
+origin names and fills the empty hook. `INV-110d` is a negative row pinning that the old skip
+clause is gone: the mutation pass injects it into `marketer.md` and the row goes red. The ship
+step calls `set_feature_product` and dispatches no job, so `INV-107c` stays `2/2`. The readable-doc
+block in `marketer.md` is untouched, so `INV-67a/b/c` keep 6 carriers. The harness checks 320
+invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-110a | `marketer.md` | **add** | `min:1, max:1` | A ship card is drafted from its walkthrough via `read_document`. |
+| INV-110b | `marketer.md` | **add** | `min:1, max:1` | The draft job fills a ship card's empty hook. |
+| INV-110c | `marketer.md` | **add** | `min:1, max:1` | Walkthrough internals (task ids, commits, paths) stay out of the card. |
+| INV-110d | `marketer.md` | **add** | `min:0, max:0` | The draft job no longer skips ship-origin ideas. |
+| INV-111a | `specmanager-growth.md` | **add** | `min:1, max:1` | The ship step picks the product with `set_feature_product`. |
+| INV-111b | `specmanager-growth.md` | **add** | `min:1, max:1` | The ship step dispatches no `marketer` job. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
