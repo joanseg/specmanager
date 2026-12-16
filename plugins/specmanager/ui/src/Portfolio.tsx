@@ -2,10 +2,12 @@ import { ChannelSummary, ProductSummary } from "./types";
 import { channelLabel, daysSince, presetRank } from "./growthLabels";
 import { Pips, tileTitle } from "./ScorecardStrip";
 
-/** Every channel any product has, preset order first, custom channels last. */
+/** Every channel some product uses (state not `missing`), preset order first, custom channels last. */
 function portfolioChannels(products: ProductSummary[]): { id: string; label?: string }[] {
   const seen = new Map<string, string | undefined>();
-  for (const p of products) for (const c of p.channels) if (!seen.has(c.id)) seen.set(c.id, c.label);
+  for (const p of products) {
+    for (const c of p.channels) if (c.state !== "missing" && !seen.has(c.id)) seen.set(c.id, c.label);
+  }
   return [...seen]
     .map(([id, label]) => ({ id, label }))
     .sort((a, b) => presetRank(a.id) - presetRank(b.id));
