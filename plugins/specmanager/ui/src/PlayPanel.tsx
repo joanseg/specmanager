@@ -203,7 +203,6 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
             </div>
             <div className="panel__badges">
               <span className={STATUS_BADGE[play.status]}>{play.status}</span>
-              {product && <span className="badge badge--kind" title={product.title}>{product.code}</span>}
             </div>
             <OriginLink
               origin={play.origin}
