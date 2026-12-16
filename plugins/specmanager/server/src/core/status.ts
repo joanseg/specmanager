@@ -6,6 +6,7 @@ import { nowIso } from "./ids.js";
 import { projectRoot } from "./paths.js";
 import { listPhases } from "./phases.js";
 import { isFeatureShipped } from "./shipped.js";
+import { shipToContent } from "./plays.js";
 
 export async function setStatus(
   id: string,
@@ -42,6 +43,10 @@ export async function setStatus(
     ]);
     if (isFeatureShipped(docs.map((d) => d.frontmatter), phases)) {
       events.emit({ type: "feature.shipped", featureId });
+      // Ship-to-content (R18) runs after the approval is stored and never undoes it.
+      await shipToContent(featureId, root).catch((err) => {
+        console.error(`specmanager: ship-to-content failed for ${featureId}: ${(err as Error).message}`);
+      });
     }
   }
 
