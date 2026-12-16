@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels.
+description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure, voice, fanout, launch; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered; voice writes the product's voice file, which every later draft follows; fanout turns one play into child ideas on other channels; launch drafts a dated checklist play for each launch venue.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -18,11 +18,11 @@ This command runs in the main session, because it asks the owner questions. Ever
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
    - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
-   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice` or `fanout`: see that step below.
-   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice` and `fanout` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product with `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout` or `launch`: see that step below.
+   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish`, `measure`, `voice`, `fanout` and `launch` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
    - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
-3. **Check.** For `research`, `plays`, `draft` and `fanout`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` doc, new plays in Ideas, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
+3. **Check.** For `research`, `plays`, `draft`, `fanout` and `launch`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` doc, new plays in Ideas, new launch plays in Drafted, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
 4. **Report.** See Report.
 
 ## Init (new product)
@@ -111,6 +111,13 @@ One voice file per product; running the step again rewrites it.
 2. Dispatch one `marketer` job: the product id, the job `fanout` and the line `Parent: <play id>`.
 3. The children are Ideas with empty bodies. Each is drafted, approved and published on its own, like any play.
 
+## Launch
+
+1. **Ask the date.** A `yyyy-mm-dd` date in the extra context is the launch date. With none, ask once (`AskUserQuestion`): **When is the launch?**, the date typed through the "Other" answer.
+2. Gather a fresh `Connected:` block (see Connected block).
+3. Dispatch one `marketer` job: the product id, the job `launch`, the `Connected:` block and the line `Launch: <yyyy-mm-dd>`.
+4. The job drafts one play per venue (`product-hunt`, `hacker-news`, `directories`), each carrying the date. The date is only shown on the card: nothing posts on it. On the day, the owner approves the plays on the board and runs `/specmanager-growth <slug> publish`.
+
 ## Connected block
 
 Build it from the tool names this session lists, before dispatching. Write names only, never a token, key or account secret.
@@ -136,6 +143,7 @@ Connected:
 - For `measure`: each play with its figures and sources, worked or not as the owner marked it, and any play skipped or refused; whether the scorecard was refreshed. Suggest `/specmanager-growth <slug> research`, which reads the marks.
 - For `voice`: the voice id and path, the samples per source, and the channels with their own section; the next `draft` follows it.
 - For `fanout`: the parent, and each child's code, channel and hook; suggest `/specmanager-growth <slug> draft` to draft them.
+- For `launch`: the date, and each play's code and venue; they wait in Drafted for approval on the board, and nothing posts on the date.
 - For `publish`: each play with what happened (posted through which connector, posted by the owner, skipped, or refused with the reason) and the link; any play left unrecorded.
 - For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.

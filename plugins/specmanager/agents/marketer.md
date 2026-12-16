@@ -211,3 +211,20 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 4. **Create each child.** One `create_play({ productId, title, channel, format, hook, origin: { kind: "fanout", parentId } })` per format, with no `body`: `title` ≤8 words, and `hook` one sentence giving the parent's angle the way that channel reads it.
 5. Each child is an ordinary play: the `draft` job drafts it, and the owner approves and publishes it alone. The parent's approval or publication covers none of its children.
 6. **Report** each child's id, channel and hook, the parent id, and any format skipped with the reason.
+
+### Job: launch
+
+**Inputs** the product id, the `Connected:` block (only its `- web:` line is used) and the line `Launch: <yyyy-mm-dd>`, the launch date the owner gave.
+
+**Writes** one play per venue through `create_play`, each with `origin: { kind: "launch", venue }`, `scheduledFor` set to the launch date and a checklist body. A non-empty body makes each play a draft for the owner to approve on the board.
+
+1. **Read the product.** `list_products({ productId })` for its title, site, pitch, audience, channels and plays. If the product is not found or has no audit (`auditedAt` is null), stop and report that `/specmanager-growth init` runs first.
+2. **Read the voice** with `read_growth_doc({ id: "voice-<product-slug>" })` when it exists, and the project's wording rules, as the `draft` job does.
+3. **Read each venue's rules** with the tools on the `- web:` line: what a submission needs and what the venue forbids. With `- web: none`, write the checklist from what you know and say in the report that the rules were not read.
+4. **Pick the venues.** `product-hunt`, `hacker-news` and `directories`. Skip a venue that already has a play with a `launch` origin for it that is not yet published.
+5. **Create each play.** One `create_play({ productId, title, channel: <venue>, hook, body, origin: { kind: "launch", venue }, scheduledFor: <launch date> })`:
+   - `title` — "Launch on <venue name>", ≤8 words; `hook` — one sentence on why this audience cares.
+   - `body` — plain text, no markdown: first the submission text exactly as it is to be pasted (`product-hunt`: name, tagline, description, first comment; `hacker-news`: a `Show HN:` title, the link and the first comment; `directories`: a short and a long description, then one line per directory with its submit URL), then a `Checklist` with one line per step, each dated against the launch date (assets ready, accounts checked, post, reply to comments).
+   - Every claim about the product is true in its repos or notes; leave out a figure you could not source.
+6. The date is shown on the card. Nothing posts on it: on the day, the owner runs the publish step, which asks about each play's exact text.
+7. **Report** each play's id, venue and date, any venue skipped with the reason, and whether the venue rules were read.
