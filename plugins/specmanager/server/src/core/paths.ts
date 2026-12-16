@@ -59,6 +59,11 @@ export function productDigestsDir(slug: string, root = projectRoot()): string {
   return path.join(productDir(slug, root), "digests");
 }
 
+/** A product's one voice file. */
+export function productVoiceFile(slug: string, root = projectRoot()): string {
+  return path.join(productDir(slug, root), "voice.md");
+}
+
 export function reposDir(root = projectRoot()): string {
   return path.join(root, "repos");
 }

@@ -1210,7 +1210,7 @@ server.registerTool(
     title: "Create a growth doc",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     description:
-      "Create a dated growth doc for an audited product: kind research, competitors or ai-visibility writes growth/<product>/notes/<yyyy-mm-dd>-<kind>.md; kind digest writes digests/<yyyy-mm-dd>.md. The id is gdoc-<product-slug>-<file-stem>. Growth docs have no status and are never approved. No growth tool posts or approves anything.",
+      "Create a growth doc for an audited product: kind research, competitors or ai-visibility writes growth/<product>/notes/<yyyy-mm-dd>-<kind>.md; kind digest writes digests/<yyyy-mm-dd>.md; the id is gdoc-<product-slug>-<file-stem>. Kind voice writes the product's one growth/<product>/voice.md (id voice-<product-slug>), rewritten in place when it exists. Growth docs have no status and are never approved. No growth tool posts or approves anything.",
     inputSchema: z.object({
       productId: z.string(),
       kind: GROWTH_DOC_KIND,
@@ -1234,7 +1234,7 @@ server.registerTool(
   {
     title: "Read a growth doc",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: "Read one growth doc by id (gdoc-<product-slug>-<file-stem>): frontmatter (kind, title, version) and body.",
+    description: "Read one growth doc by id (gdoc-<product-slug>-<file-stem>, or voice-<product-slug> for the voice file): frontmatter (kind, title, version) and body.",
     inputSchema: z.object({ id: z.string() }),
   },
   async ({ id }) => {

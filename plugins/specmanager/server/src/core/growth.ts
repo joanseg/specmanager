@@ -21,6 +21,7 @@ import {
   productDir,
   productNotesDir,
   productPlaysDir,
+  productVoiceFile,
   projectRoot,
 } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
@@ -420,13 +421,20 @@ export function growthDocId(productSlug: string, stem: string): string {
   return `gdoc-${productSlug}-${stem}`;
 }
 
-/** One product's doc files under `notes/` and `digests/`. */
+/** The voice file's id for a product slug: one voice per product. */
+export function voiceDocId(productSlug: string): string {
+  return `voice-${productSlug}`;
+}
+
+/** One product's doc files under `notes/` and `digests/`, plus `voice.md` when it exists. */
 async function growthDocFiles(slug: string, root: string): Promise<string[]> {
   const files: string[] = [];
   for (const dir of [productNotesDir(slug, root), productDigestsDir(slug, root)]) {
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     for (const name of names.filter((n) => n.endsWith(".md")).sort()) files.push(path.join(dir, name));
   }
+  const voice = productVoiceFile(slug, root);
+  if (await fs.stat(voice).then(() => true, () => false)) files.push(voice);
   return files;
 }
 
@@ -444,11 +452,11 @@ export async function listGrowthDocs(productId: string, root = projectRoot()): P
   return docs;
 }
 
-/** Find a growth doc by id across products. */
+/** Find a growth doc (`gdoc-…`, or a product's `voice-<slug>`) by id across products. */
 export async function readGrowthDocById(id: string, root = projectRoot()): Promise<GrowthDocRecord> {
-  if (!id.startsWith("gdoc-")) throw new Error(`Not a growth doc id: ${id}`);
+  if (!id.startsWith("gdoc-") && !id.startsWith("voice-")) throw new Error(`Not a growth doc id: ${id}`);
   for (const product of await listProducts(root)) {
-    if (!id.startsWith(`gdoc-${product.slug}-`)) continue;
+    if (!id.startsWith(`gdoc-${product.slug}-`) && id !== voiceDocId(product.slug)) continue;
     const hit = (await listGrowthDocs(product.id, root)).find((d) => d.frontmatter.id === id);
     if (hit) return hit;
   }
@@ -458,7 +466,6 @@ export async function readGrowthDocById(id: string, root = projectRoot()): Promi
 /** Folder and file stem for a new doc: `notes/<date>-<kind>` or `digests/<date>`, dated in UTC. */
 function newGrowthDocTarget(kind: GrowthDocKind, slug: string, root: string): { dir: string; stem: string } {
   const date = nowIso().slice(0, 10);
-  if (kind === "voice") throw new Error("The voice file is not written with create_growth_doc yet");
   if (kind === "digest") return { dir: productDigestsDir(slug, root), stem: date };
   return { dir: productNotesDir(slug, root), stem: `${date}-${kind}` };
 }
@@ -481,13 +488,17 @@ async function nextDocStamp(productId: string, root: string): Promise<string> {
   return new Date(Math.max(Date.now(), after)).toISOString();
 }
 
-/** Create a dated growth doc; needs an audited product. A second doc on one day gets a `-2` stem. */
+/**
+ * Create a growth doc; needs an audited product. Dated kinds get a new file (a second one on
+ * one day gets a `-2` stem); kind `voice` writes the product's one `voice.md` (`voice-<slug>`).
+ */
 export async function createGrowthDoc(input: CreateGrowthDocInput, root = projectRoot()): Promise<GrowthDocRecord> {
   const product = await readProduct(input.productId, root);
   if (!product.auditedAt) {
     throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
   }
   if (input.title.trim() === "") throw new Error("A growth doc needs a title");
+  if (input.kind === "voice") return writeVoice(product, input, root);
   const target = newGrowthDocTarget(input.kind, product.slug, root);
   await fs.mkdir(target.dir, { recursive: true });
   const stem = await uniqueSlug(target.stem, target.dir, ".md");
@@ -504,6 +515,31 @@ export async function createGrowthDoc(input: CreateGrowthDocInput, root = projec
   });
   const filePath = path.join(target.dir, `${stem}.md`);
   const body = input.body ?? "";
+  await writeDoc(filePath, frontmatter, body, GrowthDocFrontmatterSchema);
+  events.emit({ type: "growth.updated", productId: product.id });
+  return { frontmatter, body, filePath };
+}
+
+/**
+ * Write `voice.md`: the first call creates it at v1; a later one rewrites it in place,
+ * keeping its id and `createdAt` and bumping `version`.
+ */
+async function writeVoice(product: ProductProfile, input: CreateGrowthDocInput, root: string): Promise<GrowthDocRecord> {
+  const filePath = productVoiceFile(product.slug, root);
+  const current = await readDoc(filePath, GrowthDocFrontmatterSchema).catch(() => null);
+  const now = current ? nowIso() : await nextDocStamp(product.id, root);
+  const frontmatter = GrowthDocFrontmatterSchema.parse({
+    id: voiceDocId(product.slug),
+    productId: product.id,
+    kind: "voice",
+    title: input.title,
+    version: current ? current.frontmatter.version + 1 : 1,
+    generatedBy: input.generatedBy ?? "human",
+    createdAt: current?.frontmatter.createdAt ?? now,
+    updatedAt: now,
+  });
+  const body = input.body ?? "";
+  await fs.mkdir(productDir(product.slug, root), { recursive: true });
   await writeDoc(filePath, frontmatter, body, GrowthDocFrontmatterSchema);
   events.emit({ type: "growth.updated", productId: product.id });
   return { frontmatter, body, filePath };

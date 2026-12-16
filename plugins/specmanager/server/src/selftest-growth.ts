@@ -470,7 +470,6 @@ async function docChecks(root: string): Promise<void> {
     digest.frontmatter.id === `gdoc-docs-co-${date}` && digest.filePath === path.join(productDigestsDir(p.slug, root), `${date}.md`),
     "a digest lives at digests/<date>.md with id gdoc-<product>-<date>"
   );
-  await rejects(() => createGrowthDoc({ productId: p.id, kind: "voice", title: "Voice" }, root), "voice", "the voice file is not created as a dated doc");
   await rejects(() => createGrowthDoc({ productId: p.id, kind: "research", title: " " }, root), "needs a title", "a doc without a title refused");
 
   const written = await writeGrowthDoc({ id: note.frontmatter.id, body: "# Niche v2\n", baseVersion: 1 }, root);
