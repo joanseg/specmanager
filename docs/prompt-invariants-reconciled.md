@@ -487,6 +487,33 @@ invariants.
 | INV-111a | `specmanager-growth.md` | **add** | `min:1, max:1` | The ship step picks the product with `set_feature_product`. |
 | INV-111b | `specmanager-growth.md` | **add** | `min:1, max:1` | The ship step dispatches no `marketer` job. |
 
+### `INV-112`: the publish step (`task-066`, plan row 2.54)
+
+**Prompt task:** `task-065` (`specmanager-growth.md` publish step: `35acace`). Every phrase is
+pinned as written. These rows and `INV-104a/b` (the marketer) and `INV-108a/b` (the loop) are the
+only guard between a subagent that inherits the session's posting connectors and a post; none may
+be weakened to make a count pass. `INV-112i` is one regex over the **Post now** line, so it pins
+the order as well as the presence: `confirm_play` before any post, the returned body posted, then
+`record_publish` right after. The step dispatches no `marketer` job, so `INV-107c` stays `2/2`.
+The Don't bullet gained "outside the Publish step", and its pinned clause "Don't post, publish or
+send anything" is unchanged, so `INV-107b` stays `1/1`. `marketer.md` is untouched, so `INV-104a/b`
+stay `0/0` and `INV-67a/b/c` keep 6 carriers. The harness checks 332 invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-112a | `specmanager-growth.md` | **add** | `min:1, max:1` | Publish runs in the main session, never in a `marketer` job. |
+| INV-112b | `specmanager-growth.md` | **add** | `min:1, max:1` | The session's tools are re-read on every run (connector gone → manual). |
+| INV-112c | `specmanager-growth.md` | **add** | `min:1, max:1` | Unrecorded plays are asked about before any approved play. |
+| INV-112d | `specmanager-growth.md` | **add** | `min:1, max:1` | Each unrecorded play: "**was this posted?**". |
+| INV-112e | `specmanager-growth.md` | **add** | `min:1, max:1` | An unrecorded play is never posted before that answer. |
+| INV-112f | `specmanager-growth.md` | **add** | `min:1, max:1` | Product, channel, connector and account printed before the question. |
+| INV-112g | `specmanager-growth.md` | **add** | `min:1, max:1` | The full text, exactly as stored, shown before the question. |
+| INV-112h | `specmanager-growth.md` | **add** | `min:1, max:1` | One play per question, nothing batched. |
+| INV-112i | `specmanager-growth.md` | **add** | `min:1, max:1` | Post now: `confirm_play`, then the returned body, then `record_publish`, in order. |
+| INV-112j | `specmanager-growth.md` | **add** | `min:1, max:1` | The post is the returned body, never the session's own or an edited copy. |
+| INV-112k | `specmanager-growth.md` | **add** | `min:1, max:1` | Manual: pasted link, then `confirm_play` and `record_publish` via `manual`. |
+| INV-112l | `specmanager-growth.md` | **add** | `min:1, max:1` | Manual with no link records nothing. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
