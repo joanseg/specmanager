@@ -514,6 +514,30 @@ stay `0/0` and `INV-67a/b/c` keep 6 carriers. The harness checks 332 invariants.
 | INV-112k | `specmanager-growth.md` | **add** | `min:1, max:1` | Manual: pasted link, then `confirm_play` and `record_publish` via `manual`. |
 | INV-112l | `specmanager-growth.md` | **add** | `min:1, max:1` | Manual with no link records nothing. |
 
+### `INV-113`…`INV-115`: the measure job and step (`task-075`, plan row 2.63)
+
+**Prompt tasks:** `task-073` (`marketer.md` measure job) and `task-074` (`specmanager-growth.md`
+measure step: `fa73737`). `INV-113` is a negative row: the marketer reports figures and proposals
+and never names `record_result`, so the job's sentence was reworded to "You never record a result"
+(this task). Only the command records, and only after the owner's one answer (`INV-115f`). The
+step says "Dispatch one", so `INV-107c` stays `2/2`; the Don't bullet gained a sentence after the
+pinned clause, so `INV-107b` stays `1/1`. `INV-106a` still counts one in `marketer.md`: the measure
+job says "gets `n/a (unsourced)`", not the pinned rule. The harness checks 343 invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-113 | `marketer.md` | **add** | `min:0, max:0` | The marketer never names `record_result`. |
+| INV-114a | `marketer.md` | **add** | `min:1, max:1` | "You never record a result". |
+| INV-114b | `marketer.md` | **add** | `min:1, max:1` | A play with no readable number gets `n/a (unsourced)`. |
+| INV-114c | `marketer.md` | **add** | `min:1, max:1` | The proposal is the owner's call to keep or change. |
+| INV-115a | `specmanager-growth.md` | **add** | `min:1, max:1` | The job gets the due plays in a `Due:` block. |
+| INV-115b | `specmanager-growth.md` | **add** | `min:1, max:1` | An unsourced play: **Type the number** or skip. |
+| INV-115c | `specmanager-growth.md` | **add** | `min:1, max:1` | A skipped play is not recorded and stays due. |
+| INV-115d | `specmanager-growth.md` | **add** | `min:1, max:1` | A gap is never filled with an invented figure. |
+| INV-115e | `specmanager-growth.md` | **add** | `min:1, max:1` | One question, proposals marked `(proposed: worked)`. |
+| INV-115f | `specmanager-growth.md` | **add** | `min:1, max:1` | `record_result` only after that answer. |
+| INV-115g | `specmanager-growth.md` | **add** | `min:1, max:1` | Don't record a result before the owner answers. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)

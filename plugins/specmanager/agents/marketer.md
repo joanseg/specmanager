@@ -158,7 +158,7 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 
 **Inputs** the product id, the `Connected:` block, and a `Due:` block listing the published play ids to measure, one per line.
 
-**Writes** only the scorecard numbers, through one `write_growth_profile` call. You never call `record_result`: you report the figures and a proposal per play, and the command asks the owner and records each result.
+**Writes** only the scorecard numbers, through one `write_growth_profile` call. You never record a result: you report the figures and a proposal per play, and the command asks the owner and records each one.
 
 1. **Read the product.** `list_products({ productId })` gives its scorecard (channels, metrics, version), its profile version and its plays with `usual`. If the product is not found, stop and report it.
 2. **Read each due play** with `read_play`: its channel, `publication.url` and `publication.at`. Skip a play whose status is not `published` and list it in the report.

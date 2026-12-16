@@ -2411,6 +2411,31 @@ const INVARIANTS: PromptInvariant[] = [
     ],
     ["manual path with no link records nothing (R20)", "With no link, record nothing"],
   ]),
+  // ---- Part N — INV-113…INV-115: the measure job and step (plan 2.63) ----
+  // INV-113 — the marketer never records a result: it reports figures and
+  // proposals, and only the owner's session calls the tool. Negative row.
+  {
+    id: "INV-113",
+    what: "the marketer never names `record_result` — only the command records a result",
+    pattern: "record_result",
+    files: ["agents/marketer.md"],
+    min: 0,
+    max: 0,
+  },
+  ...polishRows("INV-114", "agents/marketer.md", [
+    ["the measure job records no result itself (R23)", "You never record a result"],
+    ["a play with no readable figure reads `n/a (unsourced)` (R22)", "A play with no readable number gets `n/a (unsourced)`"],
+    ["the job proposes worked or not; the owner decides (R23)", "The proposal is the owner's call to keep or change."],
+  ]),
+  ...polishRows("INV-115", "commands/specmanager-growth.md", [
+    ["measure passes the due plays in a `Due:` block (R22)", "the job `measure`, the `Connected:` block and a `Due:` block"],
+    ["an unsourced play: the owner types the number or skips (R22)", "**Type the number**"],
+    ["a skipped play is not recorded and stays due (R22)", "A skipped play is not recorded and stays due."],
+    ["a gap is never filled with an invented figure (R22)", "Never invent or estimate a figure to fill a gap"],
+    ["one question, the job's proposals marked (R23)", "`(proposed: worked)`"],
+    ["record_result only after the owner's answer (R23)", "Only after that answer, call `record_result("],
+    ["Don't: no result before the owner answers (R23)", "Don't record a result before the owner has answered the Measure question"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
