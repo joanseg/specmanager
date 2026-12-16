@@ -233,6 +233,7 @@ async function main(): Promise<void> {
     ["card-scheduled", g, `mockup 3; the date alone on "Pesso on Product Hunt" (${ids.launch})`],
     ["card-fanout", g, `no mockup; the branch mark on "Send USD by email, for LinkedIn" (${ids.child})`],
     ["panel-fanout-origin", g, 'mockup 8; press "Send USD by email, for LinkedIn", then "fan-out of" opens the parent'],
+    ["portfolio", g, "no mockup; press Portfolio, left of All: one row per product, one column per channel"],
     ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
     ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
     ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],

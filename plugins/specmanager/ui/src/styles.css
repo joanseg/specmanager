@@ -2774,7 +2774,7 @@ label.handoff-item { cursor: pointer; }
 .sc__top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 6px;
@@ -3016,6 +3016,50 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 /* Below 640px the column heads are hidden, so each card names its status. */
 @media (max-width: 639px) {
   .play__status { display: inline-flex; }
+}
+/* Portfolio (R30, not drawn): one row per product, one column per channel; scrolls sideways when narrow. */
+.sc-all + .sc-all { margin-left: -6px; }
+.pf {
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+.pf:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.pf__table { border-collapse: collapse; min-width: 100%; font-size: 0.8rem; }
+.pf__table th, .pf__table td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--outline-variant);
+  text-align: left;
+  white-space: nowrap;
+}
+.pf__table tbody tr:last-child > * { border-bottom: 0; }
+.pf__table thead th {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--on-surface-variant);
+}
+.pf__prod, .pf__corner { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.pf__prod { font-weight: 400; }
+.pf__prod b { font-family: var(--font-display); font-weight: 600; margin-left: 4px; }
+.pf__cell { vertical-align: middle; }
+.pf__state { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: middle; }
+.pf__num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pf__cell--pending { font-family: var(--font-mono); font-size: 0.68rem; color: var(--on-surface-variant); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 1024px) {
+  .pf__prod b { display: none; }
 }
 /* Pending strip (mockup 12): shipped features waiting for a product. The --tertiary tint
  * (6% fill, 40% border) has no token (Plan open question 1); amber is the board's "waiting" hue. */

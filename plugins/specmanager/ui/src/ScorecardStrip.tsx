@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChannelState, ChannelSummary, ProductSummary } from "./types";
 import { CHANNEL_STATES, channelLabel, daysSince, presetRank, shortDate } from "./growthLabels";
+import Portfolio from "./Portfolio";
 
 /** The one open detail: a channel tile, or a product's "+N" list. */
 type OpenDetail = { productId: string; key: string } | null;
@@ -250,7 +251,7 @@ function Legend() {
   );
 }
 
-/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product. */
+/** Scorecard strip (mockup 2): the legend line, then one row of channel tiles per product, or the Portfolio table. */
 export default function ScorecardStrip({
   products,
   filter,
@@ -262,6 +263,7 @@ export default function ScorecardStrip({
   onFilter: (slug: string | null) => void;
 }) {
   const [open, setOpen] = useState<OpenDetail>(null);
+  const [portfolio, setPortfolio] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -275,10 +277,33 @@ export default function ScorecardStrip({
   const toggle = (productId: string, key: string): void =>
     setOpen((cur) => (cur?.productId === productId && cur.key === key ? null : { productId, key }));
 
+  const many = products.length > 1;
+  const rows = products.map((p) => (
+    <ProductRow
+      key={p.id}
+      product={p}
+      focus={filter === null ? "all" : filter === p.slug ? "on" : "off"}
+      openKey={open?.productId === p.id ? open.key : null}
+      onFilter={onFilter}
+      onToggle={(key) => toggle(p.id, key)}
+    />
+  ));
+
   return (
     <section className="sc" aria-label="Scorecard">
       <div className="sc__top">
-        {products.length > 1 && (
+        {many && (
+          <button
+            type="button"
+            className={`sc-all${portfolio ? " sc-all--on" : ""}`}
+            aria-pressed={portfolio}
+            title="One row per product, one column per channel"
+            onClick={() => setPortfolio((on) => !on)}
+          >
+            Portfolio
+          </button>
+        )}
+        {many && (
           <button
             type="button"
             className={`sc-all${filter === null ? " sc-all--on" : ""}`}
@@ -290,16 +315,7 @@ export default function ScorecardStrip({
         )}
         <Legend />
       </div>
-      {products.map((p) => (
-        <ProductRow
-          key={p.id}
-          product={p}
-          focus={filter === null ? "all" : filter === p.slug ? "on" : "off"}
-          openKey={open?.productId === p.id ? open.key : null}
-          onFilter={onFilter}
-          onToggle={(key) => toggle(p.id, key)}
-        />
-      ))}
+      {many && portfolio ? <Portfolio products={products} /> : rows}
     </section>
   );
 }
