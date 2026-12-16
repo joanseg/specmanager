@@ -48,7 +48,7 @@ Init also helps you set up:
 | `/specmanager:specmanager-board` | Opens the board in your browser. |
 | `/specmanager:specmanager-research` | Runs one step of a research study (brief, market, Docs, research plan, marketing plan, findings, strategy, handoff), starting the study if needed. |
 | `/specmanager:specmanager-research-loop` | Asks all its questions up front, then drafts the brief, market research, Docs, research plan and marketing plan in one go. Approves nothing and stops before findings. |
-| `/specmanager:specmanager-growth` | Runs one Growth mode step for a product: `init` starts and audits it; `research`, `plays` and `draft` write a niche note, idea cards and drafts. |
+| `/specmanager:specmanager-growth` | Runs one Growth mode step for a product: `init` starts and audits it; `research`, `plays` and `draft` write a niche note, idea cards and drafts; `ship` adds a shipped feature's ideas. |
 | `/specmanager:specmanager-growth-loop` | Asks all its questions up front, then researches the niche, creates idea cards and drafts them in one go. Approves, posts and measures nothing; stops at drafts. |
 
 ## Researcher mode
@@ -62,6 +62,8 @@ Growth mode tracks how a product gets found and used. Each product is one folder
 The board's **Growth** toggle shows one scorecard row per product, with a tile per channel giving its state, its number and whether it is recommended, and the product's plays (one post or page each) in five columns: Ideas, Drafted, Approved, Published and Measured. Press a product's label to show only that product. Open a card to edit its text, approve it, or send it back to draft. Social channels get a plain text box, so the text is saved exactly as typed. Approving a play posts nothing.
 
 `/specmanager:specmanager-growth-loop <product>` runs the next steps in one go: it researches what works in the product's niche and what its competitors post, writes a dated research note, turns it into idea cards and drafts each one for its channel. It asks every question first, reviews the drafts, and stops at drafts for you to approve on the board. The same steps run one at a time with `/specmanager:specmanager-growth <product> research`, `plays` and `draft`. A product's notes open from the chip under its label on the board, where you can edit them.
+
+Shipping feeds Growth mode. When you approve a feature's last walkthrough, its product gets three idea cards: a changelog entry, a launch post and a demo script, each marked with the feature it came from. The product is the one you picked for the feature, the only product, or the one whose repos cover every repo named in the feature's lessons; when none fits, the feature waits in a strip on the Growth board until you pick a product, or none for internal work. `/specmanager:specmanager-growth <product> ship <feature>` adds the ideas for a feature shipped before the product existed. A project with no product gets no ideas.
 
 ## Examples
 
