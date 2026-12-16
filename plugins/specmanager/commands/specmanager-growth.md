@@ -1,5 +1,5 @@
 ---
-description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish; measure and the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text.
+description: Run one Growth mode step for a product (init, research, plays, draft, ship, publish, measure; the rest arrive in later releases) via the marketer subagent. init starts a product and audits its repos and live site with no credentials; research, plays and draft write a note, idea cards and drafts for the board; ship adds a shipped feature's three idea cards; publish posts approved plays one at a time, each after the owner confirms its exact text; measure reads the numbers of published plays that are due and records each result once the owner has answered.
 argument-hint: "init [product] | <product> [research|plays|draft|publish|measure|ship|voice|fanout|launch|watch|gaps|visibility|digest]"
 ---
 
@@ -18,8 +18,8 @@ This command runs in the main session, because it asks the owner questions. Ever
    - `init` with no product, or a product that matches nothing: see Init (new product).
    - `init <product>` where the product exists: see Init (re-run).
    - A product with no step: take the product's `nextStep` from `list_products` as the step. `init` means the product has no audit yet: see Init (re-run).
-   - A product with `research`, `plays`, `draft`, `ship` or `publish`: see that step below.
-   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship` and `publish` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
+   - A product with `research`, `plays`, `draft`, `ship`, `publish` or `measure`: see that step below.
+   - Any other step, including a `nextStep` not listed above: only `init`, `research`, `plays`, `draft`, `ship`, `publish` and `measure` are available in this release. Report that, show the product's `nextStep` and its `waiting` counts, and stop.
    - A product token that matches no product: list the products (code, title, whether audited), suggest `init`, and stop.
    - No argument: list the products (code, title, whether audited) and ask whether to start a new one with `init`.
 3. **Check.** For `research`, `plays` and `draft`: after the job returns, call `list_products({ productId })` again and confirm the step's result landed: a new `research` doc, new plays in Ideas, or plays moved to Drafted. If nothing landed, report the job's own words and stop.
@@ -86,6 +86,15 @@ This step runs here in the main session and never in a `marketer` job: only the 
 
 A published play's text is frozen. Every post ends in Published with a link.
 
+## Measure
+
+1. **Pick the plays.** Call `list_products({ productId })`. The due plays are those with status `published` and `due: true`. Play ids in the extra context name the plays instead; each must be `published`. With no play to measure, list each published play with its `measureDueAt` and stop.
+2. Gather a fresh `Connected:` block (see Connected block).
+3. **Read the numbers.** Dispatch one `marketer` job: the product id, the job `measure`, the `Connected:` block and a `Due:` block with one play id per line. The job reads the figures, refreshes the scorecard numbers and proposes worked or not; it records no result.
+4. **Fill the gaps.** For each play whose figures all read `n/a (unsourced)`, ask the owner (`AskUserQuestion`, one question per play): **Type the number** (the metric name and value, through the "Other" answer) · **Skip this play**. A typed number takes the source `owner (typed)`. A skipped play is not recorded and stays due. Never invent or estimate a figure to fill a gap.
+5. **Ask once.** Before recording anything, print each play's id, channel, figures with their sources, `usual` and the job's proposal with its reason. Then ask one `AskUserQuestion` question, `multiSelect: true`, one option per play, **Which of these worked?**: an option the job proposed as worked has its label end in `(proposed: worked)`, so the owner keeps or changes the proposals in one answer. A selected play worked; an unselected one did not. More than four plays: ask in groups of four, one question each.
+6. **Record.** Only after that answer, call `record_result({ id, metrics, source, worked, note? })` once per play: `metrics` holds only sourced or typed figures, `source` names where they came from, `worked` is the owner's answer, and `note` carries the job's one-line reason. A refusal (the play is no longer published) is reported, and the next play goes on.
+
 ## Connected block
 
 Build it from the tool names this session lists, before dispatching. Write names only, never a token, key or account secret.
@@ -108,6 +117,7 @@ Connected:
 - For `research`: the note's id and path, the competitors added, and whether the web was read.
 - For `plays`: each new play's code, channel and hook; they wait in Ideas.
 - For `ship`: the feature, the product (or none), and each new idea's code and channel; suggest `/specmanager-growth <slug> draft` to draft them.
+- For `measure`: each play with its figures and sources, worked or not as the owner marked it, and any play skipped or refused; whether the scorecard was refreshed. Suggest `/specmanager-growth <slug> research`, which reads the marks.
 - For `publish`: each play with what happened (posted through which connector, posted by the owner, skipped, or refused with the reason) and the link; any play left unrecorded.
 - For `draft`: each drafted play's channel, and any play the job skipped with its reason. Drafts are approved on the board, never here.
 - Suggest opening the board (`/specmanager-board`, Growth mode) and running `/specmanager-growth <slug>` again later for the next step.
@@ -115,7 +125,7 @@ Connected:
 ## Don't
 
 - Don't draft an audit, note, play or post inline. Every one goes through a `marketer` job.
-- Don't post, publish or send anything to any channel, and don't record a publication, outside the Publish step. There, post only a body returned by `confirm_play`, only after the owner chose **Post now** for that one play.
+- Don't post, publish or send anything to any channel, and don't record a publication, outside the Publish step. Don't record a result before the owner has answered the Measure question. There, post only a body returned by `confirm_play`, only after the owner chose **Post now** for that one play.
 - Don't ask for a credential, token or account login.
 - Don't write files under `.claude/specs/` directly. Products and audits are written only through the growth MCP tools.
 - Don't dispatch more than one `marketer` job per run, and don't run a second step after it. `/specmanager-growth-loop` runs research, plays and draft in one go.
