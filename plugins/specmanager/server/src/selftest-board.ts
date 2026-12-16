@@ -324,6 +324,64 @@ function rawGet(port: number, rawPath: string): Promise<number> {
   });
 }
 
+/** Request with an explicit `Host` header (fetch drops it); returns the status code. */
+function hostRequest(port: number, host: string, method: string, rawPath: string, body?: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers: Record<string, string> = { host };
+    if (payload) headers["content-type"] = "application/json";
+    const req = http.request({ host: "127.0.0.1", port, path: rawPath, method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end(payload);
+  });
+}
+
+/** WebSocket upgrade with an explicit `Host`; resolves "open" or the refusal status. */
+function hostUpgrade(port: number, host: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { host } });
+    ws.on("open", () => {
+      ws.close();
+      resolve("open");
+    });
+    ws.on("unexpected-response", (_req, res) => {
+      res.resume();
+      resolve(String(res.statusCode));
+    });
+    ws.on("error", reject);
+  });
+}
+
+/** Host check: loopback passes on any port; a foreign Host gets 403 on GET, PUT, the status POST and WS. */
+async function hostChecks(board: BoardServer, port: number, docId: string): Promise<void> {
+  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, "localhost"]) {
+    assert((await hostRequest(port, host, "GET", "/api/features")) === 200, `Host ${host} → GET 200`);
+  }
+  assert((await hostUpgrade(port, `localhost:${port}`)) === "open", "Host localhost → WS upgrade opens");
+
+  const before = (await (await fetch(`${board.url}/api/documents/${docId}`)).json()) as { version: number; status: string };
+  for (const host of ["evil.example", `evil.example:${port}`, "127.0.0.1.evil.example"]) {
+    assert((await hostRequest(port, host, "GET", "/api/features")) === 403, `Host ${host} → GET 403`);
+    assert((await hostRequest(port, host, "GET", "/")) === 403, `Host ${host} → GET / 403`);
+    const put = await hostRequest(port, host, "PUT", `/api/documents/${docId}`, {
+      body: "# PRD\nRebound edit.",
+      baseVersion: before.version,
+    });
+    assert(put === 403, `Host ${host} → PUT document 403`);
+    const status = await hostRequest(port, host, "POST", `/api/documents/${docId}/status`, { status: "approved" });
+    assert(status === 403, `Host ${host} → POST status 403`);
+    assert((await hostUpgrade(port, host)) === "403", `Host ${host} → WS upgrade 403`);
+  }
+  const after = (await (await fetch(`${board.url}/api/documents/${docId}`)).json()) as { version: number; status: string };
+  assert(
+    after.version === before.version && after.status === before.status,
+    "refused requests changed nothing (version and status unchanged)",
+  );
+}
+
 /** Evidence routes: JSON list, PNG serve, and 404 on unknown or traversal input. */
 async function evidenceChecks(board: BoardServer, port: number, root: string): Promise<void> {
   const f = await createFeature("Evidence board", root);
@@ -594,6 +652,8 @@ async function main(): Promise<void> {
       body: JSON.stringify({ status: "nope" }),
     });
     assert(badRes.status === 400, "POST status=nope → 400");
+
+    await hostChecks(board, port, docId);
 
     // GET /api/features/:id/gate — architecture gate fails because PRD is draft
     const gateRes = await fetch(
