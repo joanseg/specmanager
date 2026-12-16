@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import matter from "gray-matter";
@@ -17,6 +18,11 @@ import { listProducts, productSlug, readProduct } from "./growth.js";
 /** Play id for a product slug and a play slug. */
 export function playId(productSlug: string, playSlug: string): string {
   return `play-${productSlug}-${playSlug}`;
+}
+
+/** SHA-256 of a play body exactly as stored. */
+export function playBodyHash(body: string): string {
+  return createHash("sha256").update(body, "utf8").digest("hex");
 }
 
 /** True when a body holds any text; whitespace alone is empty. */
@@ -138,7 +144,8 @@ const FROZEN = new Set(["published", "measured"]);
 /**
  * Save a play's text, bumping `version`; a `baseVersion` mismatch is a conflict. A non-empty
  * body moves an idea to Drafted. The body is stored exactly as given. A published or measured
- * play's text is frozen.
+ * play's text is frozen. Changing body, title, hook or channel of an approved play returns it
+ * to Drafted and clears `approval` and `confirmation` (R21).
  */
 export async function writePlay(input: WritePlayInput, root = projectRoot()): Promise<PlayRecord> {
   const current = await readPlayById(input.id, root);
@@ -161,10 +168,14 @@ export async function writePlay(input: WritePlayInput, root = projectRoot()): Pr
   if (next.channel.trim() === "") throw new Error("A play needs a channel");
   if (next.hook.trim() === "" && fm.origin?.kind !== "ship") throw new Error("A play needs a hook");
 
+  const unapprove = changed && fm.status === "approved";
+  const status = unapprove || (fm.status === "idea" && hasBody(body)) ? "drafted" : fm.status;
   const frontmatter = PlayFrontmatterSchema.parse({
     ...fm,
     ...next,
-    status: fm.status === "idea" && hasBody(body) ? "drafted" : fm.status,
+    status,
+    approval: unapprove ? undefined : fm.approval,
+    confirmation: unapprove ? undefined : fm.confirmation,
     generatedBy: input.generatedBy ?? fm.generatedBy,
     version: fm.version + 1,
     updatedAt: nowIso(),
@@ -177,4 +188,31 @@ export async function writePlay(input: WritePlayInput, root = projectRoot()): Pr
     version: frontmatter.version,
   });
   return { frontmatter, body, filePath: current.filePath };
+}
+
+/**
+ * Board route only: Drafted → Approved stores `approval { at, version, bodyHash }` and needs a
+ * non-empty body; Approved → Drafted clears `approval` and `confirmation`. No MCP tool calls it.
+ */
+export async function setPlayApproval(id: string, approved: boolean, root = projectRoot()): Promise<PlayRecord> {
+  const current = await readPlayById(id, root);
+  const fm = current.frontmatter;
+  const from = approved ? "drafted" : "approved";
+  if (fm.status !== from) {
+    throw new Error(`Play ${id} is ${fm.status}; only a ${from} play can move to ${approved ? "approved" : "drafted"}`);
+  }
+  if (approved && !hasBody(current.body)) throw new Error(`Play ${id} has an empty draft; write it before approving`);
+  const version = fm.version + 1;
+  const now = nowIso();
+  const frontmatter = PlayFrontmatterSchema.parse({
+    ...fm,
+    status: approved ? "approved" : "drafted",
+    approval: approved ? { at: now, version, bodyHash: playBodyHash(current.body) } : undefined,
+    confirmation: undefined,
+    version,
+    updatedAt: now,
+  });
+  await writePlayFile(current.filePath, frontmatter, current.body);
+  events.emit({ type: "play.updated", playId: frontmatter.id, productId: frontmatter.productId, version });
+  return { frontmatter, body: current.body, filePath: current.filePath };
 }
