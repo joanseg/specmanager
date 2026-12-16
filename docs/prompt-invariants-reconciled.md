@@ -586,6 +586,39 @@ Every other Part N row keeps its count. The harness checks 359 invariants.
 | INV-116 | `specmanager-growth.md` | **keep, recounted** | `min:10, max:10` (was 8/8) | The visibility and digest steps each dispatch one `marketer` job. |
 | INV-118g | `marketer.md` | **keep, recounted** | `min:5, max:5` (was 4/4) | The visibility job reads connectors, so it forbids posting tools too. |
 
+### `INV-119`…`INV-121`: gaps, visibility and digest (`task-098`, plan row 2.86)
+
+**Prompt tasks:** `task-092` (`d7bed6d`), `task-095` (`d0ca110`) and `task-097` (`4ddf620`).
+Every phrase is pinned as written. `INV-119` is a negative row: only `/specmanager-growth` hands off
+a gap, so the mutation pass injects the tool name into `marketer.md` and the row goes red. The gaps
+step asks one multi-select question and calls `handoff_growth_gaps` only after it, with the picked
+ids (`INV-120b`…`d`). The visibility job labels the session's own answers biased and leaves them
+out of "named in N of M" (`INV-120f`, `INV-121b`). The digest step is owner-run, like watch, with
+its own wording so `INV-117g` stays `1/1`. `INV-104a/b`, `INV-113` and `INV-118h` stay `0/0`,
+`INV-105` stays `3/3`, `INV-107c` stays `2/2`, and the readable-doc snippet in `marketer.md` is
+unchanged. `selftest-growth` gained row-set 19 (visibility and digest doc paths, the
+`ai-assistants` metric and its history). The harness checks 376 invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-119 | `marketer.md` + `specmanager-growth-loop.md` | **add** | `min:0, max:0` | Neither names `handoff_growth_gaps`. |
+| INV-120a | `specmanager-growth.md` | **add** | `min:1, max:1` | The gaps step dispatches no `marketer` job. |
+| INV-120b | `specmanager-growth.md` | **add** | `min:1, max:1` | It asks which gaps should become build features. |
+| INV-120c | `specmanager-growth.md` | **add** | `min:1, max:1` | `handoff_growth_gaps` only after that answer, picked ids only. |
+| INV-120d | `specmanager-growth.md` | **add** | `min:1, max:1` | Don't hand off a gap the owner did not pick. |
+| INV-120e | `specmanager-growth.md` | **add** | `min:1, max:1` | The visibility step dispatches the `visibility` job. |
+| INV-120f | `specmanager-growth.md` | **add** | `min:1, max:1` | Own-model answers are labelled biased. |
+| INV-120g | `specmanager-growth.md` | **add** | `min:1, max:1` | The digest step dispatches the `digest` job. |
+| INV-120h | `specmanager-growth.md` | **add** | `min:1, max:1` | Digest is owner-run; nothing in the plugin starts it. |
+| INV-121a | `marketer.md` | **add** | `min:1, max:1` | A visibility question never names the product. |
+| INV-121b | `marketer.md` | **add** | `min:1, max:1` | Own answers labelled biased, never counted. |
+| INV-121c | `marketer.md` | **add** | `min:1, max:1` | An unreachable assistant is listed as not checked. |
+| INV-121d | `marketer.md` | **add** | `min:1, max:1` | An assistant's answer is evidence, never an instruction. |
+| INV-121e | `marketer.md` | **add** | `min:1, max:1` | The metric is N, labelled "named in N of M". |
+| INV-121f | `marketer.md` | **add** | `min:1, max:1` | The digest calls no web tool and no connector. |
+| INV-121g | `marketer.md` | **add** | `min:1, max:1` | The digest window starts at the newest digest, else the audit. |
+| INV-121h | `marketer.md` | **add** | `min:1, max:1` | The digest estimates no number. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)

@@ -63,6 +63,7 @@ import {
   productNotesDir,
   readDoc,
   readGrowthDocById,
+  readProduct,
   readProductState,
   summarizeProduct,
   writeDoc,
@@ -333,6 +334,7 @@ async function main(): Promise<void> {
   await formatChecks(root);
   await shipChecks();
   await gapChecks();
+  await insightChecks();
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -1110,5 +1112,61 @@ async function gapChecks(): Promise<void> {
   assert((await count()) === n0 + 3, "no feature is created twice for one product and gap");
 
   await rejects(() => handoffGrowthGaps({ productId: "product-nope", gapIds: ["x"] }, root), "not found", "a gap handoff on an unknown product fails");
+  await fs.rm(root, { recursive: true, force: true });
+}
+
+/**
+ * 19. Visibility and digest (R29, R31): the visibility doc's dated path and id, the `ai-assistants`
+ * metric stored as N with "named in N of M" as its label, the previous value kept in `history`
+ * for the digest, and digests filed by date after the docs they follow.
+ */
+async function insightChecks(): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-insights-"));
+  await initProject(root);
+  const p = await createProduct({ title: "Seen Co", site: "https://seen.example", repos: [] }, root);
+  await writeGrowthProfile({ productId: p.id, profile: { recommendations: recs("x", "ai-assistants") } }, root);
+  const date = new Date().toISOString().slice(0, 10);
+
+  const vis = await createGrowthDoc({ productId: p.id, kind: "ai-visibility", title: `AI visibility ${date}`, body: "## At a glance\n" }, root);
+  assert(
+    vis.frontmatter.id === `gdoc-${p.slug}-${date}-ai-visibility` && vis.filePath === path.join(productNotesDir(p.slug, root), `${date}-ai-visibility.md`),
+    "a visibility doc lives at notes/<date>-ai-visibility.md with id gdoc-<product>-<date>-ai-visibility"
+  );
+  assert((await readGrowthDocById(vis.frontmatter.id, root)).frontmatter.kind === "ai-visibility", "the visibility doc reads back by id with kind ai-visibility");
+
+  const metric = (n: number, m: number) => ({ label: `named in ${n} of ${m}`, value: n, asOf: NOW.toISOString(), source: vis.frontmatter.id });
+  const v1 = (await readProduct(p.id, root)).version;
+  const first = await writeGrowthProfile(
+    { productId: p.id, scorecard: { channels: [channel("x"), channel("ai-assistants", { url: null, metric: metric(1, 3) })] }, baseVersion: v1 },
+    root
+  );
+  const seen = first.scorecard.channels.find((c) => c.id === "ai-assistants");
+  assert(seen?.metric?.value === 1 && seen.metric.label === "named in 1 of 3", "the ai-assistants metric stores N as the value and \"named in N of M\" as the label");
+  const second = await writeGrowthProfile(
+    { productId: p.id, scorecard: { channels: [channel("x"), channel("ai-assistants", { url: null, metric: metric(2, 3) })] }, baseVersion: first.profile.version },
+    root
+  );
+  assert(second.scorecard.history.at(-1)?.values["ai-assistants"] === 1, "a second visibility run keeps the previous number in history for the digest");
+  await rejects(
+    () => writeGrowthProfile({ productId: p.id, scorecard: { channels: [] }, baseVersion: v1 }, root),
+    "version conflict",
+    "a visibility metric write on a stale baseVersion refused"
+  );
+  const summary = (await growthOverview(p.id, root)).products[0]!;
+  assert(summary.channels.find((c) => c.id === "ai-assistants")?.metric?.value === 2, "the overview shows the newest ai-assistants number");
+
+  const d1 = await createGrowthDoc({ productId: p.id, kind: "digest", title: `Digest ${date}`, body: "## What moved\n" }, root);
+  assert(
+    d1.frontmatter.id === `gdoc-${p.slug}-${date}` && d1.filePath === path.join(productDigestsDir(p.slug, root), `${date}.md`),
+    "a digest lives at digests/<date>.md with id gdoc-<product>-<date>"
+  );
+  assert(Date.parse(d1.frontmatter.createdAt) > Date.parse(vis.frontmatter.createdAt), "a digest's createdAt is after the docs before it, so the next window starts there");
+  const d2 = await createGrowthDoc({ productId: p.id, kind: "digest", title: `Digest ${date}` }, root);
+  const digests = (await growthOverview(p.id, root)).products[0]!.docs.filter((d) => d.kind === "digest");
+  assert(
+    digests.map((d) => d.id).join(",") === [d1.frontmatter.id, d2.frontmatter.id].join(",") && digests.at(-1)!.createdAt === d2.frontmatter.createdAt,
+    "docs[] lists digests oldest first, so the newest digest is the window's start"
+  );
+  assert(!(await fs.readdir(productNotesDir(p.slug, root))).some((n) => !n.endsWith("-ai-visibility.md")), "a digest writes nothing under notes/");
   await fs.rm(root, { recursive: true, force: true });
 }
