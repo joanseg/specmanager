@@ -169,7 +169,7 @@ function ProductLabel({ product, on, onPress }: { product: ProductSummary; on: b
   );
 }
 
-/** The notes chip under a product's label: opens the notes list in the detail row. */
+/** The notes chip under a product's label: the count only (full text in title and aria-label); opens the notes list in the detail row. */
 function NotesChip({ product, open, onToggle }: { product: ProductSummary; open: boolean; onToggle: () => void }) {
   const n = product.docs.length;
   const text = `${product.title}: ${n} ${n === 1 ? "note" : "notes"}`;
@@ -182,7 +182,6 @@ function NotesChip({ product, open, onToggle }: { product: ProductSummary; open:
       aria-expanded={open}
       onClick={onToggle}
     >
-      <span className="sc-notes__word">notes </span>
       {n}
     </button>
   );
@@ -229,7 +228,7 @@ function NotesDetail({ product, onOpenDoc }: { product: ProductSummary; onOpenDo
   );
 }
 
-/** The gaps chip beside the notes chip: opens the tracking gaps list in the detail row. */
+/** The gaps chip beside the notes chip: the count only, dashed (full text in title and aria-label); opens the tracking gaps list in the detail row. */
 function GapsChip({ product, open, onToggle }: { product: ProductSummary; open: boolean; onToggle: () => void }) {
   const n = product.gaps.length;
   const text = `${product.title}: ${n} tracking ${n === 1 ? "gap" : "gaps"}`;
@@ -242,7 +241,6 @@ function GapsChip({ product, open, onToggle }: { product: ProductSummary; open: 
       aria-expanded={open}
       onClick={onToggle}
     >
-      <span className="sc-notes__word">gaps </span>
       {n}
     </button>
   );

@@ -3003,12 +3003,10 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 @media (max-width: 1024px) {
   .sc-head { flex-basis: 3.4rem; }
   .sc-chips { margin-left: 0.2rem; }
-  .sc-notes__word { display: none; }
 }
 @media (max-width: 700px) {
   .sc-head { flex-basis: 100%; flex-direction: row; align-items: center; }
   .sc-head .sc-prod { align-self: auto; }
-  .sc-notes__word { display: inline; }
 }
 /* Play columns (mockups 2–5). The tracks are set for desktop and again in the tablet
  * query below, or the Builder's tablet template would apply (Plan, Grid tracks). */

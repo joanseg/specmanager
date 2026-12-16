@@ -3260,10 +3260,7 @@ function NotesChip({ product, open, onToggle }) {
     "aria-label": text,
     "aria-expanded": open,
     onClick: onToggle,
-    children: [
-      createVNode("span", { className: "sc-notes__word", children: "notes " }),
-      n
-    ]
+    children: n
   });
 }
 function NotesDetail({ product, onOpenDoc }) {
@@ -3309,10 +3306,7 @@ function GapsChip({ product, open, onToggle }) {
     "aria-label": text,
     "aria-expanded": open,
     onClick: onToggle,
-    children: [
-      createVNode("span", { className: "sc-notes__word", children: "gaps " }),
-      n
-    ]
+    children: n
   });
 }
 const AREA_LABEL = {
