@@ -41,6 +41,9 @@ function shortPath(filePath: string): string {
 }
 
 /** The path on one line: the start ellipsised in the middle, the file name kept, the full path in `title`. */
+/** The footer hint, a tooltip on the footer and screen-reader text, never visible (owner ruling). */
+const NEVER_POSTS = "the board never posts";
+
 function FooterPath({ path }: { path: string }) {
   const cut = path.lastIndexOf("/") + 1;
   return (
@@ -320,9 +323,9 @@ export default function PlayPanel({ playId, product, featureTitle, onOpenDoc, on
           </div>
         </div>
 
-        <footer className="panel__footer">
+        <footer className="panel__footer" title={NEVER_POSTS}>
           <FooterPath path={shortPath(play.filePath)} />
-          <span className="panel__hint">the board never posts</span>
+          <span className="sr-only">{NEVER_POSTS}</span>
         </footer>
       </aside>
     </div>

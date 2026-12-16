@@ -3873,6 +3873,7 @@ function shortPath(filePath) {
   const i = filePath.indexOf(".claude/");
   return i === -1 ? filePath : filePath.slice(i);
 }
+const NEVER_POSTS = "the board never posts";
 function FooterPath({ path }) {
   const cut = path.lastIndexOf("/") + 1;
   return createVNode("span", { className: "panel__path", title: path, children: [
@@ -4084,9 +4085,9 @@ function PlayPanel({ playId, product, featureTitle: featureTitle2, onOpenDoc, on
       placeholder: frozen ? void 0 : placeholder,
       onChange: setBody
     }, play.id) }) }),
-    createVNode("footer", { className: "panel__footer", children: [
+    createVNode("footer", { className: "panel__footer", title: NEVER_POSTS, children: [
       createVNode(FooterPath, { path: shortPath(play.filePath) }),
-      createVNode("span", { className: "panel__hint", children: "the board never posts" })
+      createVNode("span", { className: "sr-only", children: NEVER_POSTS })
     ] })
   ] }) });
 }

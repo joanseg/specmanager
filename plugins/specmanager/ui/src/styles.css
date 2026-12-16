@@ -1820,7 +1820,6 @@ label.handoff-item { cursor: pointer; }
 .panel__path-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .panel__path-file { flex: none; max-width: calc(100% - 8ch); overflow: hidden; text-overflow: ellipsis; }
 .panel__hint { opacity: 0.75; white-space: nowrap; flex-shrink: 0; }
-.panel__footer:has(.panel__path) .panel__hint { white-space: normal; flex-shrink: 1; min-width: 11ch; text-align: right; }
 
 /* Empty state: the loop covers the first four rail steps. */
 .steps li.loop { color: var(--on-surface); }
