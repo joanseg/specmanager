@@ -1,0 +1,214 @@
+// Growth fixture: tmp projects that seed every Growth-mode UI-check state, served on
+// 127.0.0.1:4398 for the reviewer's UI check (plan row 2.22).
+//
+// Three boards: the main one (two audited products, Pesso and SpecManager, plus one with no
+// audit yet, and plays in the columns), one with a single product right after init, and one
+// with no product. Prints one URL per state with what to press. Serves until Ctrl-C, then
+// deletes the tmp projects.
+//
+// Usage: node dist/growth-fixture.js
+
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import {
+  initProject,
+  createProduct,
+  writeGrowthProfile,
+  createPlay,
+  writePlay,
+  setPlayApproval,
+} from "./core/index.js";
+import type { ScorecardChannel } from "./core/index.js";
+import { startBoardServer } from "./board-server.js";
+import type { BoardServer } from "./board-server.js";
+
+const PORT = 4398;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const ago = (days: number): string => new Date(Date.now() - days * DAY_MS).toISOString();
+
+function channel(id: string, o: Partial<ScorecardChannel> = {}): ScorecardChannel {
+  return { id, url: `https://example.com/${id}`, connector: null, lastPostAt: null, lastPostSource: null, metric: null, ...o };
+}
+
+/** Channels with no presence at all, so the strip folds them into the dashed missing tile. */
+const missing = (...ids: string[]): ScorecardChannel[] => ids.map((id) => channel(id, { url: null }));
+
+async function seedPesso(root: string): Promise<string> {
+  const p = await createProduct({ title: "Pesso", site: "https://pesso.xyz", repos: [], code: "PES" }, root);
+  await writeGrowthProfile(
+    {
+      productId: p.id,
+      profile: {
+        audience: "People in the US who send money to family abroad.",
+        pitch: "Send dollars to anyone with an email address.",
+        recommendations: [
+          { channel: "short-video", reason: "Short clips show the send flow in seconds." },
+          { channel: "seo", reason: "People search for a way to send dollars home, and the landing page answers that search." },
+          { channel: "x", reason: "Stablecoin builders talk there every day." },
+        ],
+      },
+      scorecard: {
+        checkedAt: ago(1),
+        channels: [
+          channel("short-video", { url: null }),
+          channel("seo", {
+            connector: { name: "PostHog", read: true, post: false },
+            metric: { label: "visits", value: 412, asOf: ago(2), source: "PostHog" },
+          }),
+          channel("x", { lastPostAt: ago(41), lastPostSource: "public" }),
+          channel("docs", { lastPostAt: ago(6), lastPostSource: "connector", connector: { name: "mintlify", read: true, post: false } }),
+          ...missing("blog", "changelog", "github", "linkedin", "youtube", "newsletter", "discord", "product-hunt", "hacker-news", "directories", "ai-assistants"),
+        ],
+      },
+    },
+    root
+  );
+  return p.id;
+}
+
+async function seedSpecManager(root: string): Promise<string> {
+  const p = await createProduct({ title: "SpecManager", site: "https://specmanager.org", repos: [], code: "SM" }, root);
+  await writeGrowthProfile(
+    {
+      productId: p.id,
+      profile: {
+        audience: "Developers who build with Claude Code.",
+        pitch: "Specs, plans and builds on one local board.",
+        recommendations: [
+          { channel: "github", reason: "Developers find Claude Code plugins on GitHub." },
+          { channel: "docs", reason: "The docs rank for the commands people search." },
+          { channel: "x", reason: "Builders share their setups there." },
+        ],
+      },
+      scorecard: {
+        checkedAt: ago(1),
+        channels: [
+          channel("github", { lastPostAt: ago(3), lastPostSource: "public", metric: { label: "stars", value: 212, asOf: ago(1), source: "GitHub" } }),
+          channel("docs"),
+          channel("x", { url: null }),
+          ...missing("seo", "blog", "changelog", "linkedin", "youtube", "short-video", "newsletter", "discord", "product-hunt", "hacker-news", "directories", "ai-assistants"),
+        ],
+      },
+    },
+    root
+  );
+  return p.id;
+}
+
+const README_SECTION = `##### Growth mode
+
+SpecManager already takes a product from an idea to shipped. Growth mode covers what comes next: who knows about it, and what to post this week.
+
+- \`/specmanager-growth init\` checks your analytics, SEO basics and channels, with no accounts connected.
+- Every shipped feature becomes three ideas: a changelog entry, a launch post and a demo script.
+- Nothing is posted until you confirm the exact text in your own session.
+`;
+
+const SEND_BY_EMAIL = `Send dollars to anyone with an email address.
+
+If they are not on Pesso yet, they get an invite and the money waits for them. No wallet address to copy, no network to pick.
+
+pesso.xyz
+`;
+
+// Plain text the markdown editor would change: a hashtag, underscores, a bare URL, two blank lines.
+const THREAD = `Sending money home should not need a wallet address. #stablecoins
+
+
+Type their email, pick the amount, done. Their money waits under their_name@ until they sign in.
+
+https://pesso.xyz/send
+`;
+
+/** Plays in the columns; returns the ids the printed states point at. */
+async function seedPlays(pesso: string, sm: string, root: string): Promise<Record<string, string>> {
+  const play = (productId: string, title: string, ch: string, hook: string, extra = {}) =>
+    createPlay({ productId, title, channel: ch, hook, ...extra }, root);
+  const draft = async (productId: string, title: string, ch: string, hook: string, body: string) => {
+    const p = await play(productId, title, ch, hook);
+    return (await writePlay({ id: p.frontmatter.id, body }, root)).frontmatter.id;
+  };
+
+  await play(pesso, "Balance charts changelog", "changelog", "", {
+    origin: { kind: "ship", featureId: "feat-balance-charts", walkthroughId: "wt-balance-charts-001", template: "changelog" },
+  });
+  const idea = await play(pesso, "Request money with a link", "x", "One link, and anyone can pay you.");
+  const draftId = await draft(sm, "README growth section", "github", "Your specs already say what shipped. Growth mode turns that into posts.", README_SECTION);
+  const conflict = await draft(pesso, "Payment links quickstart", "docs", "Take a payment in five minutes.", "## Create a link\n\nOne call returns a link you can share.\n");
+  const plain = await draft(pesso, "Send home without a wallet", "x", "Their email is enough.", THREAD);
+  const approved = await draft(pesso, "Send USD by email", "x", "All you need is their email.", SEND_BY_EMAIL);
+  await setPlayApproval(approved, true, root);
+  return { idea: idea.frontmatter.id, draft: draftId, conflict, plain, approved };
+}
+
+async function project(base: string, name: string): Promise<string> {
+  const root = path.join(base, name);
+  await fs.mkdir(root, { recursive: true });
+  await initProject(root);
+  return root;
+}
+
+async function serve(root: string, port: number): Promise<BoardServer> {
+  const board = await startBoardServer({ root, port });
+  if (!board) throw new Error(`the board for ${root} did not start`);
+  return board;
+}
+
+async function main(): Promise<void> {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-growth-fixture-"));
+  const mainRoot = await project(base, "growth-fixture");
+  const oneRoot = await project(base, "growth-fixture-one");
+  const emptyRoot = await project(base, "growth-fixture-empty");
+  process.env.SPECMANAGER_PROJECT_DIR = mainRoot;
+
+  const pesso = await seedPesso(mainRoot);
+  const sm = await seedSpecManager(mainRoot);
+  await createProduct({ title: "Field Notes", site: "https://fieldnotes.example", repos: [], code: "FN" }, mainRoot);
+  const ids = await seedPlays(pesso, sm, mainRoot);
+  await seedPesso(oneRoot);
+
+  const board = await serve(mainRoot, PORT);
+  const one = await serve(oneRoot, PORT - 2);
+  const empty = await serve(emptyRoot, PORT - 1);
+  const g = `${board.url}/#growth`;
+  const states: [string, string, string][] = [
+    ["empty", `${empty.url}/#growth`, "mockup 1"],
+    ["one-product", `${one.url}/#growth`, "mockup 2"],
+    ["unaudited-product", g, "mockup 2; the Field Notes row"],
+    ["cards", g, "mockup 3"],
+    ["two-products", g, "mockup 4"],
+    ["narrowed", `${g}/pesso`, "mockup 5"],
+    ["tile-open", g, "mockup 6; press the SEO tile on the Pesso row"],
+    ["missing-open", g, "mockup 7; press the dashed missing tile on the Pesso row"],
+    ["panel-idea", g, `mockup 8; press "Request money with a link" (${ids.idea})`],
+    ["panel-draft", g, `mockup 8; press "README growth section" (${ids.draft})`],
+    [
+      "panel-conflict",
+      g,
+      `mockup 8; open "Payment links quickstart", edit, run: curl -s -X PUT -H 'content-type: application/json' -d '{"hook":"Changed on disk"}' ${board.url}/api/growth/plays/${ids.conflict} ; then Save`,
+    ],
+    ["panel-approved", g, `mockup 9; press "Send USD by email" (${ids.approved})`],
+    ["panel-plain-text", g, `mockup 9; press "Send home without a wallet" (${ids.plain})`],
+  ];
+
+  console.log(`tmp projects: ${base}`);
+  console.log(`board: ${board.url}${board.port === PORT ? "" : ` (port ${PORT} was taken)`}`);
+  for (const [state, url, how] of states) console.log(`  ${state.padEnd(18)} ${url}  ${how}`);
+  console.log("Ctrl-C to stop.");
+
+  const stop = async (): Promise<void> => {
+    await Promise.all([board.stop(), one.stop(), empty.stop()]);
+    await fs.rm(base, { recursive: true, force: true });
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

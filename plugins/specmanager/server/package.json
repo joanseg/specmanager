@@ -28,6 +28,7 @@
     "selftest-lessons": "node dist/selftest-lessons.js",
     "selftest-growth": "node dist/selftest-growth.js",
     "evidence-fixture": "node dist/evidence-fixture.js",
+    "growth-fixture": "node dist/growth-fixture.js",
     "smoke-mcp": "node dist/smoke-mcp.js"
   },
   "devDependencies": {
