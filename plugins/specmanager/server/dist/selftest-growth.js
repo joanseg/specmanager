@@ -7,11 +7,15 @@
 // lists /specmanager-growth); two independent products; the slug `init` refused; all four
 // channel states and the 30-day decay; the 2–3 recommendations rule and a blank reason;
 // a re-audit that rewrites both files and appends `history` (cap 26); a stale
-// `baseVersion` conflict; the manifest entry and the CLAUDE.md growth line.
+// `baseVersion` conflict; the manifest entry and the CLAUDE.md growth line; every play move
+// and refusal (create gates, idea → drafted, approve with the body hash, Back to draft, edit
+// after approval, a frozen published text), plays in the overview, plain-text channels, and a
+// re-audit that leaves every play file byte for byte.
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ACTIVE_WINDOW_MS, GROWTH_HISTORY_CAP, buildManifest, channelState, createFeature, createProduct, growthDir, growthOverview, initProject, listProducts, productProfileFile, productScorecardFile, readScorecard, renderBlock, writeGrowthProfile, } from "./core/index.js";
+import { createHash } from "node:crypto";
+import { ACTIVE_WINDOW_MS, GROWTH_HISTORY_CAP, buildManifest, channelState, createFeature, createPlay, createProduct, growthDir, growthOverview, initProject, isPlainTextChannel, listPlays, listProducts, productPlaysDir, productProfileFile, productScorecardFile, readPlayById, readScorecard, renderBlock, setPlayApproval, writeGrowthProfile, writePlay, } from "./core/index.js";
 function assert(condition, message) {
     if (!condition)
         throw new Error(`FAIL: ${message}`);
@@ -174,8 +178,92 @@ async function main() {
         ]), "manifest products lists both products, oldest first");
     const block1 = await renderBlock(root);
     assert(block1.includes("**Growth products:** [Acme Wallet](./.claude/specs/growth/acme-wallet/) · [Zeta Docs](./.claude/specs/growth/zeta-docs/)"), "CLAUDE.md block carries the Growth products line");
+    await playChecks(root, a.id, a.slug, b.id);
     await fs.rm(root, { recursive: true, force: true });
     console.log("selftest-growth: all checks passed");
+}
+const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+/** Every play byte under a product's plays/, keyed by file name. */
+async function playBytes(slug, root) {
+    const dir = productPlaysDir(slug, root);
+    const out = new Map();
+    for (const name of (await fs.readdir(dir)).sort())
+        out.set(name, await fs.readFile(path.join(dir, name), "utf8"));
+    return out;
+}
+/** 11. Play transitions and refusals; 12. a re-audit keeps every play. */
+async function playChecks(root, aId, aSlug, bId) {
+    // Create gates.
+    const fresh = await createProduct({ title: "Unaudited", site: "https://u.example", repos: [] }, root);
+    await rejects(() => createPlay({ productId: fresh.id, title: "Too early", channel: "x", hook: "h" }, root), "no audit yet", "createPlay on an unaudited product refused");
+    await rejects(() => createPlay({ productId: aId, title: "No hook", channel: "x" }, root), "needs a hook", "a play without a hook refused");
+    await rejects(() => createPlay({ productId: aId, title: "No channel", channel: " ", hook: "h" }, root), "needs a channel", "a play without a channel refused");
+    const ship = await createPlay({ productId: aId, title: "Changelog entry", channel: "changelog", origin: { kind: "ship", featureId: "feat-x", walkthroughId: "wt-x", template: "changelog" } }, root);
+    assert(ship.frontmatter.status === "idea" && ship.frontmatter.hook === "", "a ship card needs no hook and starts as an idea");
+    // idea → drafted, body byte for byte.
+    const idea = await createPlay({ productId: aId, title: "Launch thread", channel: "x", hook: "Get paid in dollars", origin: { kind: "notes", docId: "gdoc-acme-wallet-r" } }, root);
+    const id = idea.frontmatter.id;
+    assert(id === "play-acme-wallet-launch-thread" && idea.frontmatter.status === "idea", "an empty body makes an idea with a play-<product>-<slug> id");
+    const social = "#USDC \\_under_ <https://acme.example>\n\n\n1/ no markdown here  \n";
+    const drafted = await writePlay({ id, body: social, baseVersion: 1 }, root);
+    assert(drafted.frontmatter.status === "drafted" && drafted.frontmatter.version === 2, "a non-empty body moves the idea to drafted");
+    assert((await readPlayById(id, root)).body === social, "the social body reads back byte for byte");
+    await rejects(() => writePlay({ id, body: "late", baseVersion: 1 }, root), "version conflict", "a stale baseVersion on writePlay refused");
+    await rejects(() => readPlayById("play-acme-wallet-nope", root), "not found", "an unknown play id is not found");
+    // Approval and its hash.
+    await rejects(() => setPlayApproval(ship.frontmatter.id, true, root), "only a drafted play", "approving an idea refused");
+    await rejects(() => setPlayApproval(id, false, root), "only an approved play", "Back to draft on a drafted play refused");
+    const blank = await createPlay({ productId: aId, title: "Blank", channel: "x", hook: "h", body: "draft" }, root);
+    await writePlay({ id: blank.frontmatter.id, body: "   " }, root);
+    await rejects(() => setPlayApproval(blank.frontmatter.id, true, root), "empty draft", "approving a blank draft refused");
+    const approved = await setPlayApproval(id, true, root);
+    assert(approved.frontmatter.status === "approved", "drafted → approved");
+    assert(approved.frontmatter.approval?.bodyHash === sha256(social) && approved.frontmatter.approval?.version === approved.frontmatter.version, "approval stores the SHA-256 of the stored body and the approved version");
+    const back = await setPlayApproval(id, false, root);
+    assert(back.frontmatter.status === "drafted" && back.frontmatter.approval === undefined, "Back to draft clears the approval");
+    // Edit after approval (R21): each of body, title, hook, channel returns the play to drafted.
+    for (const [field, patch] of [
+        ["body", { body: social + "!" }],
+        ["title", { title: "Launch thread v2" }],
+        ["hook", { hook: "A new hook" }],
+        ["channel", { channel: "linkedin" }],
+    ]) {
+        await setPlayApproval(id, true, root);
+        const edited = await writePlay({ id, ...patch }, root);
+        assert(edited.frontmatter.status === "drafted" && !edited.frontmatter.approval && !edited.frontmatter.confirmation, `changing the ${field} of an approved play returns it to drafted`);
+    }
+    const reapproved = await setPlayApproval(id, true, root);
+    const same = await writePlay({ id, body: (await readPlayById(id, root)).body }, root);
+    assert(same.frontmatter.status === "approved" && same.frontmatter.approval?.bodyHash === reapproved.frontmatter.approval?.bodyHash, "a write that changes nothing keeps the approval");
+    // A published play's text is frozen (status set by hand until the publish rows land).
+    const frozen = await createPlay({ productId: aId, title: "Posted", channel: "x", hook: "h", body: "posted text" }, root);
+    const raw = await fs.readFile(frozen.filePath, "utf8");
+    await fs.writeFile(frozen.filePath, raw.replace("status: drafted", "status: published"), "utf8");
+    await rejects(() => writePlay({ id: frozen.frontmatter.id, body: "rewrite" }, root), "record of what was posted", "a published play's body refused");
+    await rejects(() => writePlay({ id: frozen.frontmatter.id, title: "rename" }, root), "record of what was posted", "a published play's title refused");
+    await rejects(() => setPlayApproval(frozen.frontmatter.id, false, root), "only an approved play", "a published play cannot go back to draft");
+    // A malformed play file is skipped.
+    await fs.writeFile(path.join(productPlaysDir(aSlug, root), "broken.md"), "---\nid: 3\n---\nbody", "utf8");
+    const plays = await listPlays(aId, root);
+    assert(plays.length === 4 && plays.every((p) => p.frontmatter.productId === aId), "listPlays skips a malformed file");
+    // Overview carries the plays and the waiting counts; channel text modes.
+    const pa = (await growthOverview(aId, root)).products[0];
+    assert(pa.plays.length === 4 && pa.plays.some((p) => p.id === id && p.status === "approved"), "the overview lists the product's plays");
+    assert(pa.waiting.toApprove === 1 && pa.waiting.toPublish === 1, "waiting counts one draft to approve and one play to publish");
+    assert((await growthOverview(bId, root)).products[0].plays.length === 0, "another product's plays stay separate");
+    assert(isPlainTextChannel("x") && isPlainTextChannel("linkedin") && isPlainTextChannel("my-forum"), "social and custom channels are plain text");
+    assert(["seo", "docs", "blog", "changelog", "github"].every((c) => !isPlainTextChannel(c)), "seo, docs, blog, changelog, github are markdown");
+    // 12. A re-audit (write_growth_profile) leaves every play file byte for byte.
+    const beforeAudit = await playBytes(aSlug, root);
+    const profile = (await listProducts(root)).find((p) => p.id === aId);
+    await writeGrowthProfile({
+        productId: aId,
+        baseVersion: profile.version,
+        profile: { recommendations: recs("x", "linkedin") },
+        scorecard: { channels: [channel("x"), channel("linkedin")] },
+    }, root);
+    const afterAudit = await playBytes(aSlug, root);
+    assert(afterAudit.size === beforeAudit.size && [...beforeAudit].every(([name, text]) => afterAudit.get(name) === text), `a re-audit keeps all ${beforeAudit.size} play files byte for byte`);
 }
 main().catch((err) => {
     console.error(err instanceof Error ? err.message : err);

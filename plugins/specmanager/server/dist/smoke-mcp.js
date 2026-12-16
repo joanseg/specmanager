@@ -65,6 +65,7 @@ async function main() {
         "check_gate",
         "create_document",
         "create_feature",
+        "create_play",
         "create_product",
         "create_research_doc",
         "create_study",
@@ -80,6 +81,7 @@ async function main() {
         "list_tasks",
         "open_board",
         "read_document",
+        "read_play",
         "read_research_doc",
         "set_status",
         "specmanager_init",
@@ -87,6 +89,7 @@ async function main() {
         "update_task",
         "write_document",
         "write_growth_profile",
+        "write_play",
         "write_research_doc",
     ];
     const missing = expected.filter((n) => !names.includes(n));

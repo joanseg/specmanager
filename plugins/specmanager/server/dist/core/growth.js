@@ -5,6 +5,7 @@ import { growthDir, productDir, productPlaysDir, projectRoot } from "./paths.js"
 import { nowIso, slugify } from "./ids.js";
 import { ensureSpecsRoot, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
+import { listPlays, playSummary } from "./plays.js";
 /** Product id for a growth slug. */
 export function productId(slug) {
     return `product-${slug}`;
@@ -126,30 +127,40 @@ export function channelState(channel, plays, now = new Date()) {
         return "active";
     return channel.connector ? "connected" : "present";
 }
-/** Read a product's profile and scorecard into one state. */
+/** Read a product's profile, scorecard and plays into one state. */
 export async function readProductState(id, root = projectRoot()) {
-    const [profile, scorecard] = await Promise.all([readProduct(id, root), readScorecard(id, root)]);
-    return { profile, scorecard, plays: [] };
+    const [profile, scorecard, plays] = await Promise.all([
+        readProduct(id, root),
+        readScorecard(id, root),
+        listPlays(id, root),
+    ]);
+    return { profile, scorecard, plays };
 }
 /** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
 export function summarizeProduct(state, now = new Date()) {
     const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
+    const plays = state.plays.map((p) => p.frontmatter);
     const channels = state.scorecard.channels.map((ch) => ({
         ...ch,
-        lastPostAt: effectiveLastPostAt(ch, state.plays),
-        state: channelState(ch, state.plays, now),
+        lastPostAt: effectiveLastPostAt(ch, plays),
+        state: channelState(ch, plays, now),
         recommended: recommended.has(ch.id),
     }));
     channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
     return {
         ...state.profile,
         channels,
-        plays: [],
+        plays: state.plays.map(playSummary),
         docs: [],
         gaps: [],
         steps: [],
         nextStep: null,
-        waiting: { toApprove: 0, toPublish: 0, toMeasure: 0, unrecorded: 0 },
+        waiting: {
+            toApprove: plays.filter((p) => p.status === "drafted").length,
+            toPublish: plays.filter((p) => p.status === "approved").length,
+            toMeasure: 0,
+            unrecorded: plays.filter((p) => p.confirmation && !p.publication).length,
+        },
     };
 }
 /** Every product (or one, by id) summarised; `pendingShips` fills in phase `ship`. */

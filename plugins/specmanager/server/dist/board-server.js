@@ -6,7 +6,7 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { WebSocketServer } from "ws";
 import chokidar from "chokidar";
-import { buildManifest, checkGate, createStudy, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, readPolish, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
+import { buildManifest, checkGate, createStudy, growthOverview, isPlainTextChannel, readPlayById, setPlayApproval, writePlay, handoffStudyItems, listStudySummaries, readResearchDocById, writeResearchDoc, createTask, events, getSpecSlice, getUiEvidence, listPhases, listDocuments, listFeatures, listStale, listTasks, pidFilePath, projectRoot, readDocumentById, readPolish, reapStalePid, removePidFile, resolveEvidenceFile, setStatus, specsDir, syncDesignMd, updateTask, writeDocument, writePidFile, } from "./core/index.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // dist/board-server.js → plugin root → ui/dist
 const UI_DIST = path.resolve(here, "..", "..", "ui", "dist");
@@ -20,6 +20,17 @@ function researchError(reply, err) {
         message.startsWith("not a study id");
     reply.code(message.startsWith("version conflict") ? 409 : notFound ? 404 : 400);
     return { error: message };
+}
+/** Map a growth core error to 409 (version conflict), 404 (not found or not an id) or 400. */
+function growthError(reply, err) {
+    const message = err.message;
+    const notFound = /not found/i.test(message) || message.startsWith("Not a ");
+    reply.code(message.startsWith("version conflict") ? 409 : notFound ? 404 : 400);
+    return { error: message };
+}
+/** A play as the board reads it: frontmatter, the exact body, and whether it is plain text. */
+function playPayload(p) {
+    return { ...p.frontmatter, body: p.body, plainText: isPlainTextChannel(p.frontmatter.channel), filePath: p.filePath };
 }
 // Bind the board to `preferred`, falling forward through `preferred+1..+scanBound`
 // and finally an ephemeral `{ port: 0 }` (guaranteed last resort) whenever a
@@ -271,6 +282,55 @@ export async function startBoardServer(opts = {}) {
             return researchError(reply, err);
         }
     });
+    // Growth mode — same core calls (and so the same events) as the MCP tools. There is no
+    // route that confirms, publishes or records a result: the board only edits and approves.
+    app.get("/api/products", async (req, reply) => {
+        try {
+            return await growthOverview(req.query.productId, root);
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    app.get("/api/growth/plays/:id", async (req, reply) => {
+        try {
+            return playPayload(await readPlayById(req.params.id, root));
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    app.put("/api/growth/plays/:id", async (req, reply) => {
+        const b = req.body ?? {};
+        try {
+            const updated = await writePlay({
+                id: req.params.id,
+                body: b.body,
+                title: b.title,
+                hook: b.hook,
+                channel: b.channel,
+                baseVersion: b.baseVersion,
+                generatedBy: "human",
+            }, root);
+            return playPayload(updated);
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
+    app.post("/api/growth/plays/:id/status", async (req, reply) => {
+        const status = req.body?.status;
+        if (status !== "approved" && status !== "drafted") {
+            reply.code(400);
+            return { error: `status must be "approved" or "drafted", got ${JSON.stringify(status ?? null)}` };
+        }
+        try {
+            return playPayload(await setPlayApproval(req.params.id, status === "approved", root));
+        }
+        catch (err) {
+            return growthError(reply, err);
+        }
+    });
     app.post("/api/design/sync", async (req) => {
         const mode = req.body?.mode === "init" ? "init" : "refresh";
         return syncDesignMd(root, { mode });
@@ -352,6 +412,8 @@ export async function startBoardServer(opts = {}) {
         clients.add(ws);
         ws.on("close", () => clients.delete(ws));
     });
+    // Every core event reaches clients, the growth ones (product.created, growth.updated,
+    // play.created, play.updated) included; the UI mirrors them in its WsEvent.
     const broadcast = (event) => {
         const payload = JSON.stringify(event);
         for (const ws of clients) {
@@ -361,6 +423,8 @@ export async function startBoardServer(opts = {}) {
     };
     const unsubscribe = events.on(broadcast);
     // File watcher -> file.changed core event (debounced) -------------------
+    // The whole specs tree, so growth/ (profiles, scorecards, plays edited by hand) is covered,
+    // including a growth/ folder created after the board started.
     const watchTarget = specsDir(root);
     const pendingChanges = new Set();
     let flushTimer = null;

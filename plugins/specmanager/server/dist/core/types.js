@@ -208,6 +208,55 @@ export const ScorecardSchema = z.object({
         .array(z.object({ at: z.string(), values: z.record(z.string(), z.number()) }))
         .default([]),
 });
+export const PLAY_STATUS = z.enum(["idea", "drafted", "approved", "published", "measured"]);
+// Where a play came from: a shipped feature, a parent play, a launch venue, or a research note.
+export const PlayOriginSchema = z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("ship"), featureId: z.string(), walkthroughId: z.string(), template: z.string() }),
+    z.object({ kind: z.literal("fanout"), parentId: z.string() }),
+    z.object({ kind: z.literal("launch"), venue: z.string() }),
+    z.object({ kind: z.literal("notes"), docId: z.string() }),
+]);
+// A stamp tying a status to the exact text: SHA-256 of the body as stored.
+export const PlayStampSchema = z.object({
+    at: z.string(),
+    version: z.number().int().nonnegative(),
+    bodyHash: z.string(),
+});
+// `plays/<play-slug>.md` frontmatter; the body is the draft and nothing else.
+export const PlayFrontmatterSchema = z.object({
+    id: z.string(),
+    productId: z.string(),
+    title: z.string(),
+    channel: z.string().min(1),
+    hook: z.string().default(""),
+    format: z.string().optional(),
+    status: PLAY_STATUS,
+    version: z.number().int().nonnegative().default(1),
+    generatedBy: GENERATED_BY.default("human"),
+    origin: PlayOriginSchema.optional(),
+    scheduledFor: z.string().optional(),
+    approval: PlayStampSchema.optional(),
+    confirmation: PlayStampSchema.optional(),
+    publication: z
+        .object({
+        at: z.string(),
+        via: z.enum(["connector", "manual"]),
+        url: z.string(),
+        connector: z.string().optional(),
+    })
+        .optional(),
+    result: z
+        .object({
+        at: z.string(),
+        metrics: z.record(z.string(), z.number()),
+        source: z.string(),
+        worked: z.boolean(),
+        note: z.string().optional(),
+    })
+        .optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+});
 export const TaskArtifactsSchema = z.object({
     commits: z.array(z.string()).default([]),
     files: z.array(z.string()).default([]),

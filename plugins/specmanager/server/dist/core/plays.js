@@ -1,0 +1,210 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import matter from "gray-matter";
+import { PlayFrontmatterSchema, } from "./types.js";
+import { productPlaysDir, projectRoot } from "./paths.js";
+import { nowIso, slugify } from "./ids.js";
+import { uniqueSlug } from "./features.js";
+import { events } from "./events.js";
+import { listProducts, productSlug, readProduct } from "./growth.js";
+/** Play id for a product slug and a play slug. */
+export function playId(productSlug, playSlug) {
+    return `play-${productSlug}-${playSlug}`;
+}
+/** SHA-256 of a play body exactly as stored. */
+export function playBodyHash(body) {
+    return createHash("sha256").update(body, "utf8").digest("hex");
+}
+/** Channels whose drafts are markdown; every other channel, custom ones included, is plain text. */
+const MARKDOWN_CHANNELS = new Set(["seo", "docs", "blog", "changelog", "github"]);
+/** True when a play on this channel is edited and posted as plain text, not markdown. */
+export function isPlainTextChannel(channel) {
+    return !MARKDOWN_CHANNELS.has(channel);
+}
+export function playSummary(play) {
+    const fm = play.frontmatter;
+    return {
+        id: fm.id,
+        title: fm.title,
+        channel: fm.channel,
+        hook: fm.hook,
+        status: fm.status,
+        version: fm.version,
+        origin: fm.origin ?? null,
+        scheduledFor: fm.scheduledFor ?? null,
+        url: fm.publication?.url ?? null,
+        worked: fm.result?.worked ?? null,
+        measureDueAt: null,
+        due: false,
+    };
+}
+/** True when a body holds any text; whitespace alone is empty. */
+export function hasBody(body) {
+    return body.trim() !== "";
+}
+/**
+ * Write a play file with the body byte for byte: gray-matter's own stringify appends a
+ * newline, and a social body is posted exactly as stored, so the head is built separately.
+ */
+async function writePlayFile(filePath, fm, body) {
+    const clean = JSON.parse(JSON.stringify(PlayFrontmatterSchema.parse(fm)));
+    const head = matter.stringify("", clean).replace(/\n$/, "");
+    await fs.writeFile(filePath, head + body, "utf8");
+}
+/** Read one play file; the body is everything after the frontmatter, unchanged. */
+async function readPlayFile(filePath) {
+    const parsed = matter(await fs.readFile(filePath, "utf8"));
+    return { frontmatter: PlayFrontmatterSchema.parse(parsed.data), body: parsed.content, filePath };
+}
+/** One product's plays, oldest first; a malformed play is skipped with a stderr warning. */
+export async function listPlays(productId, root = projectRoot()) {
+    const dir = productPlaysDir(productSlug(productId), root);
+    const names = await fs.readdir(dir).catch(() => []);
+    const plays = [];
+    for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
+        const file = path.join(dir, name);
+        try {
+            plays.push(await readPlayFile(file));
+        }
+        catch (err) {
+            console.error(`specmanager: skipping malformed ${file}: ${err.message}`);
+        }
+    }
+    plays.sort((a, b) => a.frontmatter.createdAt.localeCompare(b.frontmatter.createdAt));
+    return plays;
+}
+/** Find a play by id across products. */
+export async function readPlayById(id, root = projectRoot()) {
+    if (!id.startsWith("play-"))
+        throw new Error(`Not a play id: ${id}`);
+    for (const product of await listProducts(root)) {
+        const prefix = `play-${product.slug}-`;
+        if (!id.startsWith(prefix))
+            continue;
+        const file = path.join(productPlaysDir(product.slug, root), `${id.slice(prefix.length)}.md`);
+        const play = await readPlayFile(file).catch(() => null);
+        if (play && play.frontmatter.id === id)
+            return play;
+    }
+    throw new Error(`Play not found: ${id}`);
+}
+/**
+ * Create `plays/<slug>.md`. Needs an audited product; channel is required, and hook too
+ * except on ship-to-content cards. An empty body makes an idea, any text a draft.
+ */
+export async function createPlay(input, root = projectRoot()) {
+    const product = await readProduct(input.productId, root);
+    if (!product.auditedAt) {
+        throw new Error(`Product ${product.id} has no audit yet; run /specmanager-growth init first`);
+    }
+    if (input.title.trim() === "")
+        throw new Error("A play needs a title");
+    if (input.channel.trim() === "")
+        throw new Error("A play needs a channel");
+    const hook = input.hook ?? "";
+    if (hook.trim() === "" && input.origin?.kind !== "ship")
+        throw new Error("A play needs a hook");
+    const dir = productPlaysDir(product.slug, root);
+    await fs.mkdir(dir, { recursive: true });
+    const slug = await uniqueSlug(slugify(input.title), dir, ".md");
+    const body = input.body ?? "";
+    const now = nowIso();
+    const frontmatter = PlayFrontmatterSchema.parse({
+        id: playId(product.slug, slug),
+        productId: product.id,
+        title: input.title,
+        channel: input.channel,
+        hook,
+        format: input.format,
+        status: hasBody(body) ? "drafted" : "idea",
+        version: 1,
+        generatedBy: input.generatedBy ?? "human",
+        origin: input.origin,
+        scheduledFor: input.scheduledFor,
+        createdAt: now,
+        updatedAt: now,
+    });
+    const filePath = path.join(dir, `${slug}.md`);
+    await writePlayFile(filePath, frontmatter, body);
+    events.emit({ type: "play.created", playId: frontmatter.id, productId: product.id });
+    return { frontmatter, body, filePath };
+}
+/** Statuses whose text is the record of what was posted. */
+const FROZEN = new Set(["published", "measured"]);
+/**
+ * Save a play's text, bumping `version`; a `baseVersion` mismatch is a conflict. A non-empty
+ * body moves an idea to Drafted. The body is stored exactly as given. A published or measured
+ * play's text is frozen. Changing body, title, hook or channel of an approved play returns it
+ * to Drafted and clears `approval` and `confirmation` (R21).
+ */
+export async function writePlay(input, root = projectRoot()) {
+    const current = await readPlayById(input.id, root);
+    const fm = current.frontmatter;
+    if (typeof input.baseVersion === "number" && input.baseVersion !== fm.version) {
+        throw new Error(`version conflict: play ${input.id} is at v${fm.version}, write expected v${input.baseVersion}`);
+    }
+    const body = input.body ?? current.body;
+    const next = {
+        title: input.title ?? fm.title,
+        hook: input.hook ?? fm.hook,
+        channel: input.channel ?? fm.channel,
+    };
+    const changed = body !== current.body || next.title !== fm.title || next.hook !== fm.hook || next.channel !== fm.channel;
+    if (changed && FROZEN.has(fm.status)) {
+        throw new Error(`Play ${input.id} is ${fm.status}; its text is the record of what was posted and cannot change`);
+    }
+    if (next.title.trim() === "")
+        throw new Error("A play needs a title");
+    if (next.channel.trim() === "")
+        throw new Error("A play needs a channel");
+    if (next.hook.trim() === "" && fm.origin?.kind !== "ship")
+        throw new Error("A play needs a hook");
+    const unapprove = changed && fm.status === "approved";
+    const status = unapprove || (fm.status === "idea" && hasBody(body)) ? "drafted" : fm.status;
+    const frontmatter = PlayFrontmatterSchema.parse({
+        ...fm,
+        ...next,
+        status,
+        approval: unapprove ? undefined : fm.approval,
+        confirmation: unapprove ? undefined : fm.confirmation,
+        generatedBy: input.generatedBy ?? fm.generatedBy,
+        version: fm.version + 1,
+        updatedAt: nowIso(),
+    });
+    await writePlayFile(current.filePath, frontmatter, body);
+    events.emit({
+        type: "play.updated",
+        playId: frontmatter.id,
+        productId: frontmatter.productId,
+        version: frontmatter.version,
+    });
+    return { frontmatter, body, filePath: current.filePath };
+}
+/**
+ * Board route only: Drafted → Approved stores `approval { at, version, bodyHash }` and needs a
+ * non-empty body; Approved → Drafted clears `approval` and `confirmation`. No MCP tool calls it.
+ */
+export async function setPlayApproval(id, approved, root = projectRoot()) {
+    const current = await readPlayById(id, root);
+    const fm = current.frontmatter;
+    const from = approved ? "drafted" : "approved";
+    if (fm.status !== from) {
+        throw new Error(`Play ${id} is ${fm.status}; only ${approved ? "a" : "an"} ${from} play can move to ${approved ? "approved" : "drafted"}`);
+    }
+    if (approved && !hasBody(current.body))
+        throw new Error(`Play ${id} has an empty draft; write it before approving`);
+    const version = fm.version + 1;
+    const now = nowIso();
+    const frontmatter = PlayFrontmatterSchema.parse({
+        ...fm,
+        status: approved ? "approved" : "drafted",
+        approval: approved ? { at: now, version, bodyHash: playBodyHash(current.body) } : undefined,
+        confirmation: undefined,
+        version,
+        updatedAt: now,
+    });
+    await writePlayFile(current.filePath, frontmatter, current.body);
+    events.emit({ type: "play.updated", playId: frontmatter.id, productId: frontmatter.productId, version });
+    return { frontmatter, body: current.body, filePath: current.filePath };
+}

@@ -6,7 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { createFeature, createDocument, createResearchDoc, createTask, featureDir, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeResearchDoc, } from "./core/index.js";
+import { createFeature, createPlay, createProduct, createDocument, createResearchDoc, createTask, featureDir, initProject, nextEvidenceRun, pidFilePath, recordUiEvidence, studyNotesDir, writeGrowthProfile, writeResearchDoc, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 function assert(cond, msg) {
     if (!cond)
@@ -120,6 +120,86 @@ async function researchChecks(board, root) {
     const notePath = path.join(studyNotesDir(study.slug, root), "2026-10-02-P2.md");
     const changed = await awaitFileChanged(board.port, (p) => p.includes(`${path.sep}notes${path.sep}`), () => fs.writeFile(notePath, "masked note\n", "utf8"));
     assert(changed.endsWith("2026-10-02-P2.md"), "WS file.changed fires for a note dropped in notes/");
+}
+/** Resolve with the first WS event `match` accepts, after `trigger` runs. */
+function awaitEvent(port, match, trigger) {
+    return new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+        const timer = setTimeout(() => {
+            ws.close();
+            reject(new Error("timed out waiting for a WS event"));
+        }, 4000);
+        ws.on("open", () => void trigger());
+        ws.on("message", (data) => {
+            const event = JSON.parse(String(data));
+            if (match(event)) {
+                clearTimeout(timer);
+                ws.close();
+                resolve(event);
+            }
+        });
+        ws.on("error", (err) => {
+            clearTimeout(timer);
+            reject(err);
+        });
+    });
+}
+/**
+ * Growth routes: products overview, read/save a play (a social body byte for byte, 409, 404),
+ * the status route accepting approved/drafted only (published and measured → 400), no
+ * confirm/publish/result route, and growth events plus growth/ file changes over WS.
+ */
+async function growthChecks(board, root) {
+    const api = board.url;
+    const empty = await call(`${api}/api/products`);
+    assert(empty.status === 200 && empty.json.products.length === 0, "GET /api/products with no products → empty list");
+    const created = await awaitEvent(board.port, (e) => e.type === "product.created", () => createProduct({ title: "Acme Wallet", site: "https://acme.example", repos: [] }, root));
+    const productId = created.productId;
+    assert(productId === "product-acme-wallet", "WS forwards product.created");
+    await writeGrowthProfile({ productId, profile: { recommendations: [{ channel: "x", reason: "a" }, { channel: "blog", reason: "b" }] } }, root);
+    const idea = await createPlay({ productId, title: "Launch thread", channel: "x", hook: "Get paid" }, root);
+    const id = idea.frontmatter.id;
+    const listed = await call(`${api}/api/products`);
+    assert(listed.json.products[0]?.plays[0]?.id === id, "GET /api/products lists the product's plays");
+    const one = await call(`${api}/api/products?productId=${productId}`);
+    assert(one.status === 200 && one.json.products.length === 1, "GET /api/products?productId= filters");
+    const unknownProduct = await call(`${api}/api/products?productId=product-nope`);
+    assert(unknownProduct.status === 404, "GET /api/products?productId=<unknown> → 404");
+    const read = await call(`${api}/api/growth/plays/${id}`);
+    assert(read.status === 200 && read.json.status === "idea" && read.json.plainText, "GET /api/growth/plays/:id → an idea on a plain-text channel");
+    assert((await call(`${api}/api/growth/plays/play-acme-wallet-nope`)).status === 404, "GET an unknown play → 404");
+    assert((await call(`${api}/api/growth/plays/nope`)).status === 404, "GET a non-play id → 404");
+    const ideaApprove = await call(`${api}/api/growth/plays/${id}/status`, "POST", { status: "approved" });
+    assert(ideaApprove.status === 400, "approving an idea → 400");
+    const social = "#USDC \\_under_ <https://acme.example>\n\n\n1/ plain text  \n";
+    const updated = await awaitEvent(board.port, (e) => e.type === "play.updated" && e.playId === id, () => call(`${api}/api/growth/plays/${id}`, "PUT", { body: social, baseVersion: 1 }));
+    assert(updated.version === 2, "PUT /api/growth/plays/:id emits play.updated over WS");
+    const saved = await call(`${api}/api/growth/plays/${id}`);
+    assert(saved.json.body === social, "a social body reads back byte for byte");
+    assert(saved.json.status === "drafted" && saved.json.generatedBy === "human", "PUT moves the idea to drafted as a human edit");
+    const stale = await call(`${api}/api/growth/plays/${id}`, "PUT", { body: "late", baseVersion: 1 });
+    assert(stale.status === 409, "PUT with a stale baseVersion → 409");
+    const unknownPut = await call(`${api}/api/growth/plays/play-acme-wallet-nope`, "PUT", { body: "x" });
+    assert(unknownPut.status === 404, "PUT an unknown play → 404");
+    const statusUrl = `${api}/api/growth/plays/${id}/status`;
+    for (const status of ["published", "measured", "idea", undefined]) {
+        const refused = await call(statusUrl, "POST", { status });
+        assert(refused.status === 400, `status route refuses ${status ?? "a missing status"} with 400`);
+    }
+    assert((await call(`${api}/api/growth/plays/${id}`)).json.status === "drafted", "refused moves leave the play drafted");
+    const approved = await call(statusUrl, "POST", { status: "approved" });
+    assert(approved.status === 200 && approved.json.status === "approved", "POST status approved → approved");
+    const back = await call(statusUrl, "POST", { status: "drafted" });
+    assert(back.status === 200 && back.json.status === "drafted", "POST status drafted → back to draft");
+    const unknownStatus = await call(`${api}/api/growth/plays/play-acme-wallet-nope/status`, "POST", { status: "approved" });
+    assert(unknownStatus.status === 404, "status on an unknown play → 404");
+    for (const route of ["confirm", "publish", "result"]) {
+        const res = await fetch(`${api}/api/growth/plays/${id}/${route}`, { method: "POST" });
+        assert(res.status === 404, `no /${route} route on the board (404)`);
+    }
+    await sleep(500); // let the route writes' own file.changed events flush first
+    const changed = await awaitFileChanged(board.port, (p) => p.includes(`${path.sep}growth${path.sep}`), () => fs.appendFile(idea.filePath, "hand edit", "utf8"));
+    assert(changed === idea.filePath, `WS file.changed fires for a play edited under growth/ (got ${changed})`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Raw GET that sends `rawPath` byte-for-byte (fetch would normalise `..`). */
@@ -503,6 +583,7 @@ async function main() {
         });
         await researchChecks(board, root);
         await evidenceChecks(board, port, root);
+        await growthChecks(board, root);
         console.log("\nPhase 2 board-server assertions passed.");
         console.log(`Inspect the tmp project at: ${root}`);
     }
