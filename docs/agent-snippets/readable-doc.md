@@ -1,6 +1,6 @@
 # Readable doc snippet
 
-Canonical "Readable doc" block, copy-pasted verbatim (no preprocessor) into `agents/architect.md`, `agents/planner.md`, `agents/prd-writer.md`, `agents/researcher.md` and `agents/walkthrough-writer.md`, placed right after the density contract. Change it here and in all five carriers in the same commit. Each carrier names its own at-a-glance section elsewhere in its text.
+Canonical "Readable doc" block, copy-pasted verbatim (no preprocessor) into `agents/architect.md`, `agents/planner.md`, `agents/prd-writer.md`, `agents/researcher.md`, `agents/walkthrough-writer.md` and `agents/marketer.md`, placed right after the density contract (`marketer.md` carries no density contract, so it follows its inputs list). Change it here and in all six carriers in the same commit. Each carrier names its own at-a-glance section elsewhere in its text.
 
 ---
 

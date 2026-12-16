@@ -1241,7 +1241,7 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-67a",
-    what: "readable-doc — open with the at-a-glance section, ≤12 lines, at all 5 markdown writers",
+    what: "readable-doc — open with the at-a-glance section, ≤12 lines, at all 6 markdown writers",
     pattern:
       "Open with your doc's at-a-glance section: ≤12 lines, plain words — what it is, decisions made, what the reader must decide, top risks.",
     files: [
@@ -1250,13 +1250,14 @@ const INVARIANTS: PromptInvariant[] = [
       "agents/prd-writer.md",
       "agents/researcher.md",
       "agents/walkthrough-writer.md",
+      "agents/marketer.md",
     ],
-    min: 5,
-    max: 5,
+    min: 6,
+    max: 6,
   },
   {
     id: "INV-67b",
-    what: "readable-doc — a rewrite folds answers in and keeps no changelog, at all 5 markdown writers",
+    what: "readable-doc — a rewrite folds answers in and keeps no changelog, at all 6 markdown writers",
     pattern:
       "A rewrite states what is true now: fold answers in, delete resolved questions, no changelog or review-history sections (git holds history).",
     files: [
@@ -1265,13 +1266,14 @@ const INVARIANTS: PromptInvariant[] = [
       "agents/prd-writer.md",
       "agents/researcher.md",
       "agents/walkthrough-writer.md",
+      "agents/marketer.md",
     ],
-    min: 5,
-    max: 5,
+    min: 6,
+    max: 6,
   },
   {
     id: "INV-67c",
-    what: "readable-doc — tables ≤5 columns and ≤2 ids per sentence, at all 5 markdown writers",
+    what: "readable-doc — tables ≤5 columns and ≤2 ids per sentence, at all 6 markdown writers",
     pattern: "Tables ≤5 columns, short cells, ids in the last column. ≤2 ids per sentence.",
     files: [
       "agents/architect.md",
@@ -1279,9 +1281,10 @@ const INVARIANTS: PromptInvariant[] = [
       "agents/prd-writer.md",
       "agents/researcher.md",
       "agents/walkthrough-writer.md",
+      "agents/marketer.md",
     ],
-    min: 5,
-    max: 5,
+    min: 6,
+    max: 6,
   },
   {
     id: "INV-68a",

@@ -406,6 +406,26 @@ cap of 9; `INV-37` and `INV-41` are untouched.
 
 ---
 
+## Part N — Growth mode
+
+**Feature:** `feat-specmanager-growth-mode`, phase `init`.
+
+### `INV-67a/b/c` recount: 5 carriers → 6 (`task-008`, plan row 1.8)
+
+`agents/marketer.md` is the sixth carrier of `docs/agent-snippets/readable-doc.md`. It applies to
+the marketer's growth docs (notes, watch, visibility, digest, voice), not to play drafts. The
+snippet file, the new agent and the three rows changed in one commit, so parity never went red
+between commits. `marketer.md` carries no density contract, so `INV-66`, `INV-13` and `INV-29`
+keep their 5 carriers.
+
+| Id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-67a | the 5 writers + `marketer.md` | **keep, recounted** | `min:6, max:6` (was 5/5) | At-a-glance opening, verbatim from the snippet. |
+| INV-67b | the 5 writers + `marketer.md` | **keep, recounted** | `min:6, max:6` (was 5/5) | A rewrite folds answers in, no changelog. |
+| INV-67c | the 5 writers + `marketer.md` | **keep, recounted** | `min:6, max:6` (was 5/5) | Tables ≤5 columns, ≤2 ids per sentence. |
+
+---
+
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)
 
 1. **Architecture's `INV-1`, `INV-2`, `INV-4`, `INV-6`, `INV-7`, `INV-11` site counts are
