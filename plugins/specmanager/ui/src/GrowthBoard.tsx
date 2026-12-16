@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { growthSlugFromHash } from "./ModeToggle";
 import ScorecardStrip from "./ScorecardStrip";
-import { ProductSummary } from "./types";
+import { PLAY_STATUSES, PlayStatus, PlaySummary, ProductSummary } from "./types";
+
+export const COLUMN_LABEL: Record<PlayStatus, string> = {
+  idea: "Ideas",
+  drafted: "Drafted",
+  approved: "Approved",
+  published: "Published",
+  measured: "Measured",
+};
 
 /** Product filter held in the hash: `#growth` for all, `#growth/<slug>` for one; unknown slugs fall back to All. */
 function useProductFilter(products: ProductSummary[]): [string | null, (slug: string | null) => void] {
@@ -28,8 +36,80 @@ function useProductFilter(products: ProductSummary[]): [string | null, (slug: st
   return [known ? slug : null, choose];
 }
 
+/** A play with the product it belongs to, for the shared columns. */
+export interface BoardPlay {
+  play: PlaySummary;
+  product: ProductSummary;
+}
+
+/** Plays of the shown products by status, products mixed, newest first (the server lists oldest first). */
+function playsByStatus(products: ProductSummary[]): Record<PlayStatus, BoardPlay[]> {
+  const cols = { idea: [], drafted: [], approved: [], published: [], measured: [] } as Record<PlayStatus, BoardPlay[]>;
+  for (const product of products) {
+    for (const play of product.plays) cols[play.status].push({ play, product });
+  }
+  for (const s of PLAY_STATUSES) cols[s].reverse();
+  return cols;
+}
+
+function copy(text: string) {
+  return (): void => void navigator.clipboard?.writeText(text);
+}
+
+/** Empty column: a dashed outline; only Ideas carries text, the loop command to copy. */
+function EmptyColumn({ status, loopCmd }: { status: PlayStatus; loopCmd: string }) {
+  if (status !== "idea") return <div className="card card--empty card--empty-col" />;
+  return (
+    <div className="card card--empty">
+      <span className="card__empty-label">No plays yet</span>
+      <button type="button" className="card__empty-cmd" onClick={copy(loopCmd)} title="copy to clipboard">
+        {loopCmd}
+      </button>
+    </div>
+  );
+}
+
+function PlayCardStub({ item }: { item: BoardPlay }) {
+  return (
+    <div className="card">
+      <span className="card__title">{item.play.title}</span>
+    </div>
+  );
+}
+
+/** Five play columns (mockups 2–5): dotted heads, dashed empty columns, no counts. */
+function PlayColumns({ shown, loopCmd }: { shown: ProductSummary[]; loopCmd: string }) {
+  const cols = playsByStatus(shown);
+  return (
+    <section className="grid grid--growth" aria-label="Plays">
+      {PLAY_STATUSES.map((s) => (
+        <div key={s} className="grid__header">
+          <i className={`dot dot--${s}`} aria-hidden="true" />
+          {COLUMN_LABEL[s]}
+        </div>
+      ))}
+      {PLAY_STATUSES.map((s) => (
+        <div key={s} className={`col col--${s}`}>
+          {cols[s].length === 0 ? (
+            <EmptyColumn status={s} loopCmd={loopCmd} />
+          ) : (
+            cols[s].map((item) => <PlayCardStub key={item.play.id} item={item} />)
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** Growth mode: the scorecard strip (with the product filter) above the play columns. */
 export default function GrowthBoard({ products }: { products: ProductSummary[] }) {
   const [filter, setFilter] = useProductFilter(products);
-  return <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />;
+  const shown = filter ? products.filter((p) => p.slug === filter) : products;
+  const loopSlug = shown.length === 1 ? shown[0]!.slug : "<product>";
+  return (
+    <>
+      <ScorecardStrip products={products} filter={filter} onFilter={setFilter} />
+      <PlayColumns shown={shown} loopCmd={`/specmanager-growth-loop ${loopSlug}`} />
+    </>
+  );
 }
