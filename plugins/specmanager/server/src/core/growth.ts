@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   GROWTH_HISTORY_CAP,
+  PlayRecord,
   ProductProfile,
   ProductProfileSchema,
   Scorecard,
@@ -12,6 +13,7 @@ import { growthDir, productDir, productPlaysDir, projectRoot } from "./paths.js"
 import { nowIso, slugify } from "./ids.js";
 import { ensureSpecsRoot, uniqueSlug } from "./features.js";
 import { events } from "./events.js";
+import { listPlays, playSummary, PlaySummary } from "./plays.js";
 
 /** Product id for a growth slug. */
 export function productId(slug: string): string {
@@ -125,7 +127,7 @@ export type ChannelState = "missing" | "present" | "connected" | "active";
 /** A channel counts as active when its effective last post is this recent (R4). */
 export const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The play fields channel state reads; full play records arrive in phase `plays`. */
+/** The play fields channel state reads; a play's frontmatter satisfies it. */
 export interface ChannelPlay {
   channel: string;
   publication?: { at: string } | null;
@@ -149,11 +151,11 @@ export function channelState(channel: ScorecardChannel, plays: ChannelPlay[], no
   return channel.connector ? "connected" : "present";
 }
 
-/** One product read once; later phases add plays, docs and handed-off gaps. */
+/** One product read once; later phases add docs and handed-off gaps. */
 export interface ProductState {
   profile: ProductProfile;
   scorecard: Scorecard;
-  plays: ChannelPlay[];
+  plays: PlayRecord[];
 }
 
 export interface ChannelSummary extends ScorecardChannel {
@@ -163,7 +165,7 @@ export interface ChannelSummary extends ScorecardChannel {
 
 export interface ProductSummary extends ProductProfile {
   channels: ChannelSummary[];
-  plays: unknown[];
+  plays: PlaySummary[];
   docs: unknown[];
   gaps: unknown[];
   steps: unknown[];
@@ -176,31 +178,41 @@ export interface GrowthOverview {
   pendingShips: unknown[];
 }
 
-/** Read a product's profile and scorecard into one state. */
+/** Read a product's profile, scorecard and plays into one state. */
 export async function readProductState(id: string, root = projectRoot()): Promise<ProductState> {
-  const [profile, scorecard] = await Promise.all([readProduct(id, root), readScorecard(id, root)]);
-  return { profile, scorecard, plays: [] };
+  const [profile, scorecard, plays] = await Promise.all([
+    readProduct(id, root),
+    readScorecard(id, root),
+    listPlays(id, root),
+  ]);
+  return { profile, scorecard, plays };
 }
 
 /** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
 export function summarizeProduct(state: ProductState, now = new Date()): ProductSummary {
   const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
+  const plays = state.plays.map((p) => p.frontmatter);
   const channels = state.scorecard.channels.map((ch) => ({
     ...ch,
-    lastPostAt: effectiveLastPostAt(ch, state.plays),
-    state: channelState(ch, state.plays, now),
+    lastPostAt: effectiveLastPostAt(ch, plays),
+    state: channelState(ch, plays, now),
     recommended: recommended.has(ch.id),
   }));
   channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
   return {
     ...state.profile,
     channels,
-    plays: [],
+    plays: state.plays.map(playSummary),
     docs: [],
     gaps: [],
     steps: [],
     nextStep: null,
-    waiting: { toApprove: 0, toPublish: 0, toMeasure: 0, unrecorded: 0 },
+    waiting: {
+      toApprove: plays.filter((p) => p.status === "drafted").length,
+      toPublish: plays.filter((p) => p.status === "approved").length,
+      toMeasure: 0,
+      unrecorded: plays.filter((p) => p.confirmation && !p.publication).length,
+    },
   };
 }
 

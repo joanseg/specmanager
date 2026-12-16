@@ -8,6 +8,7 @@ import {
   PlayFrontmatterSchema,
   PlayOrigin,
   PlayRecord,
+  PlayStatus,
 } from "./types.js";
 import { productPlaysDir, projectRoot } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
@@ -23,6 +24,48 @@ export function playId(productSlug: string, playSlug: string): string {
 /** SHA-256 of a play body exactly as stored. */
 export function playBodyHash(body: string): string {
   return createHash("sha256").update(body, "utf8").digest("hex");
+}
+
+/** Channels whose drafts are markdown; every other channel, custom ones included, is plain text. */
+const MARKDOWN_CHANNELS = new Set(["seo", "docs", "blog", "changelog", "github"]);
+
+/** True when a play on this channel is edited and posted as plain text, not markdown. */
+export function isPlainTextChannel(channel: string): boolean {
+  return !MARKDOWN_CHANNELS.has(channel);
+}
+
+/** The board's card view of one play; `measureDueAt`, `due` and `usual` are filled by the measure rows. */
+export interface PlaySummary {
+  id: string;
+  title: string;
+  channel: string;
+  hook: string;
+  status: PlayStatus;
+  version: number;
+  origin: PlayOrigin | null;
+  scheduledFor: string | null;
+  url: string | null;
+  worked: boolean | null;
+  measureDueAt: string | null;
+  due: boolean;
+}
+
+export function playSummary(play: PlayRecord): PlaySummary {
+  const fm = play.frontmatter;
+  return {
+    id: fm.id,
+    title: fm.title,
+    channel: fm.channel,
+    hook: fm.hook,
+    status: fm.status,
+    version: fm.version,
+    origin: fm.origin ?? null,
+    scheduledFor: fm.scheduledFor ?? null,
+    url: fm.publication?.url ?? null,
+    worked: fm.result?.worked ?? null,
+    measureDueAt: null,
+    due: false,
+  };
 }
 
 /** True when a body holds any text; whitespace alone is empty. */
