@@ -3198,6 +3198,12 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .panel--play .panel__header { flex-wrap: wrap; }
 .panel--play .panel__header-main { flex: 1 1 14rem; }
 .panel--play .panel__header-actions { flex-wrap: wrap; }
+/* Below 640px the close × stays top-right on the title line; Read-only or Save drops under the badges. */
+@media (max-width: 639px) {
+  .panel--play .panel__header { position: relative; padding-right: 2.75rem; }
+  .panel--play .panel__header-actions { flex-basis: 100%; }
+  .panel--play .panel__close { position: absolute; top: 1.85rem; right: 0.75rem; margin: 0; }
+}
 /* Approved play (mockup 9): the .ro-hint row with a hollow ring and the publish command to copy. */
 .hold { flex-wrap: wrap; gap: 0.3rem 0.6rem; padding: 0.5rem 1.25rem; color: var(--on-surface); }
 .hold .ring {
