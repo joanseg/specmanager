@@ -1,6 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+  DATA_SOURCES,
+  DataSourceState,
+  DataSourceSummary,
   GROWTH_AREAS,
   GROWTH_HISTORY_CAP,
   GrowthArea,
@@ -17,6 +20,7 @@ import {
   Scorecard,
   ScorecardChannel,
   ScorecardSchema,
+  SEARCH_SOURCE_IDS,
 } from "./types.js";
 import {
   growthDir,
@@ -210,7 +214,9 @@ export interface ChannelSummary extends ScorecardChannel {
   recommended: boolean;
 }
 
-export interface ProductSummary extends ProductProfile {
+/** The profile with its raw source entries replaced by their computed states (R40). */
+export interface ProductSummary extends Omit<ProductProfile, "dataSources"> {
+  dataSources: DataSourceSummary[];
   channels: ChannelSummary[];
   plays: PlaySummary[];
   docs: GrowthDocSummary[];
@@ -305,20 +311,66 @@ export function nextGrowthStep(state: ProductState, now = new Date()): GrowthSte
   return growthSteps(state, now)[0] ?? null;
 }
 
-/** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
+/**
+ * Every data source in `DATA_SOURCES` order, with its computed state (R40, R41): surface
+ * `present: false` → not-needed; `present: null` or not listed → unknown; no `tool` → missing;
+ * `access` → connected; else connected-no-access. `where` is the hint, else the pointer.
+ * A profile with no source list (never audited for sources) yields `[]`.
+ */
+export function dataSourceStates(profile: ProductProfile): DataSourceSummary[] {
+  if (profile.dataSources.length === 0) return [];
+  const surfaces = new Map(profile.surfaces.map((s) => [s.id, s.present]));
+  const entries = new Map(profile.dataSources.map((d) => [d.id, d]));
+  return DATA_SOURCES.map((src) => {
+    const entry = entries.get(src.id);
+    const present = surfaces.get(src.surface);
+    const tool = entry?.tool ?? null;
+    let state: DataSourceState;
+    if (present === false) state = "not-needed";
+    else if (present !== true) state = "unknown";
+    else if (!tool) state = "missing";
+    else state = entry?.access ? "connected" : "connected-no-access";
+    const hint = entry?.hint.trim() ?? "";
+    return {
+      id: src.id,
+      label: src.label,
+      surface: src.surface,
+      tool,
+      state,
+      where: hint !== "" ? hint : src.pointer,
+      evidence: entry?.evidence ?? "",
+    };
+  });
+}
+
+/** True when a search source is `connected`; `connected-no-access` never counts (R42). */
+export function searchConnected(profile: ProductProfile): boolean {
+  const search = new Set<string>(SEARCH_SOURCE_IDS);
+  return dataSourceStates(profile).some((s) => search.has(s.id) && s.state === "connected");
+}
+
+/**
+ * Board/tool view of one product; recommended channels sort first, otherwise scorecard order.
+ * The `seo` channel keeps its connector only while a search source is connected (R42).
+ */
 export function summarizeProduct(state: ProductState, now = new Date()): ProductSummary {
   const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
   const plays = state.plays.map((p) => p.frontmatter);
-  const channels = state.scorecard.channels.map((ch) => ({
-    ...ch,
-    lastPostAt: effectiveLastPostAt(ch, plays),
-    state: channelState(ch, plays, now),
-    recommended: recommended.has(ch.id),
-  }));
+  const seoConnected = searchConnected(state.profile);
+  const channels = state.scorecard.channels.map((sc) => {
+    const ch = sc.id === "seo" && !seoConnected ? { ...sc, connector: null } : sc;
+    return {
+      ...ch,
+      lastPostAt: effectiveLastPostAt(ch, plays),
+      state: channelState(ch, plays, now),
+      recommended: recommended.has(ch.id),
+    };
+  });
   channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
   const steps = growthSteps(state, now);
   return {
     ...state.profile,
+    dataSources: dataSourceStates(state.profile),
     channels,
     plays: state.plays.map((p) => playSummary(p, state.plays, now)),
     docs: state.docs.map(({ frontmatter: fm }) => ({
