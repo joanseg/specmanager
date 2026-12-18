@@ -46,6 +46,7 @@ The job sections are added one by one; a job with no section here is not availab
 - `- web: <web tool names>`, or `- web: none` when the session has no web tool.
 - `- <server>: <tools>` for each connected server; the server is the connector.
 - `- connectors: none` when no server besides the web tools is connected.
+- `- setup: <names>`: the slash commands or skills this session lists for connecting a source, names only, or `- setup: none`.
 
 A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion; keep every play, note and digest.`
 
@@ -54,10 +55,10 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 1. **Read the product.** `list_products({ productId })` gives its title, site, repos, profile and scorecard, and their versions. If the product is not found, stop and report it.
 2. **Read the repos** with your file tools. Each repo's `sourcePath` is relative to the project root's parent. Read the README, the product's PRDs under `.claude/specs/features/*/prd/` (read only), the analytics setup, and the page metadata, sitemap, robots file and structured data.
 3. **Read the live site** and its public channel pages with the tools on the `- web:` line. With `- web: none`, still write the audit: every check that needs the site is `unknown`, with the site URL as its evidence, and the summary of each area holding such a check opens with "The site was not read: this session has no web tool."
-4. **Read connectors, never post.** For each `- <server>:` line in the `Connected:` block that maps to a channel or an analytics tool, you may call its read tools for the newest post date and one number. Never call a tool that posts, publishes, sends, schedules, likes or follows.
-5. **Write the checks** below, then the scorecard, the audience, the pitch and the recommendations.
-6. **Persist** with one `write_growth_profile({ productId, profile, scorecard, baseVersion })`, where `baseVersion` is the profile version you read. On a version conflict, re-read and redo the audit's write; never overwrite blind.
-7. **Report** the product id, the new version, the ok / gap / unknown count per area, the recommendations, and whether the site was read.
+4. **Read connectors, never post.** Classify each `- <server>:` line in the `Connected:` block (see Surfaces and data sources). For each server that maps to a channel or an analytics tool, you may call its read tools for the newest post date and one number. Never call a tool that posts, publishes, sends, schedules, likes or follows.
+5. **Write the checks** below, then the surfaces and data sources, the scorecard, the audience, the pitch and the recommendations.
+6. **Persist** with one `write_growth_profile({ productId, profile, scorecard, baseVersion })`, where `baseVersion` is the profile version you read and `profile` carries `surfaces` and `dataSources` whole. On a version conflict, re-read and redo the audit's write; never overwrite blind.
+7. **Report** the product id, the new version, the ok / gap / unknown count per area, the recommendations, whether the site was read, the surfaces found, and each data source with its server or, when missing, where to connect it.
 
 **Areas and check ids.** `areas` has exactly these five keys, and every check uses one of these ids. Use no other id: a gap is handed off by its check id, so ids must stay the same from one audit to the next.
 
@@ -72,8 +73,54 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 
 - Every check carries `evidence`: a repo path (with a line when it helps) or a URL. A check with nothing found is a `gap` whose evidence names where you looked. Use `unknown` only when you could not look.
 - `channels.<id>`: one check per channel you found, and one per preset channel that fits the audience but has no page (a `gap`). `<id>` is a preset (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a short custom id.
-- `connected.<id>`: one check per channel or analytics tool, with the server name and its read tool as evidence. A channel or tool no listed server can read is a `gap`.
+- `connected.<id>`: one check per channel or analytics tool, with the server name and its read tool as evidence. A channel or tool no listed server can read is a `gap`. Never use a data-source id from the source table below as a check id: core refuses it ("data sources go in dataSources"), and `connected.ai-assistants` is a data source.
 - Positioning reads the product's PRDs and README. Write `audience` and `pitch` in one plain sentence each.
+
+**Surfaces and data sources.** The profile also lists the product's surfaces and the data sources that read them, each list whole, every id exactly once. Core works out each source's state from the two lists: connected, connected-no-access, missing, not needed or unknown. A source is due only when its surface is present.
+
+Surfaces: one `{ id, present, evidence }` per row, with a repo path or URL as evidence.
+
+| Surface | `present: true` when you find |
+|---------|-------------------------------|
+| `site` | a non-empty `site` that answered |
+| `signups` | a sign-up flow in the repo or on the site |
+| `app`, `mobile-app` | a store link or app page; `mobile-app` for an iOS or Android build or store listing |
+| `paid` | a pricing page or billing code |
+| `newsletter` | a newsletter sign-up form |
+| `x`, `linkedin`, `youtube`, `tiktok`, `instagram` | a public account page on that network |
+| `community`, `support` | a Discord or Telegram invite; a support email or help-desk link |
+
+- `present: false` only when you read every place the surface would show and found none.
+- `present: null` when you could not look: an app not linked from the site, or a site-only surface under `- web: none`. With `- web: none`, site-only surfaces use repo evidence when the repos show them.
+
+Data sources: one `{ id, tool, access, hint, evidence }` per row.
+
+| Data source id | Surface | What it reads |
+|----------------|---------|---------------|
+| `connected.search-console` | `site` | Search queries, pages and the site's property |
+| `connected.bing-webmaster` | `site` | Bing search queries and pages |
+| `connected.keywords` | `site` | Keyword volumes and competitor ranks |
+| `connected.ai-assistants` | `site` | Answers from other AI assistants |
+| `connected.product-analytics` | `signups` | Sign-up and activation events |
+| `connected.database` | `signups` | The product's own users and orders |
+| `connected.app-stores` | `app` | Store installs, ratings and reviews |
+| `connected.attribution` | `mobile-app` | Install sources |
+| `connected.revenue` | `paid` | Payments and subscriptions |
+| `connected.email` | `newsletter` | Sends, opens and clicks |
+| `connected.reach-x` | `x` | Post metrics on X |
+| `connected.reach-linkedin` | `linkedin` | Post metrics on LinkedIn |
+| `connected.reach-youtube` | `youtube` | Video metrics on YouTube |
+| `connected.reach-tiktok` | `tiktok` | Video metrics on TikTok |
+| `connected.reach-instagram` | `instagram` | Post metrics on Instagram |
+| `connected.community` | `community` | Questions and threads in Discord or Telegram |
+| `connected.support` | `support` | Support questions |
+
+- **Classify each server.** Each `- <server>:` line of the `Connected:` block is, by its tool names, a channel connector, an analytics tool, a data source from this table, or more than one of these. A data source's `tool` is that server's name; `tool: null` when no listed server reads it.
+- `access` stays `false` unless a read through `tool` showed this product's data.
+- `hint` says where to connect a missing source. A hint names where to connect, never asks for a credential. Name a setup command only when the `- setup:` line lists it (for example `/seo google setup` for Search Console); otherwise leave `hint` empty and core's default text applies.
+- `evidence` names the server and tool that made the match, or where you looked when none did.
+- A missing data source is never a gap: it never goes in `areas`, and connecting it is the owner's choice.
+- Never set the `seo` channel's connector from an analytics tool. The `seo` channel's scorecard `connector` is the server of a search source (`connected.search-console`, `connected.bing-webmaster` or `connected.keywords`), or null. `docs` and `blog` keep their analytics connector.
 
 **Scorecard.** One `channels` entry per channel check:
 
