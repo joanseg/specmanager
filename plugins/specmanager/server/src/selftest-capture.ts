@@ -13,6 +13,8 @@ import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto 
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
 import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.js";
 import { describeStep } from "./capture/steps.js";
+import { parseCaptureArgs } from "./capture/args.js";
+import { viewportHeight, webListProblems } from "./capture/run.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -271,12 +273,39 @@ function stepsCases(): void {
   assert(!lines.join("\n").includes(secret), "steps: describeStep never prints a text or eval value");
 }
 
+function argsCases(): void {
+  const a = parseCaptureArgs(["/r/capture-list.json"]);
+  assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
+  const b = parseCaptureArgs(["--previous", "/r1", "l.json", "--assemble", "--only=ready, expired", "--timeout", "90"]);
+  assert(b.previous === "/r1" && b.assemble && b.only?.join("|") === "ready|expired" && b.timeout === 90 && b.list === "l.json", "args: every option, both value forms");
+  const refusals: [string[], string][] = [
+    [[], "missing the capture list path"],
+    [["a.json", "b.json"], "give one capture list"],
+    [["a.json", "--fast"], "unknown option --fast"],
+    [["a.json", "--previous"], "--previous needs a value"],
+    [["a.json", "--timeout", "0"], "is not a positive number"],
+    [["a.json", "--only", ","], "--only names no state"],
+  ];
+  for (const [argv, want] of refusals) {
+    const msg = thrown(() => parseCaptureArgs(argv));
+    assert(msg?.includes(want) && msg.includes("usage: capture.js"), `args: refuses ${JSON.stringify(argv)} with the usage line`);
+  }
+  const list = parseCaptureList({ baseUrl: "http://127.0.0.1:1", themes: ["light", "sepia"], widths: ["390", "wide"], states: [{ id: "a" }] });
+  const problems = webListProblems(list);
+  assert(problems.length === 2 && problems[0]!.includes(`"wide"`) && problems[1]!.includes(`"sepia" needs themeSteps`), "run: a web list needs numeric widths and light/dark unless themeSteps");
+  const themed = parseCaptureList({ baseUrl: "http://127.0.0.1:1", themes: ["sepia"], widths: ["390"], themeSteps: {}, states: [{ id: "a" }] });
+  assert(webListProblems(themed).length === 0, "run: themeSteps allows any theme name");
+  assert(viewportHeight(list, 390) === 844 && viewportHeight(list, 1280) === 900, "run: default viewport height by width");
+  assert(viewportHeight({ ...list, viewportHeight: 700 }, 390) === 700, "run: the list's viewportHeight wins");
+}
+
 async function main(): Promise<void> {
   listCases();
   secretsCases();
   chromeCases();
   await protocolCases();
   stepsCases();
+  argsCases();
   console.log("\nAll capture assertions passed.");
 }
 

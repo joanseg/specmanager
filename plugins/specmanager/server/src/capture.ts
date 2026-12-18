@@ -1,0 +1,108 @@
+// The capture helper (R1, R2): one command captures a UI check's web matrix
+// from the reviewer's `capture-list.json` with the Chrome already on the
+// machine, headless, over the debugging pipe. Writes only into the list's folder.
+//
+// Usage: node dist/capture.js <capture-list.json> [--previous <dir>] [--assemble] [--only <a,b>] [--timeout <s>]
+// Exit codes: 0 every cell captured · 1 some cells failed · 2 invalid list or
+// a recorded run folder · 3 no Chrome, or it did not answer.
+
+import fs from "node:fs";
+import path from "node:path";
+
+import { MANIFEST_FILE } from "./core/ui-evidence.js";
+import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
+import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
+import { parseCaptureList, type CaptureList } from "./capture/list.js";
+import { captureList, webListProblems, type CellResult } from "./capture/run.js";
+import { parseEnvFile, scrub } from "./capture/secrets.js";
+import { preparePage } from "./capture/steps.js";
+
+/** Read and check the list; every problem is a `CaptureRefused`. */
+function readList(file: string): CaptureList {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (err) {
+    throw new CaptureRefused(`cannot read the capture list ${file}: ${(err as Error).message}`);
+  }
+  try {
+    return parseCaptureList(raw);
+  } catch (err) {
+    throw new CaptureRefused((err as Error).message);
+  }
+}
+
+/** Options this build does not run yet; refused rather than ignored. */
+function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
+  const out: string[] = [];
+  if (args.previous !== null) out.push("--previous");
+  if (args.assemble) out.push("--assemble");
+  if (args.only !== null) out.push("--only");
+  if (args.timeout !== null) out.push("--timeout");
+  if (list.platform !== "web") out.push(`platform ${list.platform}`);
+  if (list.signIn.length) out.push("signIn");
+  if (list.mockups) out.push("mockups");
+  for (const s of list.states) {
+    if (s.mock.length || s.fresh || s.fullPage || s.byHand) out.push(`state ${s.id}: mock, fresh, fullPage or byHand`);
+  }
+  return out;
+}
+
+/** Load the env file's values; a missing file is a refusal. */
+function readEnv(list: CaptureList): Record<string, string> {
+  if (!list.envFile) return {};
+  try {
+    return parseEnvFile(fs.readFileSync(list.envFile, "utf8"));
+  } catch {
+    throw new CaptureRefused(`cannot read the env file ${list.envFile}`);
+  }
+}
+
+/** One line per cell, then the totals. */
+function table(cells: CellResult[], version: string, elapsedMs: number): string[] {
+  const width = Math.max(...cells.map((c) => c.file.length));
+  const lines = cells.map((c) => `${c.file.padEnd(width)}  ${c.error === null ? "captured" : `failed: ${c.error}`}`);
+  const failed = cells.filter((c) => c.error !== null).length;
+  lines.push(`${cells.length - failed} captured, ${failed} failed · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
+  return lines;
+}
+
+async function main(): Promise<number> {
+  const started = Date.now();
+  let secrets: string[] = [];
+  const log = (line: string): void => void process.stdout.write(`${scrub(line, secrets)}\n`);
+  const fail = (line: string): void => void process.stderr.write(`${scrub(line, secrets)}\n`);
+  try {
+    const args = parseCaptureArgs(process.argv.slice(2));
+    const listFile = path.resolve(args.list);
+    const dir = path.dirname(listFile);
+    const list = readList(listFile);
+    if (fs.existsSync(path.join(dir, MANIFEST_FILE))) {
+      throw new CaptureRefused(`${dir} already holds ${MANIFEST_FILE}; a recorded run is never overwritten`);
+    }
+    const problems = [...webListProblems(list), ...notBuilt(list, args).map((x) => `${x} is not available in this build`)];
+    if (problems.length) throw new CaptureRefused(`Invalid capture list: ${problems.join("; ")}`);
+    const env = readEnv(list);
+    secrets = Object.values(env);
+
+    const chrome = findChrome(process.env, process.platform, fs.existsSync);
+    if (chrome === null) throw new ChromeUnavailable("no Google Chrome or Chromium found; set CHROME_PATH");
+    const browser = await launchChrome(chrome);
+    let cells: CellResult[];
+    try {
+      await preparePage(browser.page);
+      cells = await captureList(list, dir, { page: browser.page, baseUrl: list.baseUrl, env }, log);
+    } finally {
+      await browser.close();
+    }
+    for (const line of table(cells, browser.version, Date.now() - started)) log(line);
+    return cells.some((c) => c.error !== null) ? 1 : 0;
+  } catch (err) {
+    fail((err as Error).message);
+    if (err instanceof CaptureRefused) return 2;
+    if (err instanceof ChromeUnavailable) return 3;
+    return 1;
+  }
+}
+
+main().then((code) => process.exit(code));

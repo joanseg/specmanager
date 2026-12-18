@@ -181,7 +181,7 @@ function listProblems(list: CaptureList): string[] {
 /** Parse and check a capture list. Throws, listing every problem. */
 export function parseCaptureList(raw: unknown): CaptureList {
   const parsed = CaptureListSchema.safeParse(raw);
-  if (!parsed.success) throw new Error(`Invalid capture list: ${parsed.error.message}`);
+  if (!parsed.success) throw new Error(`Invalid capture list: ${z.prettifyError(parsed.error).replace(/\n/g, "; ")}`);
   const problems = listProblems(parsed.data);
   if (problems.length) throw new Error(`Invalid capture list: ${problems.join("; ")}`);
   return parsed.data;
