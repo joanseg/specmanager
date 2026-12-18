@@ -76,6 +76,8 @@ import {
   GROWTH_DOC_KIND,
   AuditAreaSchema,
   ScorecardChannelSchema,
+  SurfaceSchema,
+  DataSourceEntrySchema,
   listLessons,
   matchLessons,
   draftUpstream,
@@ -977,7 +979,7 @@ server.registerTool(
     title: "List growth products",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description:
-      "List growth products (or one, by productId): each profile with channels[] (scorecard channel plus computed state missing|present|connected|active and recommended), plays, docs, gaps, steps, nextStep and waiting counts, plus pendingShips[]. No growth tool posts or approves anything.",
+      "List growth products (or one, by productId): each profile with channels[] (scorecard channel plus computed state missing|present|connected|active and recommended), dataSources[] (each source in table order with id, label, surface, tool, evidence, where — the hint or a default pointer — and state connected|connected-no-access|missing|not-needed|unknown; [] until an audit records sources), plays, docs, gaps, steps, nextStep and waiting counts, plus pendingShips[]. The seo channel counts as connected only through a connected search source. A missing data source is never a gap. No growth tool posts or approves anything.",
     inputSchema: z.object({ productId: z.string().optional() }),
   },
   async ({ productId }) => {
@@ -995,7 +997,7 @@ server.registerTool(
     title: "Write a growth audit or scorecard",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     description:
-      "Write an audit (profile patch) and/or a scorecard refresh for a product; bumps version. A profile patch that sets areas or recommendations is an audit: it needs two or three recommendations, each with a reason, and stamps auditedAt. A scorecard patch keeps the previous metric values in history. Pass baseVersion (the profile's version) for optimistic concurrency. Plays, notes and digests are untouched. No growth tool posts or approves anything.",
+      "Write an audit (profile patch) and/or a scorecard refresh for a product; bumps version. A profile patch that sets areas or recommendations is an audit: it needs two or three recommendations, each with a reason, and stamps auditedAt. surfaces (present true, false or null when the audit cannot tell) and dataSources (tool is the connected server or null, access true only when one read through it saw this product, hint names where to connect) are set together, each listing every id exactly once; a data-source id in areas is refused. Core computes each source's state: connected, connected-no-access, missing, not-needed or unknown. A missing data source is never a gap. A scorecard patch keeps the previous metric values in history. Pass baseVersion (the profile's version) for optimistic concurrency. Plays, notes and digests are untouched. No growth tool posts or approves anything.",
     inputSchema: z.object({
       productId: z.string(),
       profile: z
@@ -1015,6 +1017,8 @@ server.registerTool(
             .partial(),
           recommendations: z.array(z.object({ channel: z.string().min(1), reason: z.string() })),
           competitors: z.array(z.object({ name: z.string(), url: z.string() })),
+          surfaces: z.array(SurfaceSchema),
+          dataSources: z.array(DataSourceEntrySchema),
         })
         .partial()
         .optional(),
