@@ -10,6 +10,7 @@ import { evidenceDir, projectRoot } from "./paths.js";
 import { findFeatureById } from "./features.js";
 import { listPhases } from "./phases.js";
 import { UiEvidenceManifestSchema } from "./types.js";
+import { carryProblems, evidenceReferences, fillCarried, lookProblems, previousRun } from "./evidence-carry.js";
 import type {
   UiCheck,
   UiCheckState,
@@ -229,14 +230,19 @@ export const MANIFEST_FILE = "manifest.json";
 /**
  * Persist a reviewer manifest as `<run>/manifest.json` and hold it to the
  * phase's parsed UI check. The only writer of `manifest.json` (R9).
+ *
+ * In order (R13): find the previous recorded run; fill each carried stub from
+ * it (`fillCarried`); validate; refuse bad carries (`carryProblems`) and bad
+ * looks (`lookProblems`), listing every problem; stamp `references`; write.
  * Throws on an unknown feature or phase, a malformed run name, a manifest
- * naming another feature/phase/run, or anything `validateManifest` refuses.
- * A phase with no UI check block is held to the legacy rule (no expected cells).
+ * naming another feature/phase/run, or any refusal. A phase with no UI check
+ * block is held to the legacy rule (no expected cells, no look rule).
+ * Returns coverage plus `carried`, the number of carried cells.
  */
 export async function recordUiEvidence(
   input: { featureId: string; phase: string; run: string; manifest: unknown },
   root = projectRoot()
-): Promise<{ path: string } & UiCoverage> {
+): Promise<{ path: string; carried: number } & UiCoverage> {
   const { featureId, phase, run } = input;
   const feature = await findFeatureById(featureId, root);
   if (!feature) throw new Error(`Unknown feature: ${featureId}`);
@@ -245,16 +251,13 @@ export async function recordUiEvidence(
   if (!RUN_RE.test(run)) throw new Error(`Invalid run "${run}" — expected r<n>`);
 
   const runDir = path.join(evidenceDir(feature.slug, phase, root), run);
-  const m = validateManifest(input.manifest, runDir);
+  const prev = await previousRun(feature.slug, phase, run, root);
+  const m = validateManifest(fillCarried(input.manifest, prev?.manifest ?? null), runDir);
   if (m.featureId !== featureId || m.phase !== phase) {
     throw new Error(
       `Invalid UI evidence manifest: names ${m.featureId}/${m.phase}, expected ${featureId}/${phase}`
     );
   }
-
-  await fs.mkdir(runDir, { recursive: true });
-  const file = path.join(runDir, MANIFEST_FILE);
-  await fs.writeFile(file, JSON.stringify(m, null, 2) + "\n", "utf8");
 
   const check = parseUiCheck(slice.planSection) ?? {
     platform: m.platform,
@@ -262,7 +265,17 @@ export async function recordUiEvidence(
     matrix: null,
     cells: [],
   };
-  return { path: file, ...coverage(check, m) };
+  const references = await evidenceReferences(featureId, phase, root);
+  const problems = [...carryProblems(m, prev, runDir, references), ...lookProblems(check, m)];
+  if (problems.length) throw new Error(`Invalid UI evidence manifest: ${problems.join("; ")}`);
+
+  const stamped: UiEvidenceManifest = { ...m, references };
+  await fs.mkdir(runDir, { recursive: true });
+  const file = path.join(runDir, MANIFEST_FILE);
+  await fs.writeFile(file, JSON.stringify(stamped, null, 2) + "\n", "utf8");
+
+  const carried = stamped.cells.filter((c) => c.carriedFrom !== undefined).length;
+  return { path: file, carried, ...coverage(check, stamped) };
 }
 
 /** A run folder's manifest, or null when absent or invalid. */

@@ -376,7 +376,7 @@ async function diskCases(): Promise<void> {
   await fs.writeFile(path.join(second.dir, "ready--light--390.png"), "png");
   await fs.writeFile(path.join(second.dir, "mockup--1.png"), "png");
   await fs.writeFile(path.join(second.dir, "stray.png"), "png");
-  const m2 = manifest([cell()], {
+  const m2 = manifest([cell({ look: "sheet" })], {
     featureId: f.id,
     phase: "ui",
     run: "r2",
@@ -815,6 +815,73 @@ function lookCases(): void {
   assert(lookProblems(legacy, manifest([cell()])).length === 0, "a legacy check has no look rule (R22)");
 }
 
+async function recordCarryCases(): Promise<void> {
+  // ── recordUiEvidence: fill, check, stamp, return carried (R11–R13, R19) ───
+
+  const p = await carryProject();
+  const base = evidenceDir(p.slug, "ui", p.root);
+  const write = async (run: string, files: Record<string, string>): Promise<void> => {
+    await fs.mkdir(path.join(base, run), { recursive: true });
+    for (const [name, bytes] of Object.entries(files)) await fs.writeFile(path.join(base, run, name), bytes);
+  };
+  const ready = (over: Partial<UiEvidenceCell> = {}) => cell({ look: "sheet", ...over });
+  const empty = (over: Partial<UiEvidenceCell> = {}) =>
+    cell({ state: "empty", screenshot: "empty--light--390.png", mockupScreen: null, look: "full", ...over });
+  const rec = (run: string, cells: unknown[]) =>
+    recordUiEvidence({ featureId: p.featureId, phase: "ui", run, manifest: { ...manifest([], { featureId: p.featureId, run }), cells } }, p.root);
+
+  await write("r1", { "ready--light--390.png": "R", "empty--light--390.png": "E" });
+  const low = [{ severity: "low" as const, kind: "taste" as const, text: "softer shadow" }];
+  const r1 = await rec("r1", [ready({ issues: low, words: 9 }), empty()]);
+  const refs = await evidenceReferences(p.featureId, "ui", p.root);
+  const w1 = JSON.parse(await readText(r1.path)) as UiEvidenceManifest;
+  assert(JSON.stringify(w1.references) === JSON.stringify(refs), "recordUiEvidence stamps references on the written manifest");
+  assert(r1.carried === 0 && r1.complete, "a first run carries nothing and is complete");
+
+  await rejects(
+    () => rec("r1", [ready(), { ...empty(), look: undefined }]),
+    /look: "sheet" or "full"/,
+    "a captured cell with no look is refused at record time"
+  );
+
+  // r2: ready unchanged (carried), empty changed (looked at).
+  await write("r2", { "ready--light--390.png": "R", "empty--light--390.png": "E2" });
+  const stub = { state: "ready", theme: "light", width: "390", screenshot: "ready--light--390.png", carriedFrom: "r1" };
+  const r2 = await rec("r2", [stub, empty()]);
+  assert(r2.carried === 1, "the result counts carried cells (carried: 1)");
+  assert(r2.complete && r2.missingCells.length === 0 && r2.uncaptured.length === 0, "coverage counts a carried cell as captured");
+  assert(r2.blocking.length === 0 && r2.conflicts.length === 0, "a carried cell's copied low issue does not block");
+  const w2 = JSON.parse(await readText(r2.path)) as UiEvidenceManifest;
+  const carried = w2.cells.find((c) => c.state === "ready")!;
+  assert(
+    carried.carriedFrom === "r1" && carried.issues[0]!.text === "softer shadow" && carried.words === 9 && carried.reached !== null && carried.uncaptured === null,
+    "the written manifest holds the filled carried cell"
+  );
+
+  // r3: ready carried twice still names r1; empty carried from r2.
+  await write("r3", { "ready--light--390.png": "R", "empty--light--390.png": "E2" });
+  const r3 = await rec("r3", [stub, { ...stub, state: "empty", screenshot: "empty--light--390.png", carriedFrom: "r2" }]);
+  assert(r3.carried === 2, "a cell carried twice is accepted naming the first run");
+
+  // r4: refusals are listed together, and nothing is written.
+  await write("r4", { "ready--light--390.png": "changed", "empty--light--390.png": "E2" });
+  await rejects(
+    () => rec("r4", [{ ...stub, carriedFrom: "r3" }, { ...empty(), look: undefined }]),
+    /differs from r3.*should name r1.*look: "sheet" or "full"/s,
+    "a refusal lists every carry and look problem in one message"
+  );
+  assert(!(await fs.stat(path.join(base, "r4", "manifest.json")).catch(() => null)), "a refused manifest is not written");
+
+  // A changed UI check block turns carry off.
+  await writeDocument({ id: p.planId, body: PLAN.replace("`empty`", "`empty` (mockup 1; zoom)") }, p.root);
+  await rejects(
+    () => rec("r4", [{ ...stub, carriedFrom: "r1" }, empty({ look: "sheet" })]),
+    /carry is off: the UI check block changed.*zoom, so look at it full size/s,
+    "after the UI check changes, carrying is refused and a sheet look on a zoom state too"
+  );
+  await fs.rm(p.root, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   pureCases();
   await compareCases();
@@ -822,6 +889,7 @@ async function main(): Promise<void> {
   fillCases();
   await carryProblemCases();
   lookCases();
+  await recordCarryCases();
   await validateCases();
   await diskCases();
   await polishCases();

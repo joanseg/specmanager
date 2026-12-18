@@ -226,6 +226,7 @@ async function recordRun(opts: {
             : { how: "real", detail: "opened the page in the fixture app" }),
       uncaptured: o.uncaptured ?? null,
       issues: o.issues ?? [],
+      ...(o.uncaptured ? {} : { look: "full" as const }),
     });
   }
 
