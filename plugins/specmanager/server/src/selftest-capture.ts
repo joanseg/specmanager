@@ -8,6 +8,7 @@
 // Usage: node dist/selftest-capture.js
 
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
+import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`FAIL: ${msg}`);
@@ -83,8 +84,59 @@ function listCases(): void {
   assert(listCells(nativeOk)[0]!.file === "home--light--pixel-9.png", "list: a native list with id and mockup parses");
 }
 
+/** RFC 4648 base32 of `bytes`, no padding (test helper). */
+function base32(bytes: Buffer): string {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let acc = 0;
+  let out = "";
+  for (const b of bytes) {
+    acc = (acc << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += abc[(acc >>> bits) & 31];
+    }
+  }
+  return bits ? out + abc[(acc << (5 - bits)) & 31] : out;
+}
+
+function secretsCases(): void {
+  const env = parseEnvFile(
+    ["# test login", "", "EMAIL=pre-1@example.test", "export OTP_SECRET = 'JBSWY3DPEHPK3PXP'", 'NOTE="a # b"', "not a line", "EMPTY="].join("\n")
+  );
+  assert(env.EMAIL === "pre-1@example.test" && env.OTP_SECRET === "JBSWY3DPEHPK3PXP", "secrets: parseEnvFile reads plain, exported and quoted values");
+  assert(env.NOTE === "a # b" && env.EMPTY === "" && Object.keys(env).length === 4, "secrets: parseEnvFile keeps # inside quotes and skips comments and junk");
+
+  const seed1 = Buffer.from("12345678901234567890");
+  assert(base32Decode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").equals(seed1), "secrets: base32Decode");
+  const vectors: [number, string][] = [
+    [59, "94287082"],
+    [1111111109, "07081804"],
+    [1111111111, "14050471"],
+    [1234567890, "89005924"],
+    [2000000000, "69279037"],
+    [20000000000, "65353130"],
+  ];
+  const ok = vectors.every(([t, code]) => totp(base32(seed1), t * 1000, { digits: 8 }) === code);
+  assert(ok, "secrets: totp matches the six RFC 6238 SHA-1 vectors");
+  const seed256 = Buffer.from("12345678901234567890123456789012");
+  const seed512 = Buffer.from("1234567890123456789012345678901234567890123456789012345678901234");
+  assert(totp(base32(seed256), 59000, { digits: 8, algorithm: "sha256" }) === "46119246", "secrets: totp RFC 6238 SHA-256 vector");
+  assert(totp(base32(seed512), 59000, { digits: 8, algorithm: "sha512" }) === "90693936", "secrets: totp RFC 6238 SHA-512 vector");
+  assert(totp(base32(seed1), 59000) === "287082", "secrets: totp defaults to 6 digits");
+  const uri = `otpauth://totp/Pesso:pre-1?secret=${base32(seed1)}&digits=8&period=30&algorithm=SHA1`;
+  assert(totp(uri, 1111111109000) === "07081804", "secrets: totp reads an otpauth URI");
+
+  const text = "signed in as pre-1@example.test with code 123456 and key abc, again pre-1@example.test";
+  const out = scrub(text, ["pre-1@example.test", "123456", "abc", "pre-1"]);
+  assert(!out.includes("pre-1") && !out.includes("123456"), "secrets: scrub removes every value of four characters or more");
+  assert(out.includes("key abc") && out.split(REDACTED).length === 4, "secrets: scrub leaves values under four characters and replaces longest first");
+}
+
 async function main(): Promise<void> {
   listCases();
+  secretsCases();
   console.log("\nAll capture assertions passed.");
 }
 
