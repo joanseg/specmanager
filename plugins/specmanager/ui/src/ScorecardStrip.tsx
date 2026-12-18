@@ -404,7 +404,7 @@ function SourceLine({ product, source }: { product: ProductSummary; source: Data
         unknown
       </span>
     ) : (
-      <span className="badge badge--miss">missing</span>
+      <span className="srcs__state">missing</span>
     );
   const where =
     source.state === "connected" ? (

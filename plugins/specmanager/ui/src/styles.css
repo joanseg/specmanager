@@ -3078,6 +3078,8 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 .srcs li:nth-child(odd) { background: color-mix(in srgb, var(--surface-container-high) 45%, transparent); }
 .srcs__name { color: var(--on-surface); }
+/* A missing row's state: plain quiet text, no badge box (R49). */
+.srcs__state { padding: 0 0.4rem; font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.02em; color: var(--on-surface-variant); }
 .srcs__where { font-family: var(--font-mono); font-size: 0.7rem; overflow-wrap: anywhere; }
 .srcs__where--cmd { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; text-align: left; padding: 0; }
 .srcs__foot { margin-top: 0.55rem !important; font-size: 0.8rem; }
