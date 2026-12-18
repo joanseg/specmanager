@@ -258,12 +258,16 @@ function gapHandoffs(productId: string, features: Feature[]): GapHandoff[] {
   );
 }
 
-/** Every check with result `gap`, in area order; a repeated check id counts once. */
+/**
+ * Every check with result `gap`, in area order; a repeated check id counts once. A data-source
+ * id is never a gap (R46), which also clears a legacy `connected.ai-assistants` gap.
+ */
 export function productGaps(state: ProductState): GapSummary[] {
+  const sourceIds = new Set<string>(DATA_SOURCES.map((d) => d.id));
   const gaps: GapSummary[] = [];
   for (const area of GROWTH_AREAS) {
     for (const check of state.profile.areas[area].checks) {
-      if (check.result !== "gap" || gaps.some((g) => g.id === check.id)) continue;
+      if (check.result !== "gap" || sourceIds.has(check.id) || gaps.some((g) => g.id === check.id)) continue;
       const handoff = state.handoffs.find((h) => h.gapId === check.id);
       gaps.push({
         id: check.id,
