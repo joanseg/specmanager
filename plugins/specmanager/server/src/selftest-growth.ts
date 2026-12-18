@@ -22,7 +22,9 @@
 // origins and scheduledFor through a round trip, and dated doc names; gap handoff (one draft
 // feature per gap with its growth origin, idempotence per product and gap, a re-audit that does
 // not offer a handed-off gap again); data sources (an old profile with no lists, `present: null`,
-// a full audit, every refused source-list write, a source id in areas).
+// a full audit, every refused source-list write, a source id in areas; all five source states,
+// the `where` fallback, the `seo` channel connected only through a connected search source, a
+// legacy source gap cleared, a re-audit replacing both lists); the `reddit` preset.
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -31,7 +33,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   ACTIVE_WINDOW_MS,
+  CHANNEL_PRESETS,
   DATA_SOURCES,
+  dataSourceStates,
+  searchConnected,
   SURFACE_IDS,
   type DataSourceEntry,
   type Surface,
@@ -341,6 +346,7 @@ async function main(): Promise<void> {
   await gapChecks();
   await insightChecks();
   await sourceProfileChecks();
+  await sourceStateChecks();
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -1251,5 +1257,100 @@ async function sourceProfileChecks(): Promise<void> {
     kept.profile.surfaces.length === SURFACE_IDS.length && kept.profile.dataSources.length === DATA_SOURCES.length,
     "an audit that sets neither list keeps the stored ones"
   );
+  await fs.rm(root, { recursive: true, force: true });
+}
+
+/**
+ * 21. Data sources: five states, search, gaps and reddit (R40–R42, R44, R46). Each state from its
+ * rule; `where` falls back to the pointer; the `seo` channel reads present with an analytics
+ * connector or a no-access search source and connected once a search source is connected; a
+ * legacy `connected.ai-assistants` gap is not in gaps[] and cannot be handed off; a re-audit
+ * replaces both lists; `reddit` is a preset, plain text and due 7 days after publishing.
+ */
+async function sourceStateChecks(): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-source-states-"));
+  await initProject(root);
+  const p = await createProduct({ title: "State Co", site: "https://state.example", repos: [] }, root);
+  const analytics = { name: "posthog", read: true, post: false };
+  const audit = (surfaces: Surface[], dataSources: DataSourceEntry[]) =>
+    writeGrowthProfile(
+      {
+        productId: p.id,
+        profile: { recommendations: recs("seo", "x"), surfaces, dataSources },
+        scorecard: { channels: [channel("seo", { connector: analytics }), channel("x")] },
+      },
+      root
+    );
+  const summary = async () => (await growthOverview(p.id, root)).products[0]!;
+  const stateOf = (s: Awaited<ReturnType<typeof summary>>, id: string) => s.dataSources.find((d) => d.id === id);
+
+  // Search Console connected without access; analytics connected; app unknown; paid not needed; the rest missing.
+  await audit(surfaceList({ app: null, "mobile-app": null, paid: false }), sourceList({
+    "connected.search-console": { tool: "gsc", access: false, evidence: "list_sites: no state.example property" },
+    "connected.product-analytics": { tool: "posthog", access: true, evidence: "project State Co" },
+    "connected.email": { hint: "/email setup" },
+  }));
+  const s1 = await summary();
+  console.log(`  ${s1.title} sources: ${s1.dataSources.map((d) => `${d.id.replace("connected.", "")}=${d.state}`).join(", ")}`);
+  assert(s1.dataSources.map((d) => d.id).join(",") === DATA_SOURCES.map((d) => d.id).join(","), "summary dataSources follow table order");
+  assert(stateOf(s1, "connected.product-analytics")?.state === "connected", "a tool with access reads connected");
+  const gsc = stateOf(s1, "connected.search-console");
+  assert(gsc?.state === "connected-no-access" && gsc.tool === "gsc", "a tool with access: false reads connected-no-access");
+  assert(stateOf(s1, "connected.keywords")?.state === "missing", "a due source with no tool reads missing");
+  assert(stateOf(s1, "connected.revenue")?.state === "not-needed", "a source whose surface is present: false reads not-needed");
+  assert(
+    stateOf(s1, "connected.app-stores")?.state === "unknown" && stateOf(s1, "connected.attribution")?.state === "unknown",
+    "a source whose surface is present: null reads unknown"
+  );
+  const seen = new Set(s1.dataSources.map((d) => d.state));
+  for (const st of ["connected", "connected-no-access", "missing", "not-needed", "unknown"]) assert(seen.has(st as never), `summary covers source state ${st}`);
+  assert(stateOf(s1, "connected.email")?.where === "/email setup", "where is the hint when one is given");
+  assert(
+    stateOf(s1, "connected.keywords")?.where === DATA_SOURCES.find((d) => d.id === "connected.keywords")!.pointer,
+    "where falls back to the pointer when the hint is empty"
+  );
+  const unlisted = dataSourceStates({ ...(await readProduct(p.id, root)), surfaces: [] });
+  assert(unlisted.every((d) => d.state === "unknown"), "a source whose surface is not listed reads unknown");
+
+  // seo: present with an analytics connector and a no-access search source; connected once one is connected.
+  const seo1 = s1.channels.find((c) => c.id === "seo")!;
+  assert(!searchConnected(await readProduct(p.id, root)), "a no-access search source does not count as search connected");
+  assert(seo1.state === "present" && seo1.connector === null, "seo reads present with an analytics connector and a no-access search source");
+  assert(s1.channels.find((c) => c.id === "x")?.state === "present", "other channels are unaffected");
+  await audit(surfaceList(), sourceList({ "connected.keywords": { tool: "dataforseo", access: true } }));
+  const s2 = await summary();
+  const seo2 = s2.channels.find((c) => c.id === "seo")!;
+  assert(seo2.state === "connected" && seo2.connector?.name === "posthog", "seo reads connected once a search source is connected");
+
+  // A re-audit replaces both lists whole.
+  assert(
+    stateOf(s2, "connected.search-console")?.state === "missing" && stateOf(s2, "connected.revenue")?.state === "missing" &&
+      stateOf(s2, "connected.app-stores")?.state === "missing" && stateOf(s2, "connected.email")?.where !== "/email setup",
+    "a re-audit replaces both lists"
+  );
+
+  // A legacy source gap (written before core refused it) is not a gap and cannot be handed off.
+  const file = productProfileFile(p.slug, root);
+  const legacy = JSON.parse(await fs.readFile(file, "utf8"));
+  legacy.areas.connected.checks = [
+    { id: "connected.ai-assistants", label: "Connect an assistant", result: "gap", evidence: "none" },
+    { id: "connected.x", label: "Connect X", result: "gap", evidence: "none" },
+  ];
+  await fs.writeFile(file, JSON.stringify(legacy, null, 2), "utf8");
+  const gaps = (await summary()).gaps.map((g) => g.id);
+  assert(!gaps.includes("connected.ai-assistants") && gaps.includes("connected.x"), "a legacy connected.ai-assistants gap is not in gaps[]; a channel connector gap still is");
+  await rejects(
+    () => handoffGrowthGaps({ productId: p.id, gapIds: ["connected.ai-assistants"] }, root),
+    "not a gap of",
+    "handoffGrowthGaps refuses a data-source id"
+  );
+
+  // Reddit: a preset after discord, plain text, measured at 7 days.
+  const presets: readonly string[] = CHANNEL_PRESETS;
+  assert(presets.includes("reddit") && presets.indexOf("reddit") === presets.indexOf("discord") + 1, "reddit is a channel preset, right after discord");
+  assert(isPlainTextChannel("reddit"), "reddit is a plain-text channel");
+  const at = daysAgo(1);
+  const redditPlay = { frontmatter: { channel: "reddit", publication: { at } } } as unknown as PlayRecord;
+  assert(measureDueAt(redditPlay) === new Date(Date.parse(at) + 7 * DAY).toISOString(), "a reddit play is due 7 days after publishing");
   await fs.rm(root, { recursive: true, force: true });
 }
