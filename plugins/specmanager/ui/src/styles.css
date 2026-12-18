@@ -3015,8 +3015,9 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  margin: 2px 0 8px 11.5rem;
-  padding: 0.45rem 0 0.1rem;
+  /* Bottom 4px + the next row's 4px top padding = the 8px between two rows with no sources line (R54). */
+  margin: 2px 0 4px 11.5rem;
+  padding: 0.45rem 0 0;
   border-top: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
   max-width: 58rem;
 }
