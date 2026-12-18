@@ -10,13 +10,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { MANIFEST_FILE } from "./core/ui-evidence.js";
+import { MANIFEST_FILE, readManifest } from "./core/ui-evidence.js";
 import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
 import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
-import { parseCaptureList, type CaptureList } from "./capture/list.js";
+import { compareCells, statesToView } from "./capture/compare.js";
+import { parseCaptureList, sheetFileName, type CaptureList } from "./capture/list.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
-import { buildReport, reportTable, writeReport } from "./capture/report.js";
+import { REPORT_FILE, buildReport, reportTable, writeReport, type ReportPrevious } from "./capture/report.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { exemptByScreen } from "./capture/words.js";
 import { preparePage } from "./capture/steps.js";
@@ -39,10 +40,19 @@ function readList(file: string): CaptureList {
 /** Options this build does not run yet; refused rather than ignored. */
 function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
   const out: string[] = [];
-  if (args.previous !== null) out.push("--previous");
   if (args.assemble) out.push("--assemble");
   if (list.platform !== "web") out.push(`platform ${list.platform}`);
   return out;
+}
+
+/** Chrome's version in a run folder's `capture-report.json`, or null. */
+function reportChrome(dir: string): string | null {
+  try {
+    const chrome = (JSON.parse(fs.readFileSync(path.join(dir, REPORT_FILE), "utf8")) as { chrome?: unknown }).chrome;
+    return typeof chrome === "string" ? chrome : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Load the env file's values; a missing file is a refusal. */
@@ -110,7 +120,12 @@ async function main(): Promise<number> {
     } finally {
       await browser.close();
     }
-    const report = buildReport(cells, mockups, browser.version, Date.now() - started);
+    const prevDir = args.previous === null ? null : path.resolve(args.previous);
+    const prevManifest = prevDir === null ? null : await readManifest(prevDir);
+    compareCells(cells, dir, prevDir, prevManifest);
+    const previous: ReportPrevious = { dir: prevDir, manifest: prevManifest !== null, chrome: prevDir === null ? null : reportChrome(prevDir) };
+    const view = statesToView(cells).map((s) => sheetFileName(s));
+    const report = buildReport(cells, mockups, browser.version, Date.now() - started, previous, view);
     writeReport(dir, report, secrets);
     for (const line of reportTable(report)) log(line);
     return [...cells, ...mockups].some((c) => c.error !== null) ? 1 : 0;

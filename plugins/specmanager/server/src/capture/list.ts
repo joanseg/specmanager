@@ -80,6 +80,11 @@ export function mockupFileName(n: number): string {
   return `mockup--${n}.png`;
 }
 
+/** `sheet--<state>.png`, or `sheet--<state>--<theme>.png` for one theme of a split sheet. */
+export function sheetFileName(state: string, theme?: string): string {
+  return theme === undefined ? `sheet--${kebabSlug(state)}.png` : `sheet--${kebabSlug(state)}--${kebabSlug(theme)}.png`;
+}
+
 /** Every cell of the list, state by state, then theme, then width. */
 export function listCells(list: CaptureList): ListCell[] {
   return list.states.flatMap((s) =>

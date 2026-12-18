@@ -6,6 +6,7 @@ import path from "node:path";
 
 import type { CapturePage } from "./chrome.js";
 import { kebabSlug } from "../core/spec-slice.js";
+import type { CaptureStatus } from "./compare.js";
 import { cellFileName, type CaptureList, type CaptureState, type CaptureStep } from "./list.js";
 import { installMocks } from "./mock.js";
 import { mediaFeatures, stableShot } from "./settle.js";
@@ -26,6 +27,8 @@ export interface CellResult {
   /** The page's visible text when captured, and its word count less the mockup's exempt strings. */
   text: string | null;
   words: number | null;
+  /** Against the previous run, set by `compareCells`; null when this run has no PNG for it yet. */
+  status: CaptureStatus | null;
 }
 
 const EMULATED_THEMES = ["light", "dark"];
@@ -136,6 +139,7 @@ function stateCells(list: CaptureList, state: CaptureState): CellResult[] {
       byHand: state.byHand,
       text: null,
       words: null,
+      status: null,
     }))
   );
 }

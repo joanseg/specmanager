@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
@@ -26,6 +27,9 @@ import { visibleWords } from "./capture/words.js";
 import { buildReport, reportTable, scrubDeep, type CaptureReport } from "./capture/report.js";
 import { parseCaptureArgs } from "./capture/args.js";
 import { viewportHeight, webListProblems, type CellResult } from "./capture/run.js";
+import { compareCells, statesToView } from "./capture/compare.js";
+import { cellStatus } from "./core/evidence-compare.js";
+import type { UiEvidenceCell, UiEvidenceManifest } from "./core/types.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -311,28 +315,142 @@ function wordCases(): void {
 
 function reportCases(): void {
   const cell = (file: string, over: Partial<CellResult>): CellResult => ({
-    state: "s", theme: "light", width: "390", file, error: null, unstable: false, byHand: false, text: "Pay now", words: 2, ...over,
+    state: "s", theme: "light", width: "390", file, error: null, unstable: false, byHand: false, text: "Pay now", words: 2, status: null, ...over,
   });
   const report = buildReport(
-    [cell("s--light--390.png", {}), cell("s--dark--390.png", { unstable: true }), cell("t--light--390.png", { error: "goto /t: the page threw", words: null, text: null }), cell("h--light--390.png", { byHand: true, words: null, text: null })],
+    [
+      cell("s--light--390.png", { status: "unchanged" }),
+      cell("s--dark--390.png", { unstable: true, status: "changed" }),
+      cell("t--light--390.png", { error: "goto /t: the page threw", words: null, text: null, status: "failed" }),
+      cell("h--light--390.png", { byHand: true, words: null, text: null }),
+    ],
     [{ n: 1, file: "mockup--1.png", error: null }],
     "Chrome/159.0.0.0",
-    2345
+    2345,
+    { dir: "/runs/r1", manifest: true, chrome: "Chrome/158.0.0.0" },
+    ["sheet--s.png", "sheet--t.png"]
   );
   assert(
     JSON.stringify(reportTable(report)) ===
       JSON.stringify([
-        "s--light--390.png  captured · 2 words",
-        "s--dark--390.png   unstable · 2 words",
+        "s--light--390.png  captured · 2 words · unchanged",
+        "s--dark--390.png   unstable · 2 words · changed",
         "t--light--390.png  failed: goto /t: the page threw",
         "h--light--390.png  by hand",
         "mockup--1.png      captured",
         "2 captured (1 unstable), 1 failed, 1 by hand, 1 mockups (0 failed) · Chrome/159.0.0.0 · 2.3 s",
+        "Compared with /runs/r1: 0 new, 1 changed, 0 recheck, 1 unchanged, 1 failed",
+        "Chrome changed since the previous run: Chrome/158.0.0.0 → Chrome/159.0.0.0; expect every cell changed",
+        "View: sheet--s.png, sheet--t.png",
       ]),
-    "report: reportTable lines and totals"
+    "report: reportTable lines, totals, comparison and the files to view"
   );
+  const none = reportTable(buildReport([], [], "Chrome/1", 0));
+  assert(none.at(-2) === "No previous run: every cell is new" && none.at(-1) === "View: none", "report: with no --previous every cell is new");
+  const empty = reportTable(buildReport([], [], "Chrome/1", 0, { dir: "/runs/r0", manifest: false, chrome: null }));
+  assert(empty.at(-2) === "/runs/r0 has no manifest.json: every cell is new", "report: a --previous folder with no manifest says so");
   const scrubbed = scrubDeep({ a: ["token-1234", { b: "x token-1234 y" }], n: 3, z: null }, ["token-1234"]);
   assert(JSON.stringify(scrubbed) === JSON.stringify({ a: [REDACTED, { b: `x ${REDACTED} y` }], n: 3, z: null }), "report: scrubDeep reaches every nested string");
+}
+
+// A minimal PNG encoder for fixtures: one solid colour, 8-bit RGB.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/** A `width` × `height` PNG of one colour. */
+function solidPng(width: number, height: number, rgb: [number, number, number]): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width }, () => rgb).flat())]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlib.deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** A previous manifest naming `files`, each a clean cell unless `issues` says otherwise. */
+function prevManifest(files: string[], issues: Record<string, UiEvidenceCell["issues"]> = {}): UiEvidenceManifest {
+  return {
+    featureId: "feat-x", phase: "p", run: "r1", createdAt: "2026-12-18T00:00:00.000Z", verdict: "pass", platform: "web", tools: "capture", mockups: [],
+    cells: files.map((f) => {
+      const [state, theme, width] = f.replace(/\.png$/, "").split("--") as [string, string, string];
+      return { state, theme, width, screenshot: f, mockupScreen: null, reached: { how: "real", detail: "x" }, uncaptured: null, issues: issues[f] ?? [] };
+    }),
+  };
+}
+
+function compareCases(): void {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "specmanager-compare-test-"));
+  try {
+    const prev = path.join(work, "r1");
+    const run = path.join(work, "r2");
+    fs.mkdirSync(prev);
+    fs.mkdirSync(run);
+    const white = solidPng(4, 4, [255, 255, 255]);
+    const red = solidPng(4, 4, [255, 0, 0]);
+    const pairs: [string, Buffer | null, Buffer][] = [
+      ["same--light--390.png", white, white],
+      ["diff--light--390.png", white, red],
+      ["flag--light--390.png", red, red],
+      ["fresh--light--390.png", null, white],
+    ];
+    for (const [name, before, now] of pairs) {
+      if (before) fs.writeFileSync(path.join(prev, name), before);
+      fs.writeFileSync(path.join(run, name), now);
+    }
+    const high = [{ severity: "high" as const, kind: "mismatch" as const, text: "t" }];
+    const m = prevManifest(["same--light--390.png", "diff--light--390.png", "flag--light--390.png", "fresh--light--390.png"], { "flag--light--390.png": high });
+    const cellOf = (name: string) => m.cells.find((c) => c.screenshot === name);
+    const got = pairs.map(([name]) => cellStatus(name, run, prev, cellOf(name))).join();
+    assert(got === "unchanged,changed,recheck,new", "compare: cellStatus over four PNG pairs (same, different, same after a high mismatch, no earlier file)");
+
+    const result = (file: string, over: Partial<CellResult> = {}): CellResult => {
+      const [state, theme, width] = file.replace(/\.png$/, "").split("--") as [string, string, string];
+      return { state, theme, width, file, error: null, unstable: false, byHand: false, text: null, words: null, status: null, ...over };
+    };
+    const cells = [
+      ...pairs.map(([name]) => result(name)),
+      result("wobble--light--390.png"),
+      result("boom--light--390.png", { error: "x" }),
+      result("hand--light--390.png", { byHand: true }),
+    ];
+    fs.writeFileSync(path.join(prev, "wobble--light--390.png"), white);
+    fs.writeFileSync(path.join(run, "wobble--light--390.png"), white);
+    cells[4]!.unstable = true;
+    compareCells(cells, run, prev, prevManifest(["same--light--390.png", "diff--light--390.png", "flag--light--390.png", "wobble--light--390.png"], { "flag--light--390.png": high }));
+    assert(
+      cells.map((c) => c.status).join() === "unchanged,changed,recheck,new,changed,failed,",
+      "compare: compareCells sets the five statuses; unstable reads changed; a by-hand cell with no PNG has none"
+    );
+    assert(statesToView(cells).join() === "diff,flag,fresh,wobble,boom", "compare: every state with a changed, new, recheck or failed cell is viewed");
+    compareCells(cells, run, prev, null);
+    assert(cells.slice(0, 5).every((c) => c.status === "new"), "compare: no previous manifest ⇒ every cell new");
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 function argsCases(): void {
@@ -550,6 +668,28 @@ async function limitCases(work: string, baseUrl: string): Promise<void> {
   assert(slow.code === 1 && /late--light--390\.png\s+failed: the run's time limit passed/.test(slow.stdout), "limits: --timeout stops new states once the run limit passes");
 }
 
+/** `--previous` against a recorded r1: unchanged, recheck and changed cells, and the sheets to view. */
+async function previousCases(work: string, baseUrl: string, envFile: string, mockupsFile: string, r1: string): Promise<void> {
+  const same = await runCapture(writeList(path.join(work, "p2"), matrixList(baseUrl, envFile, mockupsFile)), ["--previous", r1]);
+  assert(
+    same.code === 0 && same.stdout.includes(`Compared with ${r1}: 0 new, 0 changed, 1 recheck, 7 unchanged, 0 failed`),
+    "compare: a rerun against r1 is unchanged but for the cell r1 found a high mismatch on"
+  );
+  assert(same.stdout.includes("View: sheet--a.png") && !same.stdout.includes("sheet--b"), "compare: only the state with a recheck cell is viewed");
+  const report = JSON.parse(fs.readFileSync(path.join(work, "p2", "capture-report.json"), "utf8")) as CaptureReport;
+  assert(report.previous.dir === r1 && report.previous.manifest && report.cells.every((c) => c.status !== null), "compare: the report holds the previous folder and each cell's status");
+
+  const moved = matrixList(baseUrl, envFile, mockupsFile);
+  (moved.states as { mock?: unknown[] }[])[1]!.mock = [{ url: "*/api/status", json: { text: "mocked twice" } }];
+  const changed = await runCapture(writeList(path.join(work, "p3"), moved), ["--previous", r1]);
+  assert(
+    changed.code === 0 && /b--dark--320\.png\s+captured · \d+ words · changed/.test(changed.stdout) && changed.stdout.includes("View: sheet--a.png, sheet--b.png"),
+    "compare: a changed screen is changed and its sheet is viewed"
+  );
+  const bare = await runCapture(writeList(path.join(work, "p4"), matrixList(baseUrl, envFile, mockupsFile)), ["--previous", path.join(work, "tick")]);
+  assert(bare.code === 0 && bare.stdout.includes("has no manifest.json: every cell is new"), "compare: a --previous folder with no manifest makes every cell new");
+}
+
 async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const dir = path.join(work, "r1");
   const envFile = writeEnv(work);
@@ -602,11 +742,15 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   );
   assert(tick.code === 0 && /tick--light--390\.png\s+unstable/.test(tick.stdout) && /1 captured \(1 unstable\)/.test(tick.stdout), "browser: a page that never settles is saved and reported unstable");
 
+  assert(run.stdout.includes("No previous run: every cell is new") && /a--light--390\.png\s+captured · \d+ words · new/.test(run.stdout), "compare: with no --previous every cell is new");
+
   const again = await runCapture(path.join(dir, "capture-list.json"));
   assert(again.code === 0, "browser: an unrecorded run folder can be captured again");
-  fs.writeFileSync(path.join(dir, "manifest.json"), "{}");
+  const high = [{ severity: "high" as const, kind: "mismatch" as const, text: "t" }];
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(prevManifest(files, { "a--light--390.png": high })));
   const refused = await runCapture(path.join(dir, "capture-list.json"));
   assert(refused.code === 2 && refused.stderr.includes("already holds manifest.json"), "browser: a recorded run folder is refused, exit 2");
+  await previousCases(work, baseUrl, envFile, mockupsFile, dir);
 
   const noFile = await runCapture(writeList(path.join(work, "nofile"), matrixList(baseUrl, "", path.join(work, "missing.html"))));
   assert(noFile.code === 2 && noFile.stderr.includes("cannot read the mockups file"), "mockups: an unreadable Design doc file exits 2");
@@ -663,6 +807,7 @@ async function main(): Promise<void> {
   mockupCases();
   wordCases();
   reportCases();
+  compareCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }
