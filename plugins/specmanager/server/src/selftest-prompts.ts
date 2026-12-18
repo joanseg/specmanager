@@ -2556,6 +2556,16 @@ const INVARIANTS: PromptInvariant[] = [
     ["on web the reviewer never reads the env file (R6)", "never `Read` it, since the helper reads it and scrubs its values from its output"],
     ["env values never appear in reasons, the list or a command (R6)", "Never repeat its values in `reasons`, the list or a command."],
   ]),
+  ...polishRows("INV-126", "agents/reviewer.md", [
+    ["iOS pins the status bar with the probed override (R7, PRD Q5)", "`xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4`"],
+    ["iOS clears the status bar after capture (R7)", "`xcrun simctl status_bar booted clear`"],
+    ["Android enters demo mode (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command enter`"],
+    ["Android pins the clock to 09:41 — the clock only (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941` (the clock only; notification icons stay live)"],
+    ["Android leaves demo mode after capture (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command exit`"],
+    ["native pins before the first screenshot and clears after the last (R7)", "Pin the status bar before the first screenshot and clear it after the last."],
+    ["native PNGs go through the helper with `--assemble` (R7)", "then run the helper command of 4.3 with `--assemble`"],
+    ["a native re-review adds `--previous` only when carry is on (R7, R12)", 'adding `--previous "<evidence.previous.dir>"` on a re-review when `evidence.previous.carry` is true'],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,

@@ -39,11 +39,13 @@ Treat this slice as the contract. If something is not in the slice, it is out of
 
    **Capture tools.** The same rule holds on every platform; a missing toolchain makes its cells uncaptured (4.7).
 
-   | Platform | Theme | Screenshot | Width |
-   |---|---|---|---|
-   | Web | `prefers-color-scheme` emulation, or the list's `themeSteps` for the app's own toggle | The capture helper (4.3); the session's browser MCP screenshot tool only as the fallback (4.7) | The list's `widths` |
-   | iOS | `xcrun simctl ui booted appearance light` / `dark` | `xcrun simctl io booted screenshot <path>` | Each simulator in the `Devices` bullet, smallest supported first |
-   | Android | `adb shell cmd uimode night yes` / `no` | `adb exec-out screencap -p > <path>` | The smallest AVD, or `adb shell wm size` |
+   | Platform | Theme | Screenshot | Width | Status bar |
+   |---|---|---|---|---|
+   | Web | `prefers-color-scheme` emulation, or the list's `themeSteps` for the app's own toggle | The capture helper (4.3); the session's browser MCP screenshot tool only as the fallback (4.7) | The list's `widths` | — |
+   | iOS | `xcrun simctl ui booted appearance light` / `dark` | `xcrun simctl io booted screenshot <path>` | Each simulator in the `Devices` bullet, smallest supported first | Before: `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4`; after: `xcrun simctl status_bar booted clear` |
+   | Android | `adb shell cmd uimode night yes` / `no` | `adb exec-out screencap -p > <path>` | The smallest AVD, or `adb shell wm size` | Before: `adb shell settings put global sysui_demo_allowed 1`, `adb shell am broadcast -a com.android.systemui.demo -e command enter`, then `adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941` (the clock only; notification icons stay live); after: `adb shell am broadcast -a com.android.systemui.demo -e command exit` |
+
+   **Native.** Pin the status bar before the first screenshot and clear it after the last. Write a list with `platform`, `themes`, `widths`, `mockups` and `states` (`id` and `mockup` only), capture the PNGs into `evidence.dir`, then run the helper command of 4.3 with `--assemble`, adding `--previous "<evidence.previous.dir>"` on a re-review when `evidence.previous.carry` is true. It compares every PNG, captures the mockups and builds the sheets when Chrome is found, and prints the same table. With no Chrome it still compares: open the full-size PNGs of the cells it lists and read the mockups from `design.filePath`.
 5. **Grade each issue, then derive the verdict.** This is spec compliance, not code-quality review: a clean miss of a spec point is a `fail`; a preference is not. On the UI, a visible mismatch with the mockup or a DESIGN.md token is a spec miss. Grade every issue you record:
    - `high`, kind `mismatch` — broken, unreadable or overlapping content; an old-design surface; overflow or clipping at the narrowest width; wrong content.
    - `medium`, kind `mismatch` — a visible mismatch with the mockup or a DESIGN.md token, such as spacing, colour, type or numerals; a cell over its word budget (4.8).
