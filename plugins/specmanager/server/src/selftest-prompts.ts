@@ -2566,6 +2566,13 @@ const INVARIANTS: PromptInvariant[] = [
     ["native PNGs go through the helper with `--assemble` (R7)", "then run the helper command of 4.3 with `--assemble`"],
     ["a native re-review adds `--previous` only when carry is on (R7, R12)", 'adding `--previous "<evidence.previous.dir>"` on a re-review when `evidence.previous.carry` is true'],
   ]),
+  ...polishRows("INV-127", "commands/specmanager-build.md", [
+    ["the slice's `evidence` names the run folder, the previous run and the capture command (R2, R9)", "`evidence`: this review's run folder, the previous recorded run to compare with, and the capture command"],
+    ["every re-review gets a fresh run that names the previous one (R8, R12)", "Call it again before every re-review, so each review gets a fresh run and names the previous one."],
+    ["`record_ui_evidence` returns `carried` (R13)", "`{ path, complete, missingCells, uncaptured, blocking, conflicts, carried }`"],
+    ["a refused carry or a missing `look` follows the one-retry rule (R13, R19)", "a carried cell core refuses, a looked-at cell with no `look`), re-dispatch"],
+    ["the report counts the cells looked at and carried (R11)", "say how many cells the reviewer looked at (cells with `look`) and how many it carried (`carried`)"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
