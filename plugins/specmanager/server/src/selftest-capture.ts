@@ -29,6 +29,7 @@ import { parseCaptureArgs } from "./capture/args.js";
 import { viewportHeight, webListProblems, type CellResult } from "./capture/run.js";
 import { compareCells, statesToView } from "./capture/compare.js";
 import { cellStatus } from "./core/evidence-compare.js";
+import { SHEET_MAX_EDGE, SHEET_MAX_PIXELS, SHEET_MIN_SCALE, cellLabel, mockupLabel, pngDimensions, sheetHtml, sheetLayout, type SheetPlan, type SheetTile } from "./capture/sheet.js";
 import type { UiEvidenceCell, UiEvidenceManifest } from "./core/types.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
@@ -453,6 +454,51 @@ function compareCases(): void {
   }
 }
 
+function sheetCases(): void {
+  const tile = (file: string, width: number, height: number, label = file): SheetTile => ({ file, label, width, height });
+  const mock = tile("mockup--1.png", 390, 600, mockupLabel(1));
+  const within = (p: SheetPlan) => p.width <= SHEET_MAX_EDGE && p.height <= SHEET_MAX_EDGE && p.width * p.height <= SHEET_MAX_PIXELS;
+
+  const full = sheetLayout("Ready", mock, [
+    { theme: "light", tiles: [tile("ready--light--390.png", 390, 844), tile("ready--light--320.png", 320, 844)] },
+    { theme: "dark", tiles: [tile("ready--dark--390.png", 390, 844), tile("ready--dark--320.png", 320, 844)] },
+  ]);
+  assert(full.length === 1 && full[0]!.file === "sheet--ready.png" && full[0]!.theme === null && full[0]!.scale === 1, "sheet: a small state is one sheet at full size");
+  const f = full[0]!;
+  assert(
+    f.tiles.map((t) => t.file).join() === "mockup--1.png,ready--light--320.png,ready--light--390.png,ready--dark--320.png,ready--dark--390.png",
+    "sheet: the first row starts with the mockup tile, then cells by ascending width; one row per theme"
+  );
+  assert(f.tiles.every((t) => t.w === t.width && t.h === t.height) && f.width === 1164 && f.height === 1784, "sheet: tiles are drawn at full size");
+  assert(f.tiles[1]!.x === 422 && f.tiles[3]!.y === f.tiles[1]!.y + 844 + 16 + 24, "sheet: tiles sit side by side, rows below each other under their labels");
+
+  const wide = sheetLayout("Desk", tile("mockup--2.png", 1280, 900), [
+    { theme: "light", tiles: [tile("desk--light--1280.png", 1280, 900)] },
+    { theme: "dark", tiles: [tile("desk--dark--1280.png", 1280, 900)] },
+  ]);
+  assert(wide.length === 1 && wide[0]!.scale < 1 && wide[0]!.scale >= SHEET_MIN_SCALE && within(wide[0]!), "sheet: a larger state is scaled to fit the caps");
+  assert(wide[0]!.tiles.every((t) => t.w === Math.floor(t.width * wide[0]!.scale)), "sheet: every tile shares the sheet's scale");
+
+  const tall = (theme: string) => ({ theme, tiles: [tile(`long--${theme}--390.png`, 390, 4000), tile(`long--${theme}--320.png`, 320, 4000)] });
+  const split = sheetLayout("Long", mock, [tall("light"), tall("dark")]);
+  assert(split.map((p) => `${p.file}/${p.theme}`).join() === "sheet--long--light.png/light,sheet--long--dark.png/dark", "sheet: under the minimum scale, one sheet per theme");
+  assert(split.every((p) => p.tiles[0]!.file === "mockup--1.png" && p.tiles.length === 3 && within(p)), "sheet: each split sheet has the mockup tile and fits the caps");
+  const lone = sheetLayout("Long", mock, [{ theme: "light", tiles: [tile("long--light--390.png", 390, 9000)] }]);
+  assert(lone.length === 1 && lone[0]!.file === "sheet--long.png" && lone[0]!.scale < SHEET_MIN_SCALE, "sheet: one theme is never split");
+  assert(sheetLayout("Gone", mock, [{ theme: "light", tiles: [] }]).length === 0, "sheet: no sheet when no cell has a tile");
+  assert(sheetLayout("Plain", null, [tall("light")])[0]!.tiles.length === 2, "sheet: a state with no mockup has no mockup tile");
+
+  assert(cellLabel("dark", "320", "changed") === "dark · 320 · changed" && cellLabel("light", "390", null) === "light · 390", "sheet: cell labels");
+  assert(mockupLabel(4) === "mockup 4", "sheet: mockup label");
+  const html = sheetHtml({ ...f, tiles: [{ ...f.tiles[0]!, label: "a<b" }] }, (file) => `data:image/png;base64,${file}`);
+  assert(
+    html.includes(`width:${f.width}px;height:${f.height}px`) && html.includes("a&lt;b") && html.includes('src="data:image/png;base64,mockup--1.png"') && html.includes("left:16px;top:40px"),
+    "sheet: sheetHtml sizes the page, escapes labels and places each image"
+  );
+  const dims = pngDimensions(solidPng(7, 3, [0, 0, 0]));
+  assert(dims.width === 7 && dims.height === 3 && thrown(() => pngDimensions(Buffer.from("nope"))) === "not a PNG", "sheet: pngDimensions reads the IHDR");
+}
+
 function argsCases(): void {
   const a = parseCaptureArgs(["/r/capture-list.json"]);
   assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
@@ -808,6 +854,7 @@ async function main(): Promise<void> {
   wordCases();
   reportCases();
   compareCases();
+  sheetCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }
