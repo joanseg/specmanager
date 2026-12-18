@@ -13,6 +13,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   "short-video": "Short video",
   newsletter: "Newsletter",
   discord: "Discord",
+  reddit: "Reddit",
   "product-hunt": "Product Hunt",
   "hacker-news": "Hacker News",
   directories: "Directories",

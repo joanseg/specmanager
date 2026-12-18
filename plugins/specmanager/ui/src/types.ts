@@ -433,6 +433,20 @@ export interface GapHandoffResult {
   skipped: { gapId: string; featureId: string }[];
 }
 
+/** A data source's computed state (core/growth.ts dataSourceStates). */
+export type DataSourceState = "connected" | "connected-no-access" | "missing" | "not-needed" | "unknown";
+
+/** One data source of a product, in DATA_SOURCES table order; `where` is the audit's hint, else the pointer. */
+export interface DataSourceSummary {
+  id: string;
+  label: string;
+  surface: string;
+  tool: string | null;
+  state: DataSourceState;
+  where: string;
+  evidence: string;
+}
+
 export interface ProductSummary {
   id: string;
   slug: string;
@@ -451,6 +465,8 @@ export interface ProductSummary {
   plays: PlaySummary[];
   docs: GrowthDocSummary[];
   gaps: GapSummary[];
+  /** Empty when the product was audited before data sources existed. */
+  dataSources: DataSourceSummary[];
   steps: GrowthStep[];
   nextStep: GrowthStep | null;
   waiting: { toApprove: number; toPublish: number; toMeasure: number; unrecorded: number };
