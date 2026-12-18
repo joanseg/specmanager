@@ -526,6 +526,48 @@ function argsCases(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Import isolation (R1): read the compiled import lines beside this self-test.
+
+const DIST = path.dirname(fileURLToPath(import.meta.url));
+const IMPORT_RE = /\bfrom\s*["']([^"']+)["']|\bimport\s*\(?\s*["']([^"']+)["']/g;
+
+/** The module specifiers a compiled file imports. */
+function importsOf(file: string): string[] {
+  return [...fs.readFileSync(file, "utf8").matchAll(IMPORT_RE)].map((m) => (m[1] ?? m[2])!);
+}
+
+/** Every compiled file `entry` reaches through relative imports, and every bare package it names. */
+function importClosure(entry: string): { files: string[]; packages: string[] } {
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const queue = [entry];
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (files.has(file)) continue;
+    files.add(file);
+    for (const spec of importsOf(file)) {
+      if (spec.startsWith(".")) queue.push(path.resolve(path.dirname(file), spec));
+      else if (!spec.startsWith("node:")) packages.add(spec);
+    }
+  }
+  return { files: [...files], packages: [...packages] };
+}
+
+function isolationCases(): void {
+  const coreDir = path.join(DIST, "core");
+  const serverSide = [
+    ...fs.readdirSync(coreDir).filter((f) => f.endsWith(".js")).map((f) => path.join(coreDir, f)),
+    path.join(DIST, "mcp.js"),
+    path.join(DIST, "board-server.js"),
+  ];
+  const leaks = serverSide.flatMap((f) => importsOf(f).filter((s) => /(^|\/)capture(\/|\.js$)/.test(s)).map((s) => `${path.relative(DIST, f)} → ${s}`));
+  assert(serverSide.length > 3 && leaks.length === 0, `isolation: core, mcp.js and board-server.js never import capture/${leaks.length ? ` (${leaks.join(", ")})` : ""}`);
+  const { files, packages } = importClosure(path.join(DIST, "capture.js"));
+  const banned = packages.filter((p) => /^(ws|fastify|@fastify\/|@modelcontextprotocol\/)/.test(p));
+  assert(files.length > 10 && banned.length === 0, `isolation: the helper never imports ws, Fastify or the MCP SDK (packages: ${packages.join(", ") || "none"})`);
+}
+
+// ---------------------------------------------------------------------------
 // Browser cases: an in-process fixture app on 127.0.0.1 and the real command.
 
 /** The fixture app's pages: light and dark by `prefers-color-scheme`. */
@@ -930,6 +972,7 @@ async function main(): Promise<void> {
   reportCases();
   compareCases();
   sheetCases();
+  isolationCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }
