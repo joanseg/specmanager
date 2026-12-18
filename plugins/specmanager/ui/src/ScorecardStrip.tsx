@@ -372,6 +372,87 @@ export function sourcesTail(sources: DataSourceSummary[]): string {
   return [notNeeded > 0 && `${notNeeded} not needed`, unknown > 0 && `${unknown} unknown`].filter(Boolean).join(" · ");
 }
 
+/** A missing source's "where": a setup command (copied on press) when it starts with "/", else plain text. */
+function SourceWhere({ where }: { where: string }) {
+  if (!where.startsWith("/")) return <span className="srcs__where">{where}</span>;
+  const cmd = where.split(" or ")[0] ?? where;
+  return (
+    <button
+      type="button"
+      className="link srcs__where srcs__where--cmd"
+      title="copy to clipboard"
+      onClick={() => void navigator.clipboard?.writeText(cmd)}
+    >
+      {where}
+    </button>
+  );
+}
+
+/** One detail row: the label, a state badge, then the tool, what it cannot see, or where to connect. */
+function SourceLine({ product, source }: { product: ProductSummary; source: DataSourceSummary }) {
+  const badge =
+    source.state === "connected" ? (
+      <span className="badge badge--pub">connected</span>
+    ) : source.state === "connected-no-access" ? (
+      <span className="badge badge--miss">
+        <i className="ring ring--slash" aria-hidden="true" />
+        no access
+      </span>
+    ) : source.state === "unknown" ? (
+      <span className="badge badge--unk">
+        <i className="ring ring--dotted" aria-hidden="true" />
+        unknown
+      </span>
+    ) : (
+      <span className="badge badge--miss">missing</span>
+    );
+  const where =
+    source.state === "connected" ? (
+      <span className="srcs__where">through {source.tool}</span>
+    ) : source.state === "connected-no-access" ? (
+      <span className="srcs__where">
+        {source.tool} cannot see {seenThing(product, source)}
+      </span>
+    ) : source.state === "unknown" ? (
+      <span className="srcs__where">{source.surface.replace(/-/g, " ")} not seen; re-run init if it exists</span>
+    ) : (
+      <SourceWhere where={source.where} />
+    );
+  return (
+    <li title={source.evidence || undefined}>
+      <span className="srcs__name">{source.label}</span>
+      <span>{badge}</span>
+      {where}
+    </li>
+  );
+}
+
+/** Sources detail (mockup 16): due sources in table order, then unknown ones; not-needed ones as a count. */
+function SourcesDetail({ product }: { product: ProductSummary }) {
+  const due = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
+  const unknown = product.dataSources.filter((s) => s.state === "unknown");
+  const connected = due.filter((s) => s.state === "connected").length;
+  const notNeeded = product.dataSources.filter((s) => s.state === "not-needed").length;
+  return (
+    <div className="sc-detail">
+      <div className="sc-detail__head">
+        <b>{product.title} data sources</b>
+        <span className="badge">
+          {connected} of {due.length} connected
+        </span>
+      </div>
+      <ul className="srcs">
+        {[...due, ...unknown].map((s) => (
+          <SourceLine key={s.id} product={product} source={s} />
+        ))}
+      </ul>
+      <p className="srcs__foot">
+        {notNeeded > 0 && `${notNeeded} not needed. `}Connecting a source is a setup step, not a tracking gap.
+      </p>
+    </div>
+  );
+}
+
 /** The muted chip of a product audited before data sources existed; pressing it copies init (mockup 17). */
 function UncheckedSources({ product }: { product: ProductSummary }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
@@ -520,6 +601,7 @@ function ProductRow({
     {openChannel && <ChannelDetail product={product} channel={openChannel} />}
     {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
     {openKey === NOTES && product.docs.length > 0 && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
+    {openKey?.startsWith(SOURCES) && product.dataSources.length > 0 && <SourcesDetail product={product} />}
     {openKey === GAPS && product.gaps.length > 0 && <GapsDetail product={product} onShowFeature={onShowFeature} />}
     </>
   );

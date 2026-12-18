@@ -3066,6 +3066,23 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   transform: translateX(-50%) rotate(45deg);
 }
 .srcs .ring--dotted { border-style: dotted; border-color: var(--outline); }
+/* Sources detail (mockup 16): a three-column list in the detail row. */
+.srcs { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.srcs li {
+  display: grid;
+  grid-template-columns: 8.5rem 5.6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 0.3rem 0.45rem;
+  border-radius: var(--radius-sm);
+}
+.srcs li:nth-child(odd) { background: color-mix(in srgb, var(--surface-container-high) 45%, transparent); }
+.srcs__name { color: var(--on-surface); }
+.srcs__where { font-family: var(--font-mono); font-size: 0.7rem; overflow-wrap: anywhere; }
+.srcs__where--cmd { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; text-align: left; padding: 0; }
+.srcs__foot { margin-top: 0.55rem !important; font-size: 0.8rem; }
+.badge--miss { background: transparent; box-shadow: inset 0 0 0 1px var(--outline-variant); }
+.badge--unk { background: transparent; border: 1px dotted var(--outline); }
 @media (max-width: 700px) {
   .sc-head { flex-basis: 100%; flex-direction: row; align-items: center; }
   .sc-head .sc-prod { align-self: auto; }
