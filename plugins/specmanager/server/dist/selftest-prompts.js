@@ -44,9 +44,10 @@
 // log, Project/SpecManager lessons, get_lessons, upstream step 8.3b).
 // Part O's INV-122… rows pin the reviewer optimisation: the capture helper as
 // the web route, sheets first, zoom triggers, carried cells and fallbacks.
-// Part N's INV-131…INV-134 pin Growth mode's data sources: the audit's source
-// table and probe, init's R43 rule and report, no "suggest connecting", and
-// every `DATA_SOURCES` id named in `marketer.md` (computed from core).
+// Part N's INV-131…INV-135 pin Growth mode's data sources: the audit's source
+// table and probe, init's R43 rule and report, no "suggest connecting",
+// every `DATA_SOURCES` id named in `marketer.md` (computed from core), and
+// both preset lists in `marketer.md` equal to `CHANNEL_PRESETS` (R44).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
@@ -77,7 +78,7 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DATA_SOURCES } from "./core/types.js";
+import { CHANNEL_PRESETS, DATA_SOURCES } from "./core/types.js";
 function assert(cond, msg) {
     if (!cond)
         throw new Error(`FAIL: ${msg}`);
@@ -2570,6 +2571,16 @@ const INVARIANTS = [
         min: 1,
         max: Number.POSITIVE_INFINITY,
     })),
+    // INV-135 — computed from core: the audit's and the plays' preset lists in
+    // `marketer.md` are exactly `CHANNEL_PRESETS`, in order, reddit included (R44).
+    {
+        id: "INV-135",
+        what: "marketer.md's audit and plays preset channel lists equal core's CHANNEL_PRESETS, in order (R44)",
+        pattern: `(${CHANNEL_PRESETS.map((id) => `\`${id}\``).join(", ")})`,
+        files: ["agents/marketer.md"],
+        min: 2,
+        max: 2,
+    },
 ];
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
  * lettered a, b, c… after `prefix`. */

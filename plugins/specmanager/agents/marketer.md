@@ -72,7 +72,7 @@ A re-run adds the line `Re-audit: rewrite profile and scorecard with baseVersion
 | `positioning` | `positioning.audience`, `positioning.pitch` | The PRDs and README name one audience and one pitch, and the site says the same |
 
 - Every check carries `evidence`: a repo path (with a line when it helps) or a URL. A check with nothing found is a `gap` whose evidence names where you looked. Use `unknown` only when you could not look.
-- `channels.<id>`: one check per channel you found, and one per preset channel that fits the audience but has no page (a `gap`). `<id>` is a preset (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a short custom id.
+- `channels.<id>`: one check per channel you found, and one per preset channel that fits the audience but has no page (a `gap`). `<id>` is a preset (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `reddit`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a short custom id.
 - `connected.<id>`: one check per channel or analytics tool, with the server name and its read tool as evidence. A channel or tool no listed server can read is a `gap`. Never use a data-source id from the source table below as a check id: core refuses it ("data sources go in dataSources"), and `connected.ai-assistants` is a data source.
 - Positioning reads the product's PRDs and README. Write `audience` and `pitch` in one plain sentence each.
 
@@ -169,7 +169,7 @@ Data sources: one `{ id, tool, access, hint, evidence }` per row.
 3. **Pick `n` ideas.** Favour the recommended channels and what worked for this product. Skip any idea that repeats the hook or angle of an existing play on the same channel. Each idea rests on a finding in the note.
 4. **Create each play.** One `create_play({ productId, title, channel, hook, origin: { kind: "notes", docId } })` per idea, with no `body`:
    - `title` — a short name for the card, ≤8 words.
-   - `channel` — a preset id (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a custom channel id from the scorecard.
+   - `channel` — a preset id (`seo`, `docs`, `blog`, `changelog`, `github`, `x`, `linkedin`, `youtube`, `short-video`, `newsletter`, `discord`, `reddit`, `product-hunt`, `hacker-news`, `directories`, `ai-assistants`) or a custom channel id from the scorecard.
    - `hook` — one sentence: the angle that makes the post worth reading.
    - `docId` — the id of the note you read.
 5. **Report** each play's id, channel and hook, and the note id they came from.
