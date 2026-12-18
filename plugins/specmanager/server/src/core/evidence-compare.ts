@@ -44,6 +44,5 @@ export function cellStatus(name: string, runDir: string, prevDir: string | null,
 
 /** The run in which a previous cell was last looked at: its `carriedFrom`, else that run. */
 export function lastLooked(prevCell: UiEvidenceCell, prevRun: string): string {
-  const carried = (prevCell as UiEvidenceCell & { carriedFrom?: string }).carriedFrom;
-  return carried ?? prevRun;
+  return prevCell.carriedFrom ?? prevRun;
 }

@@ -62,6 +62,7 @@ function parseState(item: string): UiCheckState | null {
     label: idMatch && outside ? outside : id,
     mockupScreen,
     reach: reachParts.length ? reachParts.join("; ") : null,
+    zoom: false,
   };
 }
 

@@ -35,6 +35,8 @@ import {
   fileSha256,
   cellStatus,
   lastLooked,
+  UiEvidenceManifestSchema,
+  UiCheckStateSchema,
 } from "./core/index.js";
 import type { RecordPolishInput, UiEvidenceCell, UiEvidenceManifest } from "./core/index.js";
 
@@ -192,6 +194,28 @@ function pureCases(): void {
   assert(legacyOne.complete, "legacy check with at least one screenshot ⇒ complete");
   const legacyEmpty = coverage(legacy, manifest([]));
   assert(!legacyEmpty.complete, "legacy check with an empty manifest ⇒ not complete");
+
+  // ── optional fields (zoom, look, carriedFrom, references) ────────────────
+
+  const old = UiEvidenceManifestSchema.safeParse(manifest([cell()]));
+  assert(old.success, "a manifest from before look/carriedFrom/references still parses");
+  assert(
+    old.success && old.data.references === undefined && old.data.cells[0]!.look === undefined && old.data.cells[0]!.carriedFrom === undefined,
+    "an old manifest gets no look, carriedFrom or references"
+  );
+  const fresh = UiEvidenceManifestSchema.parse(
+    manifest([cell({ look: "sheet" }), cell({ state: "b", carriedFrom: "r1" })], {
+      references: { design: "a", designMd: null, uiCheck: "c" },
+    })
+  );
+  assert(
+    fresh.cells[0]!.look === "sheet" && fresh.cells[1]!.carriedFrom === "r1" && fresh.references?.uiCheck === "c",
+    "look, carriedFrom and references survive a parse (not stripped)"
+  );
+  assert(!UiEvidenceManifestSchema.safeParse(manifest([cell({ look: "glance" as "sheet" })])).success, "look is sheet or full only");
+  assert(!UiEvidenceManifestSchema.safeParse(manifest([cell({ carriedFrom: "1" })])).success, "carriedFrom must be r<n>");
+  const oldState = UiCheckStateSchema.parse({ id: "a", label: "a", mockupScreen: null, reach: null });
+  assert(oldState.zoom === false, "a UI check state without zoom defaults to zoom: false");
 }
 
 async function validateCases(): Promise<void> {
@@ -588,7 +612,7 @@ async function compareCases(): Promise<void> {
   assert(cellStatus("diff.png", run, prev, cell({ issues: issue("high", "mismatch") })) === "changed", "changed wins over recheck");
 
   assert(lastLooked(clean, "r2") === "r2", "lastLooked is the previous run when the cell was looked at there");
-  assert(lastLooked({ ...clean, carriedFrom: "r1" } as UiEvidenceCell, "r2") === "r1", "lastLooked follows carriedFrom back to the first run");
+  assert(lastLooked({ ...clean, carriedFrom: "r1" }, "r2") === "r1", "lastLooked follows carriedFrom back to the first run");
 
   await fs.rm(dir, { recursive: true, force: true });
 }

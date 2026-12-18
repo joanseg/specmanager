@@ -500,6 +500,8 @@ export const UiCheckStateSchema = z.object({
   label: z.string(),
   mockupScreen: z.number().int().positive().nullable(),
   reach: z.string().nullable(),
+  /** The plan flags the state with `; zoom`: every cell is looked at full size (R17). */
+  zoom: z.boolean().default(false),
 });
 export type UiCheckState = z.infer<typeof UiCheckStateSchema>;
 
@@ -541,6 +543,10 @@ export const UiEvidenceCellSchema = z.object({
   issues: z.array(UiIssueSchema).default([]),
   /** Visible, non-exempt words the reviewer counted on this cell (R4). */
   words: z.number().int().nonnegative().nullable().optional(),
+  /** How the reviewer looked at this cell in this run: on the state's sheet or full size (R15, R19). */
+  look: z.enum(["sheet", "full"]).optional(),
+  /** The run in which this cell was last looked at; core copies that result (R11). */
+  carriedFrom: z.string().regex(/^r[1-9]\d*$/).optional(),
 });
 export type UiEvidenceCell = z.infer<typeof UiEvidenceCellSchema>;
 
@@ -563,5 +569,9 @@ export const UiEvidenceManifestSchema = z.object({
     )
     .default([]),
   cells: z.array(UiEvidenceCellSchema),
+  /** SHA-256 of the Design doc body, DESIGN.md and the parsed UI check; stamped by core (R12). */
+  references: z
+    .object({ design: z.string().nullable(), designMd: z.string().nullable(), uiCheck: z.string() })
+    .optional(),
 });
 export type UiEvidenceManifest = z.infer<typeof UiEvidenceManifestSchema>;
