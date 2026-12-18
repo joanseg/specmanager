@@ -37,6 +37,11 @@ import {
   lastLooked,
   UiEvidenceManifestSchema,
   UiCheckStateSchema,
+  evidenceReferences,
+  previousRun,
+  carryBlock,
+  writeDocument,
+  designMdPath,
 } from "./core/index.js";
 import type { RecordPolishInput, UiEvidenceCell, UiEvidenceManifest } from "./core/index.js";
 
@@ -627,9 +632,82 @@ async function compareCases(): Promise<void> {
   await fs.rm(dir, { recursive: true, force: true });
 }
 
+const CARRY_MOCKUPS = '<section class="sm-screen"><p>Ready</p></section>';
+
+/** A tmp project with one feature: a plan with a `ui` phase check and a Design doc. */
+async function carryProject(): Promise<{ root: string; featureId: string; slug: string; designId: string; planId: string }> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-carry-"));
+  await initProject(root);
+  const f = await createFeature("Carry feature", root);
+  const plan = await createDocument({ featureId: f.id, stage: "plan", title: "Carry plan", body: PLAN }, root);
+  const design = await createDocument({ featureId: f.id, stage: "design", title: "Carry design", body: CARRY_MOCKUPS }, root);
+  await createTask({ featureId: f.id, title: "UI work", phase: "ui", complexity: 1 }, root);
+  await createTask({ featureId: f.id, title: "Core work", phase: "core", complexity: 1 }, root);
+  return { root, featureId: f.id, slug: f.slug, designId: design.frontmatter.id, planId: plan.frontmatter.id };
+}
+
+async function carryCases(): Promise<void> {
+  // ── evidence-carry: evidenceReferences, previousRun, carryBlock (R12) ─────
+
+  const p = await carryProject();
+  const refs = await evidenceReferences(p.featureId, "ui", p.root);
+  const hex = /^[0-9a-f]{64}$/;
+  assert(hex.test(refs.design!) && hex.test(refs.designMd!) && hex.test(refs.uiCheck), "evidenceReferences hashes the Design doc, DESIGN.md and the UI check");
+  assert(JSON.stringify(await evidenceReferences(p.featureId, "ui", p.root)) === JSON.stringify(refs), "evidenceReferences is stable when nothing changed");
+  const coreRefs = await evidenceReferences(p.featureId, "core", p.root);
+  assert(coreRefs.uiCheck !== refs.uiCheck && coreRefs.design === refs.design, "a phase with no UI check hashes differently from one with a check");
+
+  await writeDocument({ id: p.planId, body: PLAN.replace("- **Themes:** light", "- **Themes:** light, dark") }, p.root);
+  assert((await evidenceReferences(p.featureId, "ui", p.root)).uiCheck !== refs.uiCheck, "editing the UI check block changes its hash");
+  await writeDocument({ id: p.planId, body: PLAN.replace("## Phase core\n\nNo UI here.", "## Phase core\n\nStill no UI.") }, p.root);
+  assert((await evidenceReferences(p.featureId, "ui", p.root)).uiCheck === refs.uiCheck, "editing another phase leaves the UI check hash as it was");
+  await writeDocument({ id: p.designId, body: CARRY_MOCKUPS.replace("Ready", "Ready now") }, p.root);
+  const designChanged = await evidenceReferences(p.featureId, "ui", p.root);
+  assert(designChanged.design !== refs.design && designChanged.designMd === refs.designMd, "editing the mockups changes only the design hash");
+  const md = await fs.readFile(designMdPath(p.root), "utf8");
+  await fs.writeFile(designMdPath(p.root), md + "\nA new line.\n", "utf8");
+  assert((await evidenceReferences(p.featureId, "ui", p.root)).designMd !== refs.designMd, "editing DESIGN.md changes its hash");
+  await fs.rm(designMdPath(p.root));
+  assert((await evidenceReferences(p.featureId, "ui", p.root)).designMd === null, "no DESIGN.md ⇒ designMd: null");
+  const bare = await createFeature("No design", p.root);
+  assert((await evidenceReferences(bare.id, "ui", p.root)).design === null, "no Design doc ⇒ design: null");
+
+  // previousRun
+  const base = evidenceDir(p.slug, "ui", p.root);
+  assert((await previousRun(p.slug, "ui", "r1", p.root)) === null, "no runs ⇒ previousRun is null");
+  const put = async (run: string, m: UiEvidenceManifest | null): Promise<void> => {
+    await fs.mkdir(path.join(base, run), { recursive: true });
+    if (m) await fs.writeFile(path.join(base, run, "manifest.json"), JSON.stringify(m), "utf8");
+  };
+  await put("r1", manifest([cell()], { featureId: p.featureId, run: "r1" }));
+  await put("r2", null);
+  await put("r3", manifest([cell()], { featureId: p.featureId, run: "r3" }));
+  await put("r10", manifest([cell()], { featureId: p.featureId, run: "r10" }));
+  const before3 = await previousRun(p.slug, "ui", "r3", p.root);
+  assert(before3?.run === "r1" && before3.dir === path.join(base, "r1"), "previousRun skips a crashed run (r2) and returns r1 before r3");
+  assert((await previousRun(p.slug, "ui", "r4", p.root))?.run === "r3", "previousRun returns the latest manifest run below the given run");
+  assert((await previousRun(p.slug, "ui", "r11", p.root))?.manifest.run === "r10", "previousRun orders runs by number, not by name (r10 after r3)");
+  assert((await previousRun(p.slug, "ui", "r1", p.root)) === null, "nothing below r1 ⇒ null");
+
+  // carryBlock: the reasons carry is off
+  const stamped = manifest([cell()], { references: refs });
+  assert(carryBlock(stamped, refs, "web") === null, "same references, no conflict, same platform ⇒ carry allowed");
+  assert(/without references/.test(carryBlock(manifest([cell()]), refs, "web") ?? ""), "a previous run with no references blocks carry");
+  assert(/mockups changed/.test(carryBlock(stamped, { ...refs, design: "x" }, "web") ?? ""), "changed mockups block carry");
+  assert(/mockups changed/.test(carryBlock(stamped, { ...refs, design: null }, "web") ?? ""), "a Design doc that disappeared blocks carry");
+  assert(/DESIGN\.md changed/.test(carryBlock(stamped, { ...refs, designMd: "x" }, "web") ?? ""), "a changed DESIGN.md blocks carry");
+  assert(/UI check block changed/.test(carryBlock(stamped, { ...refs, uiCheck: "x" }, "web") ?? ""), "a changed UI check block blocks carry");
+  const conflicted = manifest([cell({ issues: [{ severity: "low", kind: "spec-conflict", text: "mockup vs R2" }] })], { references: refs });
+  assert(/spec-conflict/.test(carryBlock(conflicted, refs, "web") ?? ""), "any spec-conflict in the previous run blocks carry");
+  assert(/platform changed/.test(carryBlock(stamped, refs, "ios") ?? ""), "a different platform blocks carry");
+
+  await fs.rm(p.root, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   pureCases();
   await compareCases();
+  await carryCases();
   await validateCases();
   await diskCases();
   await polishCases();

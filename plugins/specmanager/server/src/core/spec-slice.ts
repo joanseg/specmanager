@@ -174,7 +174,7 @@ export function matchHeadingsByPhaseName(markdown: string, phase: string): SpecS
  * `matchPhaseHeading` — the shared parser, not a second copy — and compared
  * case-insensitively, so it tolerates the `— <theme>` suffix. No match ⇒ null.
  */
-function planSectionFor(planBody: string, phase: string): string | null {
+export function planSectionFor(planBody: string, phase: string): string | null {
   const lines = planBody.split("\n");
   const key = phase.toLowerCase();
   let start = -1;
