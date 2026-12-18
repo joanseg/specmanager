@@ -2580,6 +2580,9 @@ const INVARIANTS: PromptInvariant[] = [
   ...polishRows("INV-129", "agents/walkthrough-writer.md", [
     ["`## UI evidence` names, per run, how many cells were carried and from which run (R11)", "When cells carry `carriedFrom`, say how many were carried and from which run"],
   ]),
+  ...polishRows("INV-130", "commands/specmanager-init.md", [
+    ["init's playwright row is the reviewer's web fallback, not its route (R5)", "| reviewer UI check (web), as the fallback | browser MCP tools for a state the capture helper cannot reach, or a machine with no Chrome |"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
