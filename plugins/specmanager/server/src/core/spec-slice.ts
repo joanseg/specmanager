@@ -6,7 +6,10 @@
 // to the heading grammar can never apply to only half the callers.
 
 import fs from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { designMdPath, projectRoot } from "./paths.js";
+import { findFeatureById } from "./features.js";
+import { carryBlock, evidenceReferences, previousRun } from "./evidence-carry.js";
 import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
@@ -226,9 +229,23 @@ export interface SpecSlice {
   design: SpecSliceDesign | null;
   /** The repo's `./docs/DESIGN.md` and whether it is on disk. */
   designMd: { path: string; exists: boolean };
-  /** The next evidence run folder for this phase; null when `uiCheck` is null. */
-  evidence: { run: string; dir: string } | null;
+  /** This review's evidence run folder, the run to compare with and the capture command; null when `uiCheck` is null. */
+  evidence: SpecSliceEvidence | null;
 }
+
+/** Where a review's evidence goes, what it compares with, and how to start the capture helper. */
+export interface SpecSliceEvidence {
+  /** The next evidence run for this phase. */
+  run: string;
+  dir: string;
+  /** Latest run of this phase with a manifest; null on a first review or a legacy check (R12, R22). */
+  previous: { run: string; dir: string; carry: boolean; reason: string | null } | null;
+  /** How to start the helper: this Node and the absolute `server/dist/capture.js` (R2). */
+  capture: { node: string; script: string };
+}
+
+/** The capture helper this server ships: `dist/capture.js` beside `dist/core/`. */
+export const CAPTURE_SCRIPT = fileURLToPath(new URL("../capture.js", import.meta.url));
 
 /** The Design doc as the reviewer needs it: where to `Read` it and its numbered screens. */
 export interface SpecSliceDesign {
@@ -308,15 +325,28 @@ async function exists(p: string): Promise<boolean> {
   );
 }
 
-/** The next evidence run, or null when there is no UI check (or the feature is unknown). */
+/**
+ * The next evidence run with the previous recorded run and the capture
+ * command, or null when there is no UI check (or the feature is unknown).
+ * A legacy one-line check never names a previous run.
+ */
 async function evidenceFor(
   uiCheck: UiCheck | null,
   featureId: string,
   phase: string,
   root: string
-): Promise<{ run: string; dir: string } | null> {
+): Promise<SpecSliceEvidence | null> {
   if (uiCheck === null) return null;
-  return nextEvidenceRun(featureId, phase, root).catch(() => null);
+  const next = await nextEvidenceRun(featureId, phase, root).catch(() => null);
+  const feature = await findFeatureById(featureId, root);
+  if (!next || !feature) return null;
+  const prev = uiCheck.matrix === null ? null : await previousRun(feature.slug, phase, next.run, root);
+  const reason = prev ? carryBlock(prev.manifest, await evidenceReferences(featureId, phase, root), uiCheck.platform) : null;
+  return {
+    ...next,
+    previous: prev ? { run: prev.run, dir: prev.dir, carry: reason === null, reason } : null,
+    capture: { node: process.execPath, script: CAPTURE_SCRIPT },
+  };
 }
 
 /**
