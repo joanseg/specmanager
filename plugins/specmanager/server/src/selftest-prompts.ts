@@ -2538,6 +2538,15 @@ const INVARIANTS: PromptInvariant[] = [
     ["every looked-at cell records `look`, `full` on a zoom state (R16, R19)", "Every cell you looked at records `look`: `\"sheet\"` when the sheet sufficed, `\"full\"` when you opened its PNG — always `\"full\"` on a `zoom` state"],
     ["the browser count is the exit-3 fallback only (R4, R5)", "After exit code 3, read the page's visible text through the browser tool and count exactly."],
   ]),
+  ...polishRows("INV-124", "agents/reviewer.md", [
+    ["the helper is never the check (R19)", "The helper only takes pictures. A `pass` needs every cell looked at by you, on a sheet or full size, or carried from a look in an earlier run."],
+    ["an `unchanged` cell may be returned as a carried stub (R11)", 'may be returned as a stub `{ "state", "theme", "width", "screenshot", "carriedFrom" }`'],
+    ["`carriedFrom` names the run of the last look, so a cell carried twice keeps the first run (R11)", "`carriedFrom` is the run of the last look: the previous manifest's cell's own `carriedFrom` when it has one"],
+    ["never carry when there is no previous run or carry is off (R12)", "Never carry when `evidence.previous` is null or its `carry` is false; then look at every cell."],
+    ["a cell has `look` or `carriedFrom`, never both (R16, R19)", "A cell has `look` or `carriedFrom`, never both."],
+    ["the manifest example shows `look` on a looked-at cell (R16)", '"mockupScreen": 1, "look": "sheet",'],
+    ["the manifest example shows a carried stub (R11)", '"screenshot": "<state>--<theme>--<width>.png", "carriedFrom": "r1"'],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
