@@ -29,7 +29,13 @@ export const CHROME_FLAGS: readonly string[] = [
   "--use-mock-keychain",
   "--hide-scrollbars",
   "--force-color-profile=srgb",
-  "--disable-features=Translate,MediaRouter,OptimizationHints",
+  // Found by the network probe (plan 1.23): no start tab (its new-tab page
+  // calls Google), no network-time ping, no search preconnect, no Safe
+  // Browsing key fetch, no AI-mode eligibility call, no account list without
+  // Google cookies.
+  "--no-startup-window",
+  "--disable-features=Translate,MediaRouter,OptimizationHints,NetworkTimeServiceQuerying,PreconnectToSearch,SafeBrowsingHashPrefixRealTimeLookups,AimEnabled",
+  "--enable-features=SkipListAccountsWithoutGaiaCookies",
 ];
 
 /** Candidate Chrome paths for `platform`, in search order, after `CHROME_PATH`. */

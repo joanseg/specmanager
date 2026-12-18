@@ -199,6 +199,14 @@ function chromeCases(): void {
     CHROME_FLAGS.includes("--headless=new") && CHROME_FLAGS.includes("--remote-debugging-pipe") && !CHROME_FLAGS.some((f) => f.startsWith("--remote-debugging-port")),
     "chrome: headless over the pipe, never a port"
   );
+  const disabled = (CHROME_FLAGS.find((f) => f.startsWith("--disable-features=")) ?? "").slice("--disable-features=".length).split(",");
+  assert(
+    CHROME_FLAGS.includes("--no-startup-window") &&
+      ["NetworkTimeServiceQuerying", "PreconnectToSearch", "SafeBrowsingHashPrefixRealTimeLookups", "AimEnabled"].every((f) => disabled.includes(f)) &&
+      CHROME_FLAGS.includes("--enable-features=SkipListAccountsWithoutGaiaCookies") &&
+      CHROME_FLAGS.filter((f) => f.startsWith("--disable-features=")).length === 1,
+    "chrome: the network probe's flags are on (plan 1.23), in one --disable-features"
+  );
 }
 
 async function protocolCases(): Promise<void> {

@@ -67,3 +67,28 @@ Decoded pixels of a and d: 0 differing bytes.
 **Note.** `enter` + `clock` pins only the clock. Notification icons (a "G" here) and the real Wi-Fi and battery icons stay live, so a notification arriving between runs makes a cell `changed`. That is a correct report, not a false carry. The extra demo commands (`notifications -e visible false`, `battery`, `network`) were not needed for the probe and were not tried.
 
 **Verdict: proven.** The demo-mode clock pin holds across minutes, `exit` undoes it, and `adb exec-out screencap -p` writes identical bytes for identical pixels, so Android re-reviews can carry unchanged cells.
+
+## 1.23 Chrome — background hosts behind a logging proxy (PRD Q6)
+
+**Date:** 2026-12-18. **Machine:** macOS 26.6.2, Google Chrome `Chrome/159.0.8154.108` (found by `findChrome`, started headless on a fresh temp profile).
+
+**How.** A scratch script started Chrome with the helper's exact `CHROME_FLAGS` plus `--proxy-server=http://127.0.0.1:<port>` and `--proxy-bypass-list=<-loopback>` (so the page's own requests go through the proxy too, proving it sees everything). The proxy is a small Node HTTP + `CONNECT` server that logs each target and counts tunnel bytes. The script opened a page served on `127.0.0.1`, took a screenshot over the pipe, then idled. A Chrome net log (`--log-net-log`) named the URL behind each tunnel. `lsof` on Chrome and its children showed only sockets to the proxy.
+
+**Before (the task-007 flags), 60 s idle:**
+
+| Host | What it was (net log) | Flag that stops it |
+|---|---|---|
+| `clients2.google.com` | `/time/1/current` network-time ping | `--disable-features=NetworkTimeServiceQuerying` |
+| `www.google.com` | preconnect to the default search engine | `--disable-features=PreconnectToSearch` |
+| `www.google.com` | `/async/folae` AI-mode eligibility call | `--disable-features=AimEnabled` |
+| `www.gstatic.com` | `/ohttp_gateway/hpke_public_keys/v1/sbc_prod` Safe Browsing key fetch | `--disable-features=SafeBrowsingHashPrefixRealTimeLookups` |
+| `accounts.google.com` | `/ListAccounts` account check (about 7 KB down) | `--enable-features=SkipListAccountsWithoutGaiaCookies` |
+| `www.google.com`, `www.gstatic.com`, `ogads-pa.clients6.google.com`, `play.google.com` | the start tab, `chrome://newtab/`, which headless=new opens by itself | `--no-startup-window` |
+
+Each flag was tried alone and removed only its own row. Feature names come from the Chrome binary's strings; unknown names are ignored silently, so each was proven by the probe, not assumed (`AimServerEligibilityEnabled` and `AimServerRequestOnStartupEnabled` did nothing).
+
+**After (flags added to `CHROME_FLAGS`, one `--disable-features`), 60 s idle:** the proxy saw only `http://127.0.0.1:<page>/` and `/favicon.ico`; the net log named no other URL. The screenshot is the same size as before (7,572 bytes base64), and `SPECMANAGER_REQUIRE_CHROME=1 selftest-capture` passes with `--no-startup-window` (the helper makes its own page with `Target.createTarget`).
+
+**Limit.** `SkipListAccountsWithoutGaiaCookies` skips the account check only while the profile holds no Google cookies. A state that signs in with Google sets them, and Chrome may then call `ListAccounts`. That call follows the page's own sign-in, and the profile is deleted after the run.
+
+**Verdict: done.** With these flags the helper's Chrome contacts only the hosts the page asks for, so "sends no data on its own" holds for the capture helper. Re-run the probe after a Chrome major update; new background features arrive enabled.
