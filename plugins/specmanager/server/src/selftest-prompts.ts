@@ -1985,9 +1985,9 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-93d",
-    what: "reviewer on web: read visible text through the browser and count exactly; any overage is graded (R4)",
+    what: "reviewer on web: the count comes from the helper's table; any overage is graded (R4, re-pinned for reviewer optimisation)",
     pattern:
-      "On web, read the page's visible text through the browser tool and count exactly; any count over budget is graded.",
+      "On web, take each cell's count from the helper's table, which counts the page's visible text less the mockup's `exempt` strings; any count over budget is graded.",
     files: ["agents/reviewer.md"],
     min: 1,
     max: 1,
@@ -2527,6 +2527,16 @@ const INVARIANTS: PromptInvariant[] = [
     ["browser calls one at a time only for a `byHand` state or after exit code 3 (R3, R5)", "Driving the browser one call at a time is allowed only for a `byHand` state or after exit code 3"],
     ["every review is a fresh run that retakes every screenshot (R8)", "Every review is a fresh run and retakes every screenshot;"],
     ["a re-review looks only at changed, new, recheck or failed cells (R10)", "on a re-review you look only at the cells the helper reports as changed, new, recheck or failed"],
+  ]),
+  ...polishRows("INV-123", "agents/reviewer.md", [
+    ["the helper captures the mockups; the reviewer no longer opens them (R4)", "You no longer open the mockup HTML in a browser, except after exit code 3 (4.7)."],
+    ["read each state's sheet first (R15)", "**Compare, sheet first.** Read each state's sheet first"],
+    ["zoom trigger 1: something looks off on the sheet (R16)", "Open a cell's full-size PNG only when something looks off on the sheet"],
+    ["zoom trigger 2: the plan flags the state `zoom` (R16, R17)", "when its state has `zoom` in `uiCheck.matrix.states`"],
+    ["zoom trigger 3: a sheet scale under the probed minimum, 0.75 (R16)", "when the table reports a sheet scale under 0.75"],
+    ["issues stay per cell, never per sheet (R15)", "issues stay per cell, never per sheet"],
+    ["every looked-at cell records `look`, `full` on a zoom state (R16, R19)", "Every cell you looked at records `look`: `\"sheet\"` when the sheet sufficed, `\"full\"` when you opened its PNG — always `\"full\"` on a `zoom` state"],
+    ["the browser count is the exit-3 fallback only (R4, R5)", "After exit code 3, read the page's visible text through the browser tool and count exactly."],
   ]),
 ];
 
