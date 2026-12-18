@@ -11,7 +11,7 @@ import { fileSha256, lastLooked } from "./evidence-compare.js";
 import { designMdPath, evidenceDir, projectRoot } from "./paths.js";
 import { planSectionFor } from "./spec-slice.js";
 import { parseUiCheck, readManifest } from "./ui-evidence.js";
-import type { UiEvidenceManifest } from "./types.js";
+import type { UiCheck, UiEvidenceManifest } from "./types.js";
 
 /** What a run was checked against: SHA-256 of the Design doc body, DESIGN.md and the parsed UI check. */
 export interface EvidenceReferences {
@@ -186,6 +186,33 @@ export function carryProblems(
     const looked = lastLooked(before, prev.run);
     if (c.carriedFrom !== looked) {
       problems.push(`${at}: carriedFrom "${c.carriedFrom}" should name ${looked}, the run it was last looked at`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Every reason the manifest's looks are refused (R16, R19, R22). Only for a UI
+ * check with a matrix (a legacy check has no look rule): a captured cell that
+ * is neither carried nor says `look`; `look: "sheet"` on a state the plan
+ * flags `zoom`; a cell with both `look` and `carriedFrom`; an uncaptured cell
+ * with either. Empty ⇒ fine.
+ */
+export function lookProblems(check: UiCheck, m: UiEvidenceManifest): string[] {
+  if (check.matrix === null) return [];
+  const zoomed = new Set(check.matrix.states.filter((s) => s.zoom).map((s) => s.id));
+  const problems: string[] = [];
+  for (const c of m.cells) {
+    const at = `cell ${c.state}/${c.theme}/${c.width}`;
+    const carried = c.carriedFrom !== undefined;
+    if (c.screenshot === null) {
+      if (c.look !== undefined || carried) problems.push(`${at}: an uncaptured cell has no look and is not carried`);
+    } else if (carried && c.look !== undefined) {
+      problems.push(`${at}: a cell is either looked at or carried, not both`);
+    } else if (!carried && c.look === undefined) {
+      problems.push(`${at}: say how you looked at it (look: "sheet" or "full") or carry it`);
+    } else if (c.look === "sheet" && zoomed.has(c.state)) {
+      problems.push(`${at}: the plan flags state "${c.state}" zoom, so look at it full size`);
     }
   }
   return problems;

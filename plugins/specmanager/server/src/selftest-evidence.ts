@@ -42,6 +42,7 @@ import {
   carryBlock,
   fillCarried,
   carryProblems,
+  lookProblems,
   writeDocument,
   designMdPath,
 } from "./core/index.js";
@@ -791,12 +792,36 @@ async function carryProblemCases(): Promise<void> {
   await fs.rm(dir, { recursive: true, force: true });
 }
 
+function lookCases(): void {
+  // ── evidence-carry: lookProblems (R16, R19, R22) ──────────────────────────
+
+  const check = parseUiCheck(
+    "**UI check:** web — x\n- **States:** `ready` (mockup 1) · `fees` (mockup 2; zoom)\n- **Themes:** light\n- **Widths:** 390"
+  )!;
+  const fees = (over: Partial<UiEvidenceCell> = {}) => cell({ state: "fees", screenshot: "fees--light--390.png", ...over });
+  const looks = (cells: UiEvidenceCell[]) => lookProblems(check, manifest(cells));
+
+  assert(looks([cell({ look: "sheet" }), fees({ look: "full" })]).length === 0, "sheet on a plain state and full on a zoom state are accepted");
+  assert(looks([cell({ carriedFrom: "r1" }), fees({ carriedFrom: "r1" })]).length === 0, "carried cells need no look, zoom state included");
+  assert(looks([cell({ screenshot: null, reached: null, uncaptured: "no browser" })]).length === 0, "an uncaptured cell needs no look");
+  const missing = looks([cell()]);
+  assert(missing.length === 1 && /look: "sheet" or "full"/.test(missing[0]!), "a captured cell with no look and no carry is refused");
+  const zoom = looks([fees({ look: "sheet" })]);
+  assert(zoom.length === 1 && /zoom, so look at it full size/.test(zoom[0]!), "look: sheet on a zoom state is refused");
+  assert(/not both/.test(looks([cell({ look: "full", carriedFrom: "r1" })])[0] ?? ""), "a cell both looked at and carried is refused");
+  assert(/uncaptured cell/.test(looks([cell({ screenshot: null, reached: null, uncaptured: "x", look: "sheet" })])[0] ?? ""), "an uncaptured cell with a look is refused");
+  assert(looks([cell(), fees({ look: "sheet" })]).length === 2, "every look problem is listed");
+  const legacy = parseUiCheck(LEGACY_LINE)!;
+  assert(lookProblems(legacy, manifest([cell()])).length === 0, "a legacy check has no look rule (R22)");
+}
+
 async function main(): Promise<void> {
   pureCases();
   await compareCases();
   await carryCases();
   fillCases();
   await carryProblemCases();
+  lookCases();
   await validateCases();
   await diskCases();
   await polishCases();
