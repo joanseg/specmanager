@@ -3,6 +3,9 @@
 // machine, headless, over the debugging pipe. Writes only into the list's
 // folder: the PNGs, the contact sheets and `capture-report.json`.
 //
+// With --assemble nothing is captured: the PNGs already in the folder (by hand,
+// or from simctl/adb for an ios or android list) are compared and sheeted.
+//
 // Usage: node dist/capture.js <capture-list.json> [--previous <dir>] [--assemble] [--only <a,b>] [--timeout <s>]
 // Exit codes: 0 every cell captured · 1 some cells failed · 2 invalid list or
 // a recorded run folder · 3 no Chrome, or it did not answer.
@@ -12,13 +15,14 @@ import path from "node:path";
 
 import { MANIFEST_FILE, readManifest } from "./core/ui-evidence.js";
 import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
-import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
+import { assembleCells, earlierReport } from "./capture/assemble.js";
+import { ChromeUnavailable, findChrome, launchChrome, type CaptureBrowser } from "./capture/chrome.js";
 import { compareCells, statesToView } from "./capture/compare.js";
 import { parseCaptureList, type CaptureList } from "./capture/list.js";
 import { filesToView, renderSheets, type SheetResult } from "./capture/render-sheets.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
-import { REPORT_FILE, buildReport, reportTable, writeReport, type ReportPrevious } from "./capture/report.js";
+import { buildReport, reportTable, writeReport, type ReportPrevious } from "./capture/report.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { exemptByScreen } from "./capture/words.js";
 import { preparePage } from "./capture/steps.js";
@@ -38,22 +42,10 @@ function readList(file: string): CaptureList {
   }
 }
 
-/** Options this build does not run yet; refused rather than ignored. */
-function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
-  const out: string[] = [];
-  if (args.assemble) out.push("--assemble");
-  if (list.platform !== "web") out.push(`platform ${list.platform}`);
-  return out;
-}
-
-/** Chrome's version in a run folder's `capture-report.json`, or null. */
-function reportChrome(dir: string): string | null {
-  try {
-    const chrome = (JSON.parse(fs.readFileSync(path.join(dir, REPORT_FILE), "utf8")) as { chrome?: unknown }).chrome;
-    return typeof chrome === "string" ? chrome : null;
-  } catch {
-    return null;
-  }
+/** A native list is captured by `simctl` or `adb`; the helper only assembles it. */
+function platformProblems(list: CaptureList, args: CaptureArgs): string[] {
+  if (list.platform === "web") return webListProblems(list);
+  return args.assemble ? [] : [`a ${list.platform} list runs with --assemble`];
 }
 
 /** Load the env file's values; a missing file is a refusal. */
@@ -76,6 +68,90 @@ function checkMockupsFile(list: CaptureList): void {
   }
 }
 
+/** What one run produced, before the report. */
+interface RunResult {
+  cells: CellResult[];
+  mockups: MockupResult[];
+  sheets: SheetResult[];
+  chrome: string;
+}
+
+/** Mockup tiles, then the comparison, then the sheets, in an open Chrome. */
+async function tilesAndSheets(
+  browser: CaptureBrowser,
+  list: CaptureList,
+  dir: string,
+  cells: CellResult[],
+  compare: (cells: CellResult[]) => void,
+  log: (line: string) => void
+): Promise<{ mockups: MockupResult[]; sheets: SheetResult[] }> {
+  const mockups = list.mockups ? await captureMockups(browser.page, list.mockups.file, namedScreens(list), dir, log) : [];
+  compare(cells);
+  log("sheets");
+  return { mockups, sheets: await renderSheets(browser.page, list, cells, dir, log) };
+}
+
+/** Capture every web cell in Chrome, then the tiles and sheets. Throws `ChromeUnavailable` with no Chrome. */
+async function capture(
+  list: CaptureList,
+  dir: string,
+  env: Record<string, string>,
+  deadline: number,
+  compare: (cells: CellResult[]) => void,
+  log: (line: string) => void
+): Promise<RunResult> {
+  const chrome = findChrome(process.env, process.platform, fs.existsSync);
+  if (chrome === null) throw new ChromeUnavailable("no Google Chrome or Chromium found; set CHROME_PATH");
+  const browser = await launchChrome(chrome);
+  try {
+    await preparePage(browser.page);
+    const ctx = { page: browser.page, baseUrl: list.baseUrl, env, deadline };
+    let cells: CellResult[];
+    try {
+      await signIn(list, ctx, log);
+      cells = await captureList(list, dir, ctx, log, list.mockups ? exemptByScreen(list.mockups.file) : undefined);
+    } catch (err) {
+      log(`  failed: ${(err as Error).message}`);
+      cells = failAll(list, (err as Error).message);
+    }
+    return { cells, ...(await tilesAndSheets(browser, list, dir, cells, compare, log)), chrome: browser.version };
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Compare the PNGs already in `dir`; with Chrome, add the tiles and sheets. Never exits 3. */
+async function assemble(
+  list: CaptureList,
+  dir: string,
+  compare: (cells: CellResult[]) => void,
+  log: (line: string) => void
+): Promise<RunResult> {
+  const earlier = earlierReport(dir);
+  const cells = assembleCells(list, dir, earlier);
+  log(`assemble: ${cells.filter((c) => c.error === null).length} of ${cells.length} cell PNGs found`);
+  const chrome = findChrome(process.env, process.platform, fs.existsSync);
+  let browser: CaptureBrowser | null = null;
+  if (chrome !== null) {
+    try {
+      browser = await launchChrome(chrome);
+    } catch (err) {
+      log(`  ${(err as Error).message}`);
+    }
+  }
+  if (browser === null) {
+    log("no Chrome: compared only; no mockup tiles or sheets");
+    compare(cells);
+    return { cells, mockups: [], sheets: [], chrome: earlier?.chrome ?? "no Chrome" };
+  }
+  try {
+    await preparePage(browser.page);
+    return { cells, ...(await tilesAndSheets(browser, list, dir, cells, compare, log)), chrome: browser.version };
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main(): Promise<number> {
   const started = Date.now();
   let secrets: string[] = [];
@@ -89,7 +165,7 @@ async function main(): Promise<number> {
     if (fs.existsSync(path.join(dir, MANIFEST_FILE))) {
       throw new CaptureRefused(`${dir} already holds ${MANIFEST_FILE}; a recorded run is never overwritten`);
     }
-    const problems = [...webListProblems(full), ...notBuilt(full, args).map((x) => `${x} is not available in this build`)];
+    const problems = platformProblems(full, args);
     if (problems.length) throw new CaptureRefused(`Invalid capture list: ${problems.join("; ")}`);
     let list: CaptureList;
     try {
@@ -101,35 +177,16 @@ async function main(): Promise<number> {
     const env = readEnv(list);
     secrets = Object.values(env);
 
-    const chrome = findChrome(process.env, process.platform, fs.existsSync);
-    if (chrome === null) throw new ChromeUnavailable("no Google Chrome or Chromium found; set CHROME_PATH");
-    const browser = await launchChrome(chrome);
-    let cells: CellResult[];
-    let mockups: MockupResult[] = [];
-    let sheets: SheetResult[] = [];
     const prevDir = args.previous === null ? null : path.resolve(args.previous);
     const prevManifest = prevDir === null ? null : await readManifest(prevDir);
-    try {
-      await preparePage(browser.page);
-      const deadline = started + (args.timeout ?? RUN_SECONDS) * 1000;
-      const ctx = { page: browser.page, baseUrl: list.baseUrl, env, deadline };
-      try {
-        await signIn(list, ctx, log);
-        cells = await captureList(list, dir, ctx, log, list.mockups ? exemptByScreen(list.mockups.file) : undefined);
-      } catch (err) {
-        log(`  failed: ${(err as Error).message}`);
-        cells = failAll(list, (err as Error).message);
-      }
-      if (list.mockups) mockups = await captureMockups(browser.page, list.mockups.file, namedScreens(list), dir, log);
-      compareCells(cells, dir, prevDir, prevManifest);
-      log("sheets");
-      sheets = await renderSheets(browser.page, list, cells, dir, log);
-    } finally {
-      await browser.close();
-    }
-    const previous: ReportPrevious = { dir: prevDir, manifest: prevManifest !== null, chrome: prevDir === null ? null : reportChrome(prevDir) };
+    const compare = (cells: CellResult[]): void => compareCells(cells, dir, prevDir, prevManifest);
+    const run = args.assemble
+      ? await assemble(list, dir, compare, log)
+      : await capture(list, dir, env, started + (args.timeout ?? RUN_SECONDS) * 1000, compare, log);
+    const { cells, mockups, sheets } = run;
+    const previous: ReportPrevious = { dir: prevDir, manifest: prevManifest !== null, chrome: prevDir === null ? null : (earlierReport(prevDir)?.chrome ?? null) };
     const view = filesToView(statesToView(cells), sheets, cells);
-    const report = buildReport(cells, mockups, browser.version, Date.now() - started, previous, view, sheets);
+    const report = buildReport(cells, mockups, run.chrome, Date.now() - started, previous, view, sheets);
     writeReport(dir, report, secrets);
     for (const line of reportTable(report)) log(line);
     return [...cells, ...mockups].some((c) => c.error !== null) ? 1 : 0;

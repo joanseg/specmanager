@@ -691,6 +691,11 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
   );
   assert(/sheet--huge--dark\.png\s+sheet \d+×2576 · scale 0\.\d+/.test(run.stdout), "sheets: the table gives a scaled sheet's size and scale");
   assert(!fs.readdirSync(dir).some((f) => f.startsWith("sheet--hand")), "sheets: a by-hand state with no PNGs has no sheet");
+
+  for (const t of ["light", "dark"]) for (const w of [390, 320]) fs.writeFileSync(path.join(dir, `hand--${t}--${w}.png`), solidPng(w, 844, [200, 220, 240]));
+  const assembled = await runCapture(path.join(dir, "capture-list.json"), ["--assemble"]);
+  assert(assembled.code === 0 && /hand--dark--320\.png\s+by hand · new/.test(assembled.stdout) && fs.existsSync(path.join(dir, "sheet--hand.png")), "assemble: by-hand PNGs are compared and get a sheet, with no capture");
+  assert(/tall--light--390\.png\s+captured · \d+ words · new/.test(assembled.stdout) && hits.get("/tall")! - before.tall === 1, "assemble: cells the first run captured keep their words and are not captured again");
 }
 
 async function limitCases(work: string, baseUrl: string): Promise<void> {
@@ -743,6 +748,58 @@ async function previousCases(work: string, baseUrl: string, envFile: string, moc
   );
   const bare = await runCapture(writeList(path.join(work, "p4"), matrixList(baseUrl, envFile, mockupsFile)), ["--previous", path.join(work, "tick")]);
   assert(bare.code === 0 && bare.stdout.includes("has no manifest.json: every cell is new"), "compare: a --previous folder with no manifest makes every cell new");
+}
+
+/** `--assemble` for a native list: refused without it; compared, tiled and sheeted with it. */
+async function assembleCases(work: string): Promise<void> {
+  const mockupsFile = writeMockups(work);
+  const device = "iPhone 17 Pro";
+  const list = { platform: "ios", themes: ["light", "dark"], widths: [device], mockups: { file: mockupsFile }, states: [{ id: "home", mockup: 1 }, { id: "send", mockup: 2 }] };
+  const n1 = path.join(work, "n1");
+  const listFile = writeList(n1, list);
+  const refused = await runCapture(listFile);
+  assert(refused.code === 2 && refused.stderr.includes("a ios list runs with --assemble"), "assemble: a native list without --assemble exits 2");
+
+  const png = (dir: string, state: string, theme: string, rgb: [number, number, number]) =>
+    fs.writeFileSync(path.join(dir, cellFileName(state, theme, device)), solidPng(402, 874, rgb));
+  png(n1, "home", "light", [255, 255, 255]);
+  png(n1, "home", "dark", [0, 0, 0]);
+  png(n1, "send", "light", [255, 255, 255]);
+  const first = await runCapture(listFile, ["--assemble"]);
+  assert(
+    first.code === 1 && /send--dark--iphone-17-pro\.png\s+failed: no PNG in the run folder/.test(first.stdout) && /home--light--iphone-17-pro\.png\s+captured · new/.test(first.stdout),
+    "assemble: native PNGs are compared; a missing one fails, exit 1"
+  );
+  const sheet = pngSize(path.join(n1, "sheet--home.png"));
+  assert(fs.existsSync(path.join(n1, "mockup--1.png")) && sheet.width === 16 + 390 + 16 + 402 + 16 && sheet.height === 16 + 2 * (24 + 874 + 16), "assemble: with Chrome, mockup tiles and a sheet per state");
+  assert(first.stdout.includes("View: sheet--home.png, sheet--send.png"), "assemble: the table lists the sheets to view");
+
+  const cells = ["home--light", "home--dark", "send--light"].map((c) => `${c}--iphone-17-pro.png`);
+  fs.writeFileSync(path.join(n1, "manifest.json"), JSON.stringify({ ...prevManifest(cells), platform: "ios" }));
+  const n2 = path.join(work, "n2");
+  const listFile2 = writeList(n2, list);
+  png(n2, "home", "light", [255, 255, 255]);
+  png(n2, "home", "dark", [0, 0, 0]);
+  png(n2, "send", "light", [255, 255, 255]);
+  png(n2, "send", "dark", [0, 0, 0]);
+  const second = await runCapture(listFile2, ["--assemble", "--previous", n1]);
+  assert(
+    second.code === 0 && second.stdout.includes(`Compared with ${n1}: 1 new, 0 changed, 0 recheck, 3 unchanged, 0 failed`) && second.stdout.includes("View: sheet--send.png\n"),
+    "assemble: native re-review compares with --previous and views only the state with a new cell"
+  );
+  if (process.platform !== "win32") {
+    fs.rmSync(path.join(n2, "capture-report.json"));
+    const bare = await new Promise<{ code: number; stdout: string }>((resolve) => {
+      const child = spawn(process.execPath, [CAPTURE_JS, listFile2, "--assemble", "--previous", n1], { env: { ...process.env, CHROME_PATH: "/usr/bin/true" }, stdio: ["ignore", "pipe", "ignore"] });
+      let stdout = "";
+      child.stdout.on("data", (c: Buffer) => (stdout += c.toString()));
+      child.on("close", (code) => resolve({ code: code ?? -1, stdout }));
+    });
+    assert(
+      bare.code === 0 && bare.stdout.includes("no Chrome: compared only") && bare.stdout.includes("3 unchanged") && bare.stdout.includes("View: send--dark--iphone-17-pro.png\n"),
+      "assemble: with no Chrome it still compares and lists the cell PNGs to view"
+    );
+  }
 }
 
 async function matrixCases(work: string, baseUrl: string): Promise<void> {
@@ -853,6 +910,7 @@ async function browserCases(): Promise<void> {
     await matrixCases(work, server.baseUrl);
     await optionCases(work, server.baseUrl, server.hits);
     await limitCases(work, server.baseUrl);
+    await assembleCases(work);
   } finally {
     await server.close();
     fs.rmSync(work, { recursive: true, force: true });

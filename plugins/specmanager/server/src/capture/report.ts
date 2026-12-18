@@ -104,7 +104,7 @@ export function reportTable(report: CaptureReport): string[] {
   const width = Math.max(0, ...[...cells, ...mockups, ...sheets].map((c) => c.file.length));
   const status = (c: CaptureReport["cells"][number]): string => {
     if (c.outcome === "failed") return `failed: ${c.error}`;
-    if (c.outcome === "by-hand") return "by hand";
+    if (c.outcome === "by-hand") return `by hand${c.status === null ? "" : ` · ${c.status}`}`;
     const words = c.words === null ? "" : ` · ${c.words} words`;
     return `${c.outcome}${words}${c.status === null ? "" : ` · ${c.status}`}`;
   };
