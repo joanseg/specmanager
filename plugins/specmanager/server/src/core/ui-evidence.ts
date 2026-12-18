@@ -33,8 +33,9 @@ function list(text: string): string[] {
 }
 
 /**
- * Parse one `States` item: `` `id` (mockup N; how to reach it) ``.
- * The `mockup N` part sets `mockupScreen`; the rest of the parenthetical is `reach`.
+ * Parse one `States` item: `` `id` (mockup N; how to reach it; zoom) ``.
+ * The `mockup N` part sets `mockupScreen`; a part equal to `zoom` (any case)
+ * sets `zoom` (R17); the rest of the parenthetical is `reach`.
  */
 function parseState(item: string): UiCheckState | null {
   const text = item.trim();
@@ -49,12 +50,14 @@ function parseState(item: string): UiCheckState | null {
   if (!id) return null;
 
   let mockupScreen: number | null = null;
+  let zoom = false;
   const reachParts: string[] = [];
   for (const part of paren ? paren[1]!.split(";") : []) {
     const p = part.trim();
     const m: RegExpMatchArray | null =
       mockupScreen === null ? p.match(/^mockup\s+(\d+)\b/i) : null;
     if (m) mockupScreen = Number(m[1]);
+    else if (p.toLowerCase() === "zoom") zoom = true;
     else if (p) reachParts.push(p);
   }
   return {
@@ -62,7 +65,7 @@ function parseState(item: string): UiCheckState | null {
     label: idMatch && outside ? outside : id,
     mockupScreen,
     reach: reachParts.length ? reachParts.join("; ") : null,
-    zoom: false,
+    zoom,
   };
 }
 

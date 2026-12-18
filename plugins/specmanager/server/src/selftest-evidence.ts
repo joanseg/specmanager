@@ -140,6 +140,16 @@ function pureCases(): void {
   assert(ios.matrix!.narrowed === null, "no Narrowed bullet ⇒ narrowed: null");
   assert(ios.cells.length === 2, "Devices × one theme × one state ⇒ 2 cells");
 
+  assert(web.matrix!.states.every((s) => s.zoom === false), "a block with no `zoom` parses every state with zoom: false");
+  const zoomed = parseUiCheck(
+    "**UI check:** web — x\n- **States:** `a` (mockup 3; zoom) · `b` (Zoom; simulated: ?f=b) · `c` (mockup 1; zoomed in)\n- **Themes:** light\n- **Widths:** 390"
+  )!;
+  const [za, zb, zc] = zoomed.matrix!.states;
+  assert(za!.zoom && za!.mockupScreen === 3 && za!.reach === null, "`(mockup 3; zoom)` sets zoom and keeps it out of reach");
+  assert(zb!.zoom && zb!.reach === "simulated: ?f=b", "`Zoom` in any case sets zoom; the other parts stay reach");
+  assert(!zc!.zoom && zc!.reach === "zoomed in", "a part that only contains zoom is reach, not the flag");
+  assert(zoomed.cells.length === 3, "zoom adds no cells");
+
   const legacy = parseUiCheck(LEGACY_LINE)!;
   assert(legacy.matrix === null && legacy.cells.length === 0, "a legacy one-line check parses as matrix: null, cells: []");
   assert(legacy.launch === "open the app and drive the happy path", "a legacy line still keeps its launch text");
