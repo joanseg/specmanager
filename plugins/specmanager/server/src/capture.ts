@@ -1,6 +1,7 @@
 // The capture helper (R1, R2): one command captures a UI check's web matrix
 // from the reviewer's `capture-list.json` with the Chrome already on the
-// machine, headless, over the debugging pipe. Writes only into the list's folder.
+// machine, headless, over the debugging pipe. Writes only into the list's
+// folder: the PNGs and `capture-report.json`.
 //
 // Usage: node dist/capture.js <capture-list.json> [--previous <dir>] [--assemble] [--only <a,b>] [--timeout <s>]
 // Exit codes: 0 every cell captured · 1 some cells failed · 2 invalid list or
@@ -15,6 +16,7 @@ import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js
 import { parseCaptureList, type CaptureList } from "./capture/list.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
+import { buildReport, reportTable, writeReport } from "./capture/report.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { exemptByScreen } from "./capture/words.js";
 import { preparePage } from "./capture/steps.js";
@@ -63,23 +65,6 @@ function checkMockupsFile(list: CaptureList): void {
   }
 }
 
-/** One line per cell and mockup tile, then the totals. */
-function table(cells: CellResult[], mockups: MockupResult[], version: string, elapsedMs: number): string[] {
-  const width = Math.max(...cells.map((c) => c.file.length), ...mockups.map((m) => m.file.length));
-  const status = (c: CellResult): string =>
-    c.error !== null ? `failed: ${c.error}` : c.byHand ? "by hand" : `${c.unstable ? "unstable" : "captured"} · ${c.words} words`;
-  const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
-  lines.push(...mockups.map((m) => `${m.file.padEnd(width)}  ${m.error === null ? "captured" : `failed: ${m.error}`}`));
-  const failed = cells.filter((c) => c.error !== null).length;
-  const byHand = cells.filter((c) => c.byHand).length;
-  const unstable = cells.filter((c) => c.unstable).length;
-  const hand = byHand ? `, ${byHand} by hand` : "";
-  const mockFailed = mockups.filter((m) => m.error !== null).length;
-  const tiles = mockups.length ? `, ${mockups.length - mockFailed} mockups (${mockFailed} failed)` : "";
-  lines.push(`${cells.length - failed - byHand} captured (${unstable} unstable), ${failed} failed${hand}${tiles} · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
-  return lines;
-}
-
 async function main(): Promise<number> {
   const started = Date.now();
   let secrets: string[] = [];
@@ -125,7 +110,9 @@ async function main(): Promise<number> {
     } finally {
       await browser.close();
     }
-    for (const line of table(cells, mockups, browser.version, Date.now() - started)) log(line);
+    const report = buildReport(cells, mockups, browser.version, Date.now() - started);
+    writeReport(dir, report, secrets);
+    for (const line of reportTable(report)) log(line);
     return [...cells, ...mockups].some((c) => c.error !== null) ? 1 : 0;
   } catch (err) {
     fail((err as Error).message);

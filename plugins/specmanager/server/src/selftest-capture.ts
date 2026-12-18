@@ -23,8 +23,9 @@ import { describeStep } from "./capture/steps.js";
 import { mockResponse, patternRegExp } from "./capture/mock.js";
 import { namedScreens, stripFrontmatter } from "./capture/mockups.js";
 import { visibleWords } from "./capture/words.js";
+import { buildReport, reportTable, scrubDeep, type CaptureReport } from "./capture/report.js";
 import { parseCaptureArgs } from "./capture/args.js";
-import { viewportHeight, webListProblems } from "./capture/run.js";
+import { viewportHeight, webListProblems, type CellResult } from "./capture/run.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -308,6 +309,32 @@ function wordCases(): void {
   assert(visibleWords("One two", ["absent"]) === 2 && visibleWords("", []) === 0, "words: an absent exempt string changes nothing");
 }
 
+function reportCases(): void {
+  const cell = (file: string, over: Partial<CellResult>): CellResult => ({
+    state: "s", theme: "light", width: "390", file, error: null, unstable: false, byHand: false, text: "Pay now", words: 2, ...over,
+  });
+  const report = buildReport(
+    [cell("s--light--390.png", {}), cell("s--dark--390.png", { unstable: true }), cell("t--light--390.png", { error: "goto /t: the page threw", words: null, text: null }), cell("h--light--390.png", { byHand: true, words: null, text: null })],
+    [{ n: 1, file: "mockup--1.png", error: null }],
+    "Chrome/159.0.0.0",
+    2345
+  );
+  assert(
+    JSON.stringify(reportTable(report)) ===
+      JSON.stringify([
+        "s--light--390.png  captured · 2 words",
+        "s--dark--390.png   unstable · 2 words",
+        "t--light--390.png  failed: goto /t: the page threw",
+        "h--light--390.png  by hand",
+        "mockup--1.png      captured",
+        "2 captured (1 unstable), 1 failed, 1 by hand, 1 mockups (0 failed) · Chrome/159.0.0.0 · 2.3 s",
+      ]),
+    "report: reportTable lines and totals"
+  );
+  const scrubbed = scrubDeep({ a: ["token-1234", { b: "x token-1234 y" }], n: 3, z: null }, ["token-1234"]);
+  assert(JSON.stringify(scrubbed) === JSON.stringify({ a: [REDACTED, { b: `x ${REDACTED} y` }], n: 3, z: null }), "report: scrubDeep reaches every nested string");
+}
+
 function argsCases(): void {
   const a = parseCaptureArgs(["/r/capture-list.json"]);
   assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
@@ -343,7 +370,8 @@ const FIXTURE_PAGES: Record<string, string> = {
     '<input id="email"><button onclick="localStorage.setItem(\'user\', document.getElementById(\'email\').value); document.body.innerHTML = \'<p>Signed in</p>\'">Continue</button>',
   "/a":
     '<h1>State A</h1><p>Ready to pay</p><p id="who"></p><div class="spin"></div><input id="note" autofocus value="focused">' +
-    '<script>document.getElementById("who").textContent = localStorage.getItem("user") === FIXTURE_EMAIL ? "Welcome back" : "Signed out";</script>',
+    '<p id="user"></p>' +
+    '<script>const u = localStorage.getItem("user"); document.getElementById("who").textContent = u === FIXTURE_EMAIL ? "Welcome back" : "Signed out"; document.getElementById("user").textContent = u || "";</script>',
   "/b":
     '<h1>State B</h1><p>Request expired</p><p class="fade">Fades in</p><p id="status">loading</p>' +
     '<script>fetch("/api/status").then((r) => r.json()).then((j) => (document.getElementById("status").textContent = j.text));</script>',
@@ -546,9 +574,18 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   assert(!(run.stdout + run.stderr).includes(FIXTURE_EMAIL), "browser: no env value in the helper's output");
 
   assert(
-    /a--dark--320\.png\s+captured · 4 words/.test(run.stdout) && /b--light--390\.png\s+captured · 7 words/.test(run.stdout),
+    /a--dark--320\.png\s+captured · 5 words/.test(run.stdout) && /b--light--390\.png\s+captured · 7 words/.test(run.stdout),
     "words: each cell's visible words, less its mockup's exempt strings"
   );
+  const report = fs.readFileSync(path.join(dir, "capture-report.json"), "utf8");
+  const parsed = JSON.parse(report) as CaptureReport;
+  assert(
+    parsed.cells.length === 8 && parsed.mockups.length === 2 && /Chrome\//.test(parsed.chrome) && parsed.elapsedMs > 0,
+    "report: capture-report.json lists every cell and mockup, Chrome's version and the elapsed time"
+  );
+  const aText = parsed.cells.find((c) => c.file === "a--light--390.png")!.text ?? "";
+  assert(aText.includes("Welcome back") && aText.includes(REDACTED), "report: each cell's page text, with the env value scrubbed");
+  assert(!report.includes(FIXTURE_EMAIL) && !(run.stdout + run.stderr).includes(FIXTURE_EMAIL), "report: no env value in stdout, stderr or the report");
   const m1 = pngSize(path.join(dir, "mockup--1.png"));
   const m2 = pngSize(path.join(dir, "mockup--2.png"));
   assert(m1.width === 390 && m1.height === 600 && m2.width === 390 && m2.height === 500, "mockups: each named screen is clipped to its section");
@@ -625,6 +662,7 @@ async function main(): Promise<void> {
   mockCases();
   mockupCases();
   wordCases();
+  reportCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }
