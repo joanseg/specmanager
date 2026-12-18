@@ -11,7 +11,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { initProject, createFeature, createDocument, createTask, setPhaseMeta, readTasksMeta, getSpecSlice, resolveArchitectureRefs, matchHeadingsByPhaseName, matchPhaseHeading, indexHeadings, indexDesignScreens, syncDesignMd, } from "./core/index.js";
+import { initProject, createFeature, createDocument, createTask, setPhaseMeta, readTasksMeta, getSpecSlice, resolveArchitectureRefs, matchHeadingsByPhaseName, matchPhaseHeading, indexHeadings, indexDesignScreens, syncDesignMd, recordUiEvidence, writeDocument, } from "./core/index.js";
 import { readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 function assert(cond, msg) {
     if (!cond)
@@ -393,8 +393,73 @@ async function main() {
     assert(beforeRefresh.length > STYLE_START.length && styleBlock(afterRefresh) === beforeRefresh, "the style block survives sync_design_md refresh untouched");
     const prefs = await readStylePrefs(root);
     assert(prefs.wordBudget === 25 && prefs.budgetSource === "design-md" && Array.isArray(prefs.references) && prefs.references.length === 2, "style prefs read back the same after a refresh");
+    await previousCases();
     console.log("\nAll R6 spec-slice assertions passed.");
     console.log(`Inspect the tmp project at: ${root}`);
+}
+const CARRY_PLAN = [
+    "# Plan",
+    "",
+    "## Phase ui",
+    "",
+    "**UI check:** web — npm run dev",
+    "- **States:** `ready` (mockup 1)",
+    "- **Themes:** light",
+    "- **Widths:** 390",
+    "",
+    "## Phase legacy",
+    "",
+    "**UI check:** web — open the app and drive the happy path",
+    "",
+].join("\n");
+/** evidence.previous and evidence.capture (R9, R12, R22). */
+async function previousCases() {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-specslice-previous-"));
+    await initProject(root);
+    const f = await createFeature("Previous run", root);
+    await createDocument({ featureId: f.id, stage: "plan", title: "Plan", body: CARRY_PLAN }, root);
+    const design = await createDocument({ featureId: f.id, stage: "design", title: "Design", body: MOCKUPS }, root);
+    for (const phase of ["ui", "legacy"])
+        await createTask({ featureId: f.id, title: `${phase} work`, phase, complexity: 1 }, root);
+    const record = async (issues = []) => {
+        const { evidence } = (await getSpecSlice(f.id, "ui", root));
+        const { run, dir } = evidence;
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, "ready--light--390.png"), "png");
+        const cell = {
+            state: "ready", theme: "light", width: "390", screenshot: "ready--light--390.png", mockupScreen: 1,
+            reached: { how: "real", detail: "opened it" }, uncaptured: null, issues, look: "sheet",
+        };
+        const manifest = {
+            featureId: f.id, phase: "ui", run, createdAt: "2026-12-18T00:00:00.000Z", verdict: "pass",
+            platform: "web", tools: "capture helper", mockups: [], cells: [cell],
+        };
+        await recordUiEvidence({ featureId: f.id, phase: "ui", run, manifest }, root);
+        return run;
+    };
+    const first = (await getSpecSlice(f.id, "ui", root)).evidence;
+    assert(first.previous === null, "a first review has evidence.previous: null");
+    const script = first.capture.script;
+    assert(script.endsWith(path.join("server", "dist", "capture.js")) && path.isAbsolute(script) && (await fs.stat(script)).isFile(), "evidence.capture.script is the absolute server/dist/capture.js and exists");
+    assert(first.capture.node === process.execPath, "evidence.capture.node is this Node");
+    await record();
+    const second = (await getSpecSlice(f.id, "ui", root)).evidence;
+    assert(second.run === "r2" && second.previous?.run === "r1" && second.previous.dir.endsWith(path.join("ui", "r1")), "after a record the slice names r1 as the previous run");
+    assert(second.previous.carry === true && second.previous.reason === null, "with nothing changed, carry is allowed");
+    // A crashed r2 (no manifest) is skipped: previous stays r1, next is r3.
+    await fs.mkdir(second.dir, { recursive: true });
+    const crashed = (await getSpecSlice(f.id, "ui", root)).evidence;
+    assert(crashed.run === "r3" && crashed.previous?.run === "r1", "a crashed run is skipped as previous");
+    await fs.rm(second.dir, { recursive: true });
+    const legacy = (await getSpecSlice(f.id, "legacy", root)).evidence;
+    assert(legacy.previous === null && legacy.capture.script === script, "a legacy one-line check gets previous: null and still the capture command");
+    await writeDocument({ id: design.frontmatter.id, body: MOCKUPS.replace("Link expired", "Link gone") }, root);
+    const changed = (await getSpecSlice(f.id, "ui", root)).evidence;
+    assert(changed.previous?.run === "r1" && changed.previous.carry === false && /mockups changed/.test(changed.previous.reason ?? ""), `after the mockups change, carry is false with a reason (${changed.previous?.reason})`);
+    await record([{ severity: "low", kind: "spec-conflict", text: "mockup vs R2" }]);
+    const conflict = (await getSpecSlice(f.id, "ui", root)).evidence;
+    assert(conflict.previous?.run === "r2" && conflict.previous.carry === false && /spec-conflict/.test(conflict.previous.reason ?? ""), `after a spec-conflict, carry is false with a reason (${conflict.previous?.reason})`);
+    await fs.rm(root, { recursive: true, force: true });
 }
 main().catch((err) => {
     console.error(err);

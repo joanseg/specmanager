@@ -9,6 +9,7 @@ import { evidenceDir, projectRoot } from "./paths.js";
 import { findFeatureById } from "./features.js";
 import { listPhases } from "./phases.js";
 import { UiEvidenceManifestSchema } from "./types.js";
+import { carryProblems, evidenceReferences, fillCarried, lookProblems, previousRun } from "./evidence-carry.js";
 export const RUN_RE = /^r([1-9]\d*)$/;
 export const PNG_RE = /^[a-z0-9][a-z0-9._-]*\.png$/;
 const HEADER_RE = /^\s*(?:[-*]\s+)?\*\*UI check:\*\*\s*(.*)$/i;
@@ -21,8 +22,9 @@ function list(text) {
         .filter(Boolean);
 }
 /**
- * Parse one `States` item: `` `id` (mockup N; how to reach it) ``.
- * The `mockup N` part sets `mockupScreen`; the rest of the parenthetical is `reach`.
+ * Parse one `States` item: `` `id` (mockup N; how to reach it; zoom) ``.
+ * The `mockup N` part sets `mockupScreen`; a part equal to `zoom` (any case)
+ * sets `zoom` (R17); the rest of the parenthetical is `reach`.
  */
 function parseState(item) {
     const text = item.trim();
@@ -38,12 +40,15 @@ function parseState(item) {
     if (!id)
         return null;
     let mockupScreen = null;
+    let zoom = false;
     const reachParts = [];
     for (const part of paren ? paren[1].split(";") : []) {
         const p = part.trim();
         const m = mockupScreen === null ? p.match(/^mockup\s+(\d+)\b/i) : null;
         if (m)
             mockupScreen = Number(m[1]);
+        else if (p.toLowerCase() === "zoom")
+            zoom = true;
         else if (p)
             reachParts.push(p);
     }
@@ -52,6 +57,7 @@ function parseState(item) {
         label: idMatch && outside ? outside : id,
         mockupScreen,
         reach: reachParts.length ? reachParts.join("; ") : null,
+        zoom,
     };
 }
 /**
@@ -198,9 +204,14 @@ export const MANIFEST_FILE = "manifest.json";
 /**
  * Persist a reviewer manifest as `<run>/manifest.json` and hold it to the
  * phase's parsed UI check. The only writer of `manifest.json` (R9).
+ *
+ * In order (R13): find the previous recorded run; fill each carried stub from
+ * it (`fillCarried`); validate; refuse bad carries (`carryProblems`) and bad
+ * looks (`lookProblems`), listing every problem; stamp `references`; write.
  * Throws on an unknown feature or phase, a malformed run name, a manifest
- * naming another feature/phase/run, or anything `validateManifest` refuses.
- * A phase with no UI check block is held to the legacy rule (no expected cells).
+ * naming another feature/phase/run, or any refusal. A phase with no UI check
+ * block is held to the legacy rule (no expected cells, no look rule).
+ * Returns coverage plus `carried`, the number of carried cells.
  */
 export async function recordUiEvidence(input, root = projectRoot()) {
     const { featureId, phase, run } = input;
@@ -213,20 +224,27 @@ export async function recordUiEvidence(input, root = projectRoot()) {
     if (!RUN_RE.test(run))
         throw new Error(`Invalid run "${run}" — expected r<n>`);
     const runDir = path.join(evidenceDir(feature.slug, phase, root), run);
-    const m = validateManifest(input.manifest, runDir);
+    const prev = await previousRun(feature.slug, phase, run, root);
+    const m = validateManifest(fillCarried(input.manifest, prev?.manifest ?? null), runDir);
     if (m.featureId !== featureId || m.phase !== phase) {
         throw new Error(`Invalid UI evidence manifest: names ${m.featureId}/${m.phase}, expected ${featureId}/${phase}`);
     }
-    await fs.mkdir(runDir, { recursive: true });
-    const file = path.join(runDir, MANIFEST_FILE);
-    await fs.writeFile(file, JSON.stringify(m, null, 2) + "\n", "utf8");
     const check = parseUiCheck(slice.planSection) ?? {
         platform: m.platform,
         launch: "",
         matrix: null,
         cells: [],
     };
-    return { path: file, ...coverage(check, m) };
+    const references = await evidenceReferences(featureId, phase, root);
+    const problems = [...carryProblems(m, prev, runDir, references), ...lookProblems(check, m)];
+    if (problems.length)
+        throw new Error(`Invalid UI evidence manifest: ${problems.join("; ")}`);
+    const stamped = { ...m, references };
+    await fs.mkdir(runDir, { recursive: true });
+    const file = path.join(runDir, MANIFEST_FILE);
+    await fs.writeFile(file, JSON.stringify(stamped, null, 2) + "\n", "utf8");
+    const carried = stamped.cells.filter((c) => c.carriedFrom !== undefined).length;
+    return { path: file, carried, ...coverage(check, stamped) };
 }
 /** A run folder's manifest, or null when absent or invalid. */
 export async function readManifest(runDir) {

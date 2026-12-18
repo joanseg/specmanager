@@ -2,7 +2,7 @@
 // Evidence view, served on 127.0.0.1:4399 for the reviewer's UI check.
 //
 // Phases: spike (no UI check) · copy (UI check, no runs) · redesign (r1 fail →
-// r2 pass, 10 states) · sheet (r1 fail → r2 fail, high/medium/low, fixed since) ·
+// r2 pass, 10 states; r2 a re-review carrying its unchanged clean cells) · sheet (r1 fail → r2 fail, high/medium/low, fixed since) ·
 // auto-pay (needs you: uncaptured cells + a spec conflict) · broken (one PNG
 // deleted after recording) · legacy (one-line UI check). Prints every deep link,
 // plus an unknown-phase one. A second feature seeds every polish-list state
@@ -14,7 +14,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { initProject, createFeature, createDocument, createTask, updateTask, nextEvidenceRun, recordUiEvidence, parseUiCheck, setPhaseMeta, featureDir, validateSuggestions, PolishFileSchema, POLISH_FILE, } from "./core/index.js";
+import { initProject, createFeature, createDocument, createTask, updateTask, nextEvidenceRun, recordUiEvidence, parseUiCheck, setPhaseMeta, featureDir, validateSuggestions, PolishFileSchema, POLISH_FILE, findFeatureById, previousRun, fileSha256, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 const PORT = 4399;
 const SKIP = "spike";
@@ -168,6 +168,7 @@ async function recordRun(opts) {
                         : { how: "real", detail: "opened the page in the fixture app" }),
             uncaptured: o.uncaptured ?? null,
             issues: o.issues ?? [],
+            ...(o.uncaptured ? {} : { look: "full" }),
         });
     }
     const mockups = [];
@@ -178,6 +179,7 @@ async function recordRun(opts) {
         await fs.writeFile(path.join(dir, image), png(390, 844, [255, 255, 255], HUES[(s.mockupScreen - 1) % HUES.length]));
         mockups.push({ screen: s.mockupScreen, title: titles[s.mockupScreen] ?? `Screen ${s.mockupScreen}`, image });
     }
+    const carried = opts.carry ? await carryStubs(opts.featureId, opts.phase, run, dir, cells) : cells;
     const manifest = {
         featureId: opts.featureId,
         phase: opts.phase,
@@ -187,10 +189,35 @@ async function recordRun(opts) {
         platform: "web",
         tools: "chrome-devtools",
         mockups,
-        cells,
+        cells: carried,
     };
-    await recordUiEvidence({ featureId: opts.featureId, phase: opts.phase, run, manifest });
+    const recorded = await recordUiEvidence({ featureId: opts.featureId, phase: opts.phase, run, manifest });
+    const stubs = carried.filter((c) => c.carriedFrom !== undefined).length;
+    if (opts.carry && (stubs === 0 || recorded.carried !== stubs)) {
+        throw new Error(`${opts.phase} ${run}: expected carried cells, recorded ${recorded.carried} of ${stubs}`);
+    }
     return dir;
+}
+/**
+ * Turn each cell that a re-review may carry into a stub `{ …, carriedFrom }`:
+ * same PNG bytes as the previous run, an earlier result with no high or medium
+ * mismatch or spec-conflict, and the same result now — so core's filled cell
+ * equals the full one and the board draws the run exactly as before.
+ */
+async function carryStubs(featureId, phase, run, dir, cells) {
+    const feature = (await findFeatureById(featureId));
+    const prev = (await previousRun(feature.slug, phase, run));
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    return cells.map((c) => {
+        const before = prev.manifest.cells.find((p) => p.state === c.state && p.theme === c.theme && p.width === c.width);
+        const clean = before?.issues.every((i) => i.kind !== "spec-conflict" && (i.kind !== "mismatch" || i.severity === "low"));
+        const bytes = before?.screenshot && c.screenshot && fileSha256(path.join(prev.dir, before.screenshot)) === fileSha256(path.join(dir, c.screenshot));
+        const result = before && same(before.issues, c.issues) && same(before.reached, c.reached) && before.mockupScreen === c.mockupScreen;
+        if (!before || !clean || !bytes || !result)
+            return c;
+        const { look: _look, ...stub } = c;
+        return { ...stub, carriedFrom: before.carriedFrom ?? prev.run };
+    });
 }
 // ── seed ──────────────────────────────────────────────────────────────────────
 async function seedTasks(featureId) {
@@ -228,7 +255,8 @@ async function seedRuns(featureId) {
     const r2 = {};
     on(r2, ["ready/light/390", "ready/dark/390"], low("Back link feels heavy for a dead end. Taste, no mockup to cite."));
     on(r2, ["paid/light/390"], low("Tick animation could be shorter."));
-    await recordRun({ featureId, phase: "redesign", verdict: "pass", createdAt: "2026-11-30T16:20:00.000Z", overrides: r2 });
+    // r2 is a re-review: unchanged, clean cells are carried from r1; the rest say how they were looked at.
+    await recordRun({ featureId, phase: "redesign", verdict: "pass", createdAt: "2026-11-30T16:20:00.000Z", overrides: r2, carry: true });
     // sheet: r1 fails with 7 blocking issues; r2 still fails with 2 high, 2 medium, 3 low.
     const expiredHigh = high("Old-design error box replaces the expired message in dark theme; mockup 4 shows the plain line under the amount.");
     const clipHigh = high("Amount clips at the right edge; nothing may overflow at the narrowest width.");

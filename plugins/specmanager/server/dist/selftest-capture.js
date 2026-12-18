@@ -509,6 +509,15 @@ function isolationCases() {
     const banned = packages.filter((p) => /^(ws|fastify|@fastify\/|@modelcontextprotocol\/)/.test(p));
     assert(files.length > 10 && banned.length === 0, `isolation: the helper never imports ws, Fastify or the MCP SDK (packages: ${packages.join(", ") || "none"})`);
 }
+// Disclosure (R21): the plugin README names the browser launch.
+function readmeCases() {
+    const readme = fs.readFileSync(path.resolve(DIST, "..", "..", "README.md"), "utf8");
+    const bullet = readme.split("\n").find((l) => l.startsWith("- **May start a headless Chrome during a UI review.**")) ?? "";
+    for (const fact of ["`server/dist/capture.js`", "temporary profile", "downloads no browser", "listens on no port", "mockups file", "run folder"]) {
+        assert(bullet.includes(fact), `readme: the headless-Chrome bullet says ${fact}`);
+    }
+    assert(readme.includes("the pages the capture helper opens during a UI review"), "readme: the network sentence names the capture helper's pages");
+}
 // ---------------------------------------------------------------------------
 // Browser cases: an in-process fixture app on 127.0.0.1 and the real command.
 /** The fixture app's pages: light and dark by `prefers-color-scheme`. */
@@ -836,6 +845,7 @@ async function main() {
     compareCases();
     sheetCases();
     isolationCases();
+    readmeCases();
     await browserCases();
     console.log("\nAll capture assertions passed.");
 }

@@ -42,6 +42,8 @@
 // project-lesson snippet parity (3 carriers) and INV-99a…g, INV-100a/b,
 // INV-101a…c, INV-102a…c and INV-103a…r for the split lessons (tagged build
 // log, Project/SpecManager lessons, get_lessons, upstream step 8.3b).
+// Part O's INV-122… rows pin the reviewer optimisation: the capture helper as
+// the web route, sheets first, zoom triggers, carried cells and fallbacks.
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
@@ -714,11 +716,11 @@ const INVARIANTS = [
     },
     {
         id: "INV-49a",
-        what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path",
-        pattern: /reach it, then screenshot every theme × width/g,
+        what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path — on web through the helper, on native by hand (re-pinned for reviewer optimisation R3)",
+        pattern: /reach(?:es)? each state, then (?:captures|screenshot) every theme × width/g,
         files: ["agents/reviewer.md"],
-        min: 1,
-        max: 1,
+        min: 2,
+        max: 2,
     },
     {
         id: "INV-49e",
@@ -1928,8 +1930,8 @@ const INVARIANTS = [
     },
     {
         id: "INV-93d",
-        what: "reviewer on web: read visible text through the browser and count exactly; any overage is graded (R4)",
-        pattern: "On web, read the page's visible text through the browser tool and count exactly; any count over budget is graded.",
+        what: "reviewer on web: the count comes from the helper's table; any overage is graded (R4, re-pinned for reviewer optimisation)",
+        pattern: "On web, take each cell's count from the helper's table, which counts the page's visible text less the mockup's `exempt` strings; any count over budget is graded.",
         files: ["agents/reviewer.md"],
         min: 1,
         max: 1,
@@ -2457,6 +2459,71 @@ const INVARIANTS = [
         ["the digest reads no web tool and no connector (R31)", "it calls no web tool and no connector"],
         ["the digest window starts at the newest digest, else the audit (R31)", "The start is the `createdAt` of the newest doc of kind `digest`"],
         ["the digest invents no number (R31)", "Never estimate a number the files do not hold."],
+    ]),
+    // ---- Part O — INV-122…: reviewer optimisation (capture helper, sheets, carry) ----
+    ...polishRows("INV-122", "agents/reviewer.md", [
+        ["on web the capture helper is the route (R3)", "On web the capture helper is the route:"],
+        ["the one helper command, from the slice's `evidence.capture` (R2, R3)", '`"<evidence.capture.node>" "<evidence.capture.script>" "<evidence.dir>/capture-list.json"`'],
+        ["`--previous` only when the slice allows carrying (R9, R12)", 'adding `--previous "<evidence.previous.dir>"` only when `evidence.previous.carry` is true'],
+        ["the helper writes only PNGs and its report into the run folder (R2, R6)", "The capture helper you run writes PNGs and `capture-report.json` there too."],
+        ["browser calls one at a time only for a `byHand` state or after exit code 3 (R3, R5)", "Driving the browser one call at a time is allowed only for a `byHand` state or after exit code 3"],
+        ["every review is a fresh run that retakes every screenshot (R8)", "Every review is a fresh run and retakes every screenshot;"],
+        ["a re-review looks only at changed, new, recheck or failed cells (R10)", "on a re-review you look only at the cells the helper reports as changed, new, recheck or failed"],
+    ]),
+    ...polishRows("INV-123", "agents/reviewer.md", [
+        ["the helper captures the mockups; the reviewer no longer opens them (R4)", "You no longer open the mockup HTML in a browser, except after exit code 3 (4.7)."],
+        ["read each state's sheet first (R15)", "**Compare, sheet first.** Read each state's sheet first"],
+        ["zoom trigger 1: something looks off on the sheet (R16)", "Open a cell's full-size PNG only when something looks off on the sheet"],
+        ["zoom trigger 2: the plan flags the state `zoom` (R16, R17)", "when its state has `zoom` in `uiCheck.matrix.states`"],
+        ["zoom trigger 3: a sheet scale under the probed minimum, 0.75 (R16)", "when the table reports a sheet scale under 0.75"],
+        ["issues stay per cell, never per sheet (R15)", "issues stay per cell, never per sheet"],
+        ["every looked-at cell records `look`, `full` on a zoom state (R16, R19)", "Every cell you looked at records `look`: `\"sheet\"` when the sheet sufficed, `\"full\"` when you opened its PNG — always `\"full\"` on a `zoom` state"],
+        ["the browser count is the exit-3 fallback only (R4, R5)", "After exit code 3, read the page's visible text through the browser tool and count exactly."],
+    ]),
+    ...polishRows("INV-124", "agents/reviewer.md", [
+        ["the helper is never the check (R19)", "The helper only takes pictures. A `pass` needs every cell looked at by you, on a sheet or full size, or carried from a look in an earlier run."],
+        ["an `unchanged` cell may be returned as a carried stub (R11)", 'may be returned as a stub `{ "state", "theme", "width", "screenshot", "carriedFrom" }`'],
+        ["`carriedFrom` names the run of the last look, so a cell carried twice keeps the first run (R11)", "`carriedFrom` is the run of the last look: the previous manifest's cell's own `carriedFrom` when it has one"],
+        ["never carry when there is no previous run or carry is off (R12)", "Never carry when `evidence.previous` is null or its `carry` is false; then look at every cell."],
+        ["a cell has `look` or `carriedFrom`, never both (R16, R19)", "A cell has `look` or `carriedFrom`, never both."],
+        ["the manifest example shows `look` on a looked-at cell (R16)", '"mockupScreen": 1, "look": "sheet",'],
+        ["the manifest example shows a carried stub (R11)", '"screenshot": "<state>--<theme>--<width>.png", "carriedFrom": "r1"'],
+    ]),
+    ...polishRows("INV-125", "agents/reviewer.md", [
+        ["fallback 1: the helper comes first (R5)", "**Fallbacks, in order.** First the helper."],
+        ["fallback 2: a `byHand` state by the session's tools, then `--assemble` (R5)", "then run the command again with `--assemble` (and the same `--previous`)"],
+        ["fallback 3: after exit code 3, the whole matrix through the session's browser tools, named in `tools` (R5)", "After exit code 3, or when the shell command is denied, capture the whole matrix and the mockups through the session's browser tools, say so in `tools`"],
+        ["fallback 4: with neither, the cells are uncaptured (R5)", "With neither, the cells are uncaptured."],
+        ["on web the env file goes to the helper by path (R6)", "On web, pass the env file by path as the list's `envFile`"],
+        ["on web the reviewer never reads the env file (R6)", "never `Read` it, since the helper reads it and scrubs its values from its output"],
+        ["env values never appear in reasons, the list or a command (R6)", "Never repeat its values in `reasons`, the list or a command."],
+    ]),
+    ...polishRows("INV-126", "agents/reviewer.md", [
+        ["iOS pins the status bar with the probed override (R7, PRD Q5)", "`xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4`"],
+        ["iOS clears the status bar after capture (R7)", "`xcrun simctl status_bar booted clear`"],
+        ["Android enters demo mode (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command enter`"],
+        ["Android pins the clock to 09:41 — the clock only (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941` (the clock only; notification icons stay live)"],
+        ["Android leaves demo mode after capture (R7)", "`adb shell am broadcast -a com.android.systemui.demo -e command exit`"],
+        ["native pins before the first screenshot and clears after the last (R7)", "Pin the status bar before the first screenshot and clear it after the last."],
+        ["native PNGs go through the helper with `--assemble` (R7)", "then run the helper command of 4.3 with `--assemble`"],
+        ["a native re-review adds `--previous` only when carry is on (R7, R12)", 'adding `--previous "<evidence.previous.dir>"` on a re-review when `evidence.previous.carry` is true'],
+    ]),
+    ...polishRows("INV-127", "commands/specmanager-build.md", [
+        ["the slice's `evidence` names the run folder, the previous run and the capture command (R2, R9)", "`evidence`: this review's run folder, the previous recorded run to compare with, and the capture command"],
+        ["every re-review gets a fresh run that names the previous one (R8, R12)", "Call it again before every re-review, so each review gets a fresh run and names the previous one."],
+        ["`record_ui_evidence` returns `carried` (R13)", "`{ path, complete, missingCells, uncaptured, blocking, conflicts, carried }`"],
+        ["a refused carry or a missing `look` follows the one-retry rule (R13, R19)", "a carried cell core refuses, a looked-at cell with no `look`), re-dispatch"],
+        ["the report counts the cells looked at and carried (R11)", "say how many cells the reviewer looked at (cells with `look`) and how many it carried (`carried`)"],
+    ]),
+    ...polishRows("INV-128", "agents/planner.md", [
+        ["the planner flags `; zoom` on states with text or figures read exactly (R17)", "Add `; zoom` when the screen carries small text or figures that must be read exactly, such as amounts, fees, legal lines or dense tables; leave it off otherwise."],
+        ["the UI check example shows the `zoom` flag inside the parentheses (R17)", "`ready` (mockup 1; zoom)"],
+    ]),
+    ...polishRows("INV-129", "agents/walkthrough-writer.md", [
+        ["`## UI evidence` names, per run, how many cells were carried and from which run (R11)", "When cells carry `carriedFrom`, say how many were carried and from which run"],
+    ]),
+    ...polishRows("INV-130", "commands/specmanager-init.md", [
+        ["init's playwright row is the reviewer's web fallback, not its route (R5)", "| reviewer UI check (web), as the fallback | browser MCP tools for a state the capture helper cannot reach, or a machine with no Chrome |"],
     ]),
 ];
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,

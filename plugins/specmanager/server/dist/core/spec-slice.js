@@ -5,7 +5,10 @@
 // from here rather than keeping a second copy — one parser, one place, so a fix
 // to the heading grammar can never apply to only half the callers.
 import fs from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { designMdPath, projectRoot } from "./paths.js";
+import { findFeatureById } from "./features.js";
+import { carryBlock, evidenceReferences, previousRun } from "./evidence-carry.js";
 import { listPhases } from "./phases.js";
 import { listTasks, readTasksMeta } from "./tasks.js";
 import { listDocuments } from "./documents.js";
@@ -135,7 +138,7 @@ export function matchHeadingsByPhaseName(markdown, phase) {
  * `matchPhaseHeading` — the shared parser, not a second copy — and compared
  * case-insensitively, so it tolerates the `— <theme>` suffix. No match ⇒ null.
  */
-function planSectionFor(planBody, phase) {
+export function planSectionFor(planBody, phase) {
     const lines = planBody.split("\n");
     const key = phase.toLowerCase();
     let start = -1;
@@ -157,6 +160,8 @@ function planSectionFor(planBody, phase) {
         return null;
     return lines.slice(start, end).join("\n").trimEnd();
 }
+/** The capture helper this server ships: `dist/capture.js` beside `dist/core/`. */
+export const CAPTURE_SCRIPT = fileURLToPath(new URL("../capture.js", import.meta.url));
 export const SCREEN_RE = /<section\b[^>]*\bclass\s*=\s*["'][^"']*\bsm-screen\b[^"']*["'][^>]*>/gi;
 // An `sm-note` section, but never the trailing `sm-open-questions` note.
 const NOTE_RE = /<section\b[^>]*\bclass\s*=\s*["'](?![^"']*\bsm-open-questions\b)[^"']*\bsm-note\b[^"']*["'][^>]*>/i;
@@ -214,11 +219,25 @@ async function designFor(uiCheck, featureId, root) {
 async function exists(p) {
     return fs.access(p).then(() => true, () => false);
 }
-/** The next evidence run, or null when there is no UI check (or the feature is unknown). */
+/**
+ * The next evidence run with the previous recorded run and the capture
+ * command, or null when there is no UI check (or the feature is unknown).
+ * A legacy one-line check never names a previous run.
+ */
 async function evidenceFor(uiCheck, featureId, phase, root) {
     if (uiCheck === null)
         return null;
-    return nextEvidenceRun(featureId, phase, root).catch(() => null);
+    const next = await nextEvidenceRun(featureId, phase, root).catch(() => null);
+    const feature = await findFeatureById(featureId, root);
+    if (!next || !feature)
+        return null;
+    const prev = uiCheck.matrix === null ? null : await previousRun(feature.slug, phase, next.run, root);
+    const reason = prev ? carryBlock(prev.manifest, await evidenceReferences(featureId, phase, root), uiCheck.platform) : null;
+    return {
+        ...next,
+        previous: prev ? { run: prev.run, dir: prev.dir, carry: reason === null, reason } : null,
+        capture: { node: process.execPath, script: CAPTURE_SCRIPT },
+    };
 }
 /**
  * Assemble the reviewer's spec slice for one phase: its plan.md section, its

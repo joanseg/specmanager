@@ -38,6 +38,5 @@ export function cellStatus(name, runDir, prevDir, prevCell) {
 }
 /** The run in which a previous cell was last looked at: its `carriedFrom`, else that run. */
 export function lastLooked(prevCell, prevRun) {
-    const carried = prevCell.carriedFrom;
-    return carried ?? prevRun;
+    return prevCell.carriedFrom ?? prevRun;
 }
