@@ -21,6 +21,7 @@ import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
 import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.js";
 import { describeStep } from "./capture/steps.js";
 import { mockResponse, patternRegExp } from "./capture/mock.js";
+import { namedScreens, stripFrontmatter } from "./capture/mockups.js";
 import { parseCaptureArgs } from "./capture/args.js";
 import { viewportHeight, webListProblems } from "./capture/run.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
@@ -292,6 +293,14 @@ function mockCases(): void {
   assert(t.responseHeaders[0]!.value === "text/html" && Buffer.from(t.body, "base64").toString() === "<p>x</p>", "mock: body with its own type");
 }
 
+function mockupCases(): void {
+  const doc = "---\nid: d\ntitle: 'x --- y'\n---\n<!doctype html><p>---</p>";
+  assert(stripFrontmatter(doc) === "<!doctype html><p>---</p>", "mockups: stripFrontmatter drops the YAML block only");
+  assert(stripFrontmatter("<!doctype html>") === "<!doctype html>", "mockups: a file with no frontmatter is unchanged");
+  const list = parseCaptureList({ baseUrl: "http://127.0.0.1:1", themes: ["light"], widths: ["390"], states: [{ id: "a", mockup: 4 }, { id: "b", mockup: 1 }, { id: "c", mockup: 4 }, { id: "d" }] });
+  assert(namedScreens(list).join() === "1,4", "mockups: namedScreens is ascending, each once");
+}
+
 function argsCases(): void {
   const a = parseCaptureArgs(["/r/capture-list.json"]);
   assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
@@ -412,11 +421,30 @@ function writeEnv(work: string): string {
   return file;
 }
 
-/** The fixture's 2 states × 2 themes × 2 widths list: sign-in from the env file, one mocked route. */
-function matrixList(baseUrl: string, envFile = ""): Record<string, unknown> {
+/** A Design doc file: YAML frontmatter, then three `sm-screen` sections of known sizes. */
+function writeMockups(work: string): string {
+  const file = path.join(work, "mockups.html");
+  const screen = (w: number, h: number, text: string) =>
+    `<section class="sm-screen" style="width:${w}px;height:${h}px;margin:20px;background:#eef"><h1>${text}</h1></section>`;
+  fs.writeFileSync(
+    file,
+    `---\nid: design-fixture-001\nstage: design\ntitle: Fixture mockups\n---\n<!doctype html><html><head><meta charset="utf-8">` +
+      `<style>body{margin:0;font:16px sans-serif}</style></head><body>` +
+      screen(390, 600, "Ready to pay") +
+      `<section class="sm-note"><h2>Ready</h2></section>` +
+      screen(390, 500, "Request expired") +
+      screen(320, 400, "Unused") +
+      `</body></html>`
+  );
+  return file;
+}
+
+/** The fixture's 2 states × 2 themes × 2 widths list: sign-in from the env file, one mocked route, mockups 1 and 2. */
+function matrixList(baseUrl: string, envFile = "", mockupsFile = ""): Record<string, unknown> {
   return {
     baseUrl,
     ...(envFile ? { envFile } : {}),
+    ...(mockupsFile ? { mockups: { file: mockupsFile } } : {}),
     themes: ["light", "dark"],
     widths: ["390", "320"],
     signIn: envFile ? [{ goto: "/login" }, { fill: "#email", env: "EMAIL" }, { click: "text=Continue" }, { waitFor: "text=Signed in" }] : [],
@@ -434,6 +462,7 @@ function matrixList(baseUrl: string, envFile = ""): Record<string, unknown> {
 
 async function optionCases(work: string, baseUrl: string, hits: Map<string, number>): Promise<void> {
   const dir = path.join(work, "options");
+  const before = { fresh: hits.get("/fresh") ?? 0, tall: hits.get("/tall") ?? 0 };
   const run = await runCapture(
     writeList(dir, {
       baseUrl,
@@ -453,7 +482,7 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
     !fs.readdirSync(dir).some((f) => f.startsWith("hand--")) && /hand--dark--320\.png\s+by hand/.test(run.stdout) && /, 4 by hand/.test(run.stdout),
     "browser: a byHand state is skipped and reported by hand"
   );
-  assert(hits.get("/fresh") === 4 && hits.get("/tall") === 1, "browser: fresh reaches the state again for every cell; the default reaches it once");
+  assert(hits.get("/fresh")! - before.fresh === 4 && hits.get("/tall")! - before.tall === 1, "browser: fresh reaches the state again for every cell; the default reaches it once");
 }
 
 async function limitCases(work: string, baseUrl: string): Promise<void> {
@@ -489,7 +518,8 @@ async function limitCases(work: string, baseUrl: string): Promise<void> {
 async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const dir = path.join(work, "r1");
   const envFile = writeEnv(work);
-  const run = await runCapture(writeList(dir, matrixList(baseUrl, envFile)));
+  const mockupsFile = writeMockups(work);
+  const run = await runCapture(writeList(dir, matrixList(baseUrl, envFile, mockupsFile)));
   assert(run.code === 0, `browser: one command captures the matrix, exit 0${run.code === 0 ? "" : ` (got ${run.code}: ${run.stderr.trim()})`}`);
   const files = ["a", "b"].flatMap((s) => ["light", "dark"].flatMap((t) => ["390", "320"].map((w) => `${s}--${t}--${w}.png`)));
   assert(files.every((f) => fs.existsSync(path.join(dir, f))), "browser: 2 states × 2 themes × 2 widths = 8 PNGs");
@@ -503,15 +533,20 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const light = fs.readFileSync(path.join(dir, "a--light--390.png"));
   const dark = fs.readFileSync(path.join(dir, "a--dark--390.png"));
   assert(!light.equals(dark), "browser: light and dark differ (prefers-color-scheme emulated)");
-  assert(/8 captured \(0 unstable\), 0 failed · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
+  assert(/8 captured \(0 unstable\), 0 failed, 2 mockups \(0 failed\) · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
   assert(run.stdout.includes("fill #email ← env EMAIL") && run.stdout.includes("waitFor text=Welcome back"), "browser: signs in once with a fill from the env file");
   assert(run.stdout.includes("waitFor text=mocked"), "browser: a mocked route answers the page");
   assert(!(run.stdout + run.stderr).includes(FIXTURE_EMAIL), "browser: no env value in the helper's output");
 
+  const m1 = pngSize(path.join(dir, "mockup--1.png"));
+  const m2 = pngSize(path.join(dir, "mockup--2.png"));
+  assert(m1.width === 390 && m1.height === 600 && m2.width === 390 && m2.height === 500, "mockups: each named screen is clipped to its section");
+  assert(!fs.existsSync(path.join(dir, "mockup--3.png")), "mockups: a screen no state names is not captured");
+
   const dir2 = path.join(work, "r2");
-  const second = await runCapture(writeList(dir2, matrixList(baseUrl, envFile)));
+  const second = await runCapture(writeList(dir2, matrixList(baseUrl, envFile, mockupsFile)));
   assert(
-    second.code === 0 && files.every((f) => fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(dir2, f)))),
+    second.code === 0 && [...files, "mockup--1.png", "mockup--2.png"].every((f) => fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(dir2, f)))),
     "browser: two runs write the same bytes (endless spinner, finite fade, focused input)"
   );
   const tick = await runCapture(
@@ -524,6 +559,13 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   fs.writeFileSync(path.join(dir, "manifest.json"), "{}");
   const refused = await runCapture(path.join(dir, "capture-list.json"));
   assert(refused.code === 2 && refused.stderr.includes("already holds manifest.json"), "browser: a recorded run folder is refused, exit 2");
+
+  const noFile = await runCapture(writeList(path.join(work, "nofile"), matrixList(baseUrl, "", path.join(work, "missing.html"))));
+  assert(noFile.code === 2 && noFile.stderr.includes("cannot read the mockups file"), "mockups: an unreadable Design doc file exits 2");
+  const nine = await runCapture(
+    writeList(path.join(work, "nine"), { ...matrixList(baseUrl, "", mockupsFile), themes: ["light"], widths: ["390"], states: [{ id: "x", mockup: 9, steps: [{ goto: "/fresh" }] }] })
+  );
+  assert(nine.code === 1 && /mockup--9\.png\s+failed: the Design doc has no screen 9/.test(nine.stdout), "mockups: a screen the doc lacks fails, exit 1");
 
   const bad = await runCapture(writeList(path.join(work, "bad"), { ...matrixList(baseUrl), widths: ["wide"] }));
   assert(bad.code === 2 && bad.stderr.includes(`width "wide"`), "browser: an invalid list exits 2");
@@ -570,6 +612,7 @@ async function main(): Promise<void> {
   stepsCases();
   argsCases();
   mockCases();
+  mockupCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }

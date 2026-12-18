@@ -14,6 +14,7 @@ import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/ar
 import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
 import { parseCaptureList, type CaptureList } from "./capture/list.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
+import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { preparePage } from "./capture/steps.js";
 
@@ -38,7 +39,6 @@ function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
   if (args.previous !== null) out.push("--previous");
   if (args.assemble) out.push("--assemble");
   if (list.platform !== "web") out.push(`platform ${list.platform}`);
-  if (list.mockups) out.push("mockups");
   return out;
 }
 
@@ -52,17 +52,30 @@ function readEnv(list: CaptureList): Record<string, string> {
   }
 }
 
-/** One line per cell, then the totals. */
-function table(cells: CellResult[], version: string, elapsedMs: number): string[] {
-  const width = Math.max(...cells.map((c) => c.file.length));
+/** Check the Design doc file can be read before Chrome starts. */
+function checkMockupsFile(list: CaptureList): void {
+  if (!list.mockups) return;
+  try {
+    fs.accessSync(list.mockups.file, fs.constants.R_OK);
+  } catch {
+    throw new CaptureRefused(`cannot read the mockups file ${list.mockups.file}`);
+  }
+}
+
+/** One line per cell and mockup tile, then the totals. */
+function table(cells: CellResult[], mockups: MockupResult[], version: string, elapsedMs: number): string[] {
+  const width = Math.max(...cells.map((c) => c.file.length), ...mockups.map((m) => m.file.length));
   const status = (c: CellResult): string =>
     c.error !== null ? `failed: ${c.error}` : c.byHand ? "by hand" : c.unstable ? "unstable" : "captured";
   const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
+  lines.push(...mockups.map((m) => `${m.file.padEnd(width)}  ${m.error === null ? "captured" : `failed: ${m.error}`}`));
   const failed = cells.filter((c) => c.error !== null).length;
   const byHand = cells.filter((c) => c.byHand).length;
   const unstable = cells.filter((c) => c.unstable).length;
   const hand = byHand ? `, ${byHand} by hand` : "";
-  lines.push(`${cells.length - failed - byHand} captured (${unstable} unstable), ${failed} failed${hand} · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
+  const mockFailed = mockups.filter((m) => m.error !== null).length;
+  const tiles = mockups.length ? `, ${mockups.length - mockFailed} mockups (${mockFailed} failed)` : "";
+  lines.push(`${cells.length - failed - byHand} captured (${unstable} unstable), ${failed} failed${hand}${tiles} · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
   return lines;
 }
 
@@ -87,6 +100,7 @@ async function main(): Promise<number> {
     } catch (err) {
       throw new CaptureRefused((err as Error).message);
     }
+    checkMockupsFile(list);
     const env = readEnv(list);
     secrets = Object.values(env);
 
@@ -94,6 +108,7 @@ async function main(): Promise<number> {
     if (chrome === null) throw new ChromeUnavailable("no Google Chrome or Chromium found; set CHROME_PATH");
     const browser = await launchChrome(chrome);
     let cells: CellResult[];
+    let mockups: MockupResult[] = [];
     try {
       await preparePage(browser.page);
       const deadline = started + (args.timeout ?? RUN_SECONDS) * 1000;
@@ -105,11 +120,12 @@ async function main(): Promise<number> {
         log(`  failed: ${(err as Error).message}`);
         cells = failAll(list, (err as Error).message);
       }
+      if (list.mockups) mockups = await captureMockups(browser.page, list.mockups.file, namedScreens(list), dir, log);
     } finally {
       await browser.close();
     }
-    for (const line of table(cells, browser.version, Date.now() - started)) log(line);
-    return cells.some((c) => c.error !== null) ? 1 : 0;
+    for (const line of table(cells, mockups, browser.version, Date.now() - started)) log(line);
+    return [...cells, ...mockups].some((c) => c.error !== null) ? 1 : 0;
   } catch (err) {
     fail((err as Error).message);
     if (err instanceof CaptureRefused) return 2;
