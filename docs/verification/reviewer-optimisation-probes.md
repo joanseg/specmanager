@@ -34,3 +34,36 @@ So the pin holds the bar still across minutes, `clear` changes the pixels, and p
 **One trap.** On the Home Screen, two back-to-back shots matched (`850c5763…390aa21d`) but a third 10 s later did not (`d6a5cbbd…7dee8a4e7`). The decoded pixels differ in 80 bytes, max delta 2, all inside the Maps widget (x 457–570, y 493–597). Chunks and sizes are identical. The cause is live widget content, not the encoder — the helper reports such a cell `changed`, which is correct. App screens with no live content stay byte-stable.
 
 **Verdict: proven.** `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4` pins the bar, `xcrun simctl status_bar booted clear` undoes it, and `xcrun simctl io booted screenshot` writes identical bytes for identical pixels, so iOS re-reviews can carry unchanged cells.
+
+## 1.3 Android — demo-mode clock and `adb` PNG byte stability (Q-E)
+
+**Date:** 2026-12-18. **Machine:** macOS 26.6.2, adb 1.0.41 (platform-tools 37.0.1-15733141). **Emulator:** AVD `pesso_api37`, `sdk_gphone64_arm64`, Android 17 / API 37 (`google/sdk_gphone64_arm64/emu64a:17/CE2A.260420.051.A2/16418371`). It was already running (`emulator-5554`) with `xyz.pesso.app` in front, so the probe shot that app screen as it stood, touched no app state, left demo mode on exit and did not shut the emulator down. `sysui_demo_allowed` was already `1` before the probe.
+
+**Commands that worked:**
+
+```sh
+adb shell settings put global sysui_demo_allowed 1
+adb shell am broadcast -a com.android.systemui.demo -e command enter
+adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941
+adb exec-out screencap -p > <file>.png
+adb shell am broadcast -a com.android.systemui.demo -e command exit
+```
+
+All exit 0; each broadcast prints `Broadcast completed: result=0`. With more than one device, set `ANDROID_SERIAL` (or `-s <serial>`). In zsh, don't keep `adb -s <serial>` in a variable — zsh does not split it into words. The clock draws as `9:41`. Output: 1080 × 2400, 8-bit RGBA, chunks `IHDR sBIT sRGB IDAT… IEND` — no timestamp chunk.
+
+**Results (SHA-256):**
+
+| Shot | State | When | SHA-256 |
+|---|---|---|---|
+| a | demo mode, 09:41 | t | `fb5f11dbbbe1548e574bfc195294937220d790fc95b00ef662edbc802e5a2d5f` |
+| b | demo mode, 09:41 | t, back to back | `fb5f11db…5a2d5f` (same) |
+| c | demo mode, 09:41 | t + 15 s | `fb5f11db…5a2d5f` (same) |
+| d | demo mode, 09:41 | t + 80 s (past a minute boundary) | `fb5f11db…5a2d5f` (same) |
+| e | after `-e command exit` | — | `fe66029104246caa83307700a98096d41107e27d4e1c26714e017c618b1453cc` (real clock) |
+| f | `enter` + `clock` again | — | `fb5f11db…5a2d5f` (same as a) |
+
+Decoded pixels of a and d: 0 differing bytes.
+
+**Note.** `enter` + `clock` pins only the clock. Notification icons (a "G" here) and the real Wi-Fi and battery icons stay live, so a notification arriving between runs makes a cell `changed`. That is a correct report, not a false carry. The extra demo commands (`notifications -e visible false`, `battery`, `network`) were not needed for the probe and were not tried.
+
+**Verdict: proven.** The demo-mode clock pin holds across minutes, `exit` undoes it, and `adb exec-out screencap -p` writes identical bytes for identical pixels, so Android re-reviews can carry unchanged cells.
