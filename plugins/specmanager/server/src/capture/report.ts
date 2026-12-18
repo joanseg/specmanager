@@ -6,6 +6,7 @@ import path from "node:path";
 
 import type { CaptureStatus } from "./compare.js";
 import type { MockupResult } from "./mockups.js";
+import type { SheetResult } from "./render-sheets.js";
 import type { CellResult } from "./run.js";
 import { scrub } from "./secrets.js";
 
@@ -50,6 +51,7 @@ export interface CaptureReport {
     status: CaptureStatus | null;
   }[];
   mockups: MockupResult[];
+  sheets: SheetResult[];
 }
 
 /** The report for a run. */
@@ -59,7 +61,8 @@ export function buildReport(
   chrome: string,
   elapsedMs: number,
   previous: ReportPrevious = { dir: null, manifest: false, chrome: null },
-  view: string[] = []
+  view: string[] = [],
+  sheets: SheetResult[] = []
 ): CaptureReport {
   return {
     chrome,
@@ -78,6 +81,7 @@ export function buildReport(
       status: c.status,
     })),
     mockups,
+    sheets,
   };
 }
 
@@ -96,8 +100,8 @@ function compareLine(report: CaptureReport): string {
  * the elapsed time, the comparison, and the files to view.
  */
 export function reportTable(report: CaptureReport): string[] {
-  const { cells, mockups } = report;
-  const width = Math.max(0, ...cells.map((c) => c.file.length), ...mockups.map((m) => m.file.length));
+  const { cells, mockups, sheets } = report;
+  const width = Math.max(0, ...[...cells, ...mockups, ...sheets].map((c) => c.file.length));
   const status = (c: CaptureReport["cells"][number]): string => {
     if (c.outcome === "failed") return `failed: ${c.error}`;
     if (c.outcome === "by-hand") return "by hand";
@@ -106,6 +110,9 @@ export function reportTable(report: CaptureReport): string[] {
   };
   const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
   lines.push(...mockups.map((m) => `${m.file.padEnd(width)}  ${m.error === null ? "captured" : `failed: ${m.error}`}`));
+  const sheetStatus = (x: SheetResult): string =>
+    x.error === null ? `sheet ${x.width}×${x.height}${x.scale < 1 ? ` · scale ${x.scale}` : ""}` : `failed: ${x.error}`;
+  lines.push(...sheets.map((x) => `${x.file.padEnd(width)}  ${sheetStatus(x)}`));
   const count = (o: CellOutcome): number => cells.filter((c) => c.outcome === o).length;
   const captured = count("captured") + count("unstable");
   const hand = count("by-hand") ? `, ${count("by-hand")} by hand` : "";

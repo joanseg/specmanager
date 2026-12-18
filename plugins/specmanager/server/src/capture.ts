@@ -1,7 +1,7 @@
 // The capture helper (R1, R2): one command captures a UI check's web matrix
 // from the reviewer's `capture-list.json` with the Chrome already on the
 // machine, headless, over the debugging pipe. Writes only into the list's
-// folder: the PNGs and `capture-report.json`.
+// folder: the PNGs, the contact sheets and `capture-report.json`.
 //
 // Usage: node dist/capture.js <capture-list.json> [--previous <dir>] [--assemble] [--only <a,b>] [--timeout <s>]
 // Exit codes: 0 every cell captured · 1 some cells failed · 2 invalid list or
@@ -14,7 +14,8 @@ import { MANIFEST_FILE, readManifest } from "./core/ui-evidence.js";
 import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
 import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
 import { compareCells, statesToView } from "./capture/compare.js";
-import { parseCaptureList, sheetFileName, type CaptureList } from "./capture/list.js";
+import { parseCaptureList, type CaptureList } from "./capture/list.js";
+import { filesToView, renderSheets, type SheetResult } from "./capture/render-sheets.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
 import { REPORT_FILE, buildReport, reportTable, writeReport, type ReportPrevious } from "./capture/report.js";
@@ -105,6 +106,9 @@ async function main(): Promise<number> {
     const browser = await launchChrome(chrome);
     let cells: CellResult[];
     let mockups: MockupResult[] = [];
+    let sheets: SheetResult[] = [];
+    const prevDir = args.previous === null ? null : path.resolve(args.previous);
+    const prevManifest = prevDir === null ? null : await readManifest(prevDir);
     try {
       await preparePage(browser.page);
       const deadline = started + (args.timeout ?? RUN_SECONDS) * 1000;
@@ -117,15 +121,15 @@ async function main(): Promise<number> {
         cells = failAll(list, (err as Error).message);
       }
       if (list.mockups) mockups = await captureMockups(browser.page, list.mockups.file, namedScreens(list), dir, log);
+      compareCells(cells, dir, prevDir, prevManifest);
+      log("sheets");
+      sheets = await renderSheets(browser.page, list, cells, dir, log);
     } finally {
       await browser.close();
     }
-    const prevDir = args.previous === null ? null : path.resolve(args.previous);
-    const prevManifest = prevDir === null ? null : await readManifest(prevDir);
-    compareCells(cells, dir, prevDir, prevManifest);
     const previous: ReportPrevious = { dir: prevDir, manifest: prevManifest !== null, chrome: prevDir === null ? null : reportChrome(prevDir) };
-    const view = statesToView(cells).map((s) => sheetFileName(s));
-    const report = buildReport(cells, mockups, browser.version, Date.now() - started, previous, view);
+    const view = filesToView(statesToView(cells), sheets, cells);
+    const report = buildReport(cells, mockups, browser.version, Date.now() - started, previous, view, sheets);
     writeReport(dir, report, secrets);
     for (const line of reportTable(report)) log(line);
     return [...cells, ...mockups].some((c) => c.error !== null) ? 1 : 0;

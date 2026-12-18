@@ -540,6 +540,7 @@ const FIXTURE_PAGES: Record<string, string> = {
     '<h1>State B</h1><p>Request expired</p><p class="fade">Fades in</p><p id="status">loading</p>' +
     '<script>fetch("/api/status").then((r) => r.json()).then((j) => (document.getElementById("status").textContent = j.text));</script>',
   "/tall": '<div style="height:2000px;background:linear-gradient(#fff,#888)">Tall</div><p>Bottom</p>',
+  "/huge": '<div style="height:6000px;background:linear-gradient(#fff,#888)">Huge</div><p>Bottom</p>',
   "/fresh": "<h1>Fresh</h1>",
   "/tick": '<h1 id="t">0</h1><script>let n = 0; setInterval(() => (document.getElementById("t").textContent = String(++n)), 40);</script>',
 };
@@ -671,6 +672,7 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
         { id: "tall", fullPage: true, steps: [{ goto: "/tall" }, { waitFor: "text=Bottom" }] },
         { id: "hand", byHand: true },
         { id: "fresh", fresh: true, steps: [{ goto: "/fresh" }] },
+        { id: "huge", fullPage: true, steps: [{ goto: "/huge" }, { waitFor: "text=Bottom" }] },
       ],
     })
   );
@@ -682,6 +684,13 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
     "browser: a byHand state is skipped and reported by hand"
   );
   assert(hits.get("/fresh")! - before.fresh === 4 && hits.get("/tall")! - before.tall === 1, "browser: fresh reaches the state again for every cell; the default reaches it once");
+  const split = ["sheet--huge--light.png", "sheet--huge--dark.png"].map((f) => path.join(dir, f));
+  assert(
+    split.every((f) => fs.existsSync(f) && pngSize(f).height <= SHEET_MAX_EDGE) && !fs.existsSync(path.join(dir, "sheet--huge.png")),
+    "sheets: a state that would drop under half size is split into one sheet per theme"
+  );
+  assert(/sheet--huge--dark\.png\s+sheet \d+×2576 · scale 0\.\d+/.test(run.stdout), "sheets: the table gives a scaled sheet's size and scale");
+  assert(!fs.readdirSync(dir).some((f) => f.startsWith("sheet--hand")), "sheets: a by-hand state with no PNGs has no sheet");
 }
 
 async function limitCases(work: string, baseUrl: string): Promise<void> {
@@ -703,7 +712,7 @@ async function limitCases(work: string, baseUrl: string): Promise<void> {
 
   const onlyDir = path.join(work, "only");
   const only = await runCapture(writeList(onlyDir, failing), ["--only", "after"]);
-  assert(only.code === 0 && fs.readdirSync(onlyDir).filter((f) => f.endsWith(".png")).join() === "after--light--390.png", "limits: --only runs just the named states");
+  assert(only.code === 0 && fs.readdirSync(onlyDir).filter((f) => f.endsWith(".png")).sort().join() === "after--light--390.png,sheet--after.png", "limits: --only runs just the named states");
   const unknown = await runCapture(path.join(onlyDir, "capture-list.json"), ["--only", "after,nope"]);
   assert(unknown.code === 2 && unknown.stderr.includes(`--only names no state "nope"`), "limits: --only with an unknown state exits 2");
 
@@ -721,7 +730,7 @@ async function previousCases(work: string, baseUrl: string, envFile: string, moc
     same.code === 0 && same.stdout.includes(`Compared with ${r1}: 0 new, 0 changed, 1 recheck, 7 unchanged, 0 failed`),
     "compare: a rerun against r1 is unchanged but for the cell r1 found a high mismatch on"
   );
-  assert(same.stdout.includes("View: sheet--a.png") && !same.stdout.includes("sheet--b"), "compare: only the state with a recheck cell is viewed");
+  assert(same.stdout.includes("View: sheet--a.png\n"), "compare: only the state with a recheck cell is viewed");
   const report = JSON.parse(fs.readFileSync(path.join(work, "p2", "capture-report.json"), "utf8")) as CaptureReport;
   assert(report.previous.dir === r1 && report.previous.manifest && report.cells.every((c) => c.status !== null), "compare: the report holds the previous folder and each cell's status");
 
@@ -775,6 +784,14 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const m1 = pngSize(path.join(dir, "mockup--1.png"));
   const m2 = pngSize(path.join(dir, "mockup--2.png"));
   assert(m1.width === 390 && m1.height === 600 && m2.width === 390 && m2.height === 500, "mockups: each named screen is clipped to its section");
+  const sheetA = pngSize(path.join(dir, "sheet--a.png"));
+  const sheetB = pngSize(path.join(dir, "sheet--b.png"));
+  assert(
+    sheetA.width === 1164 && sheetA.height === 1784 && sheetB.width === 1164 && sheetB.height === 1784,
+    "sheets: one sheet per state at full size: the mockup tile, then the cells, one row per theme"
+  );
+  assert(/sheet--a\.png\s+sheet 1164×1784\n/.test(run.stdout) && run.stdout.includes("View: sheet--a.png, sheet--b.png"), "sheets: the table lists each sheet and the sheets to view");
+  assert(parsed.sheets.length === 2 && parsed.sheets.every((x) => x.scale === 1 && x.error === null) && parsed.view.join() === "sheet--a.png,sheet--b.png", "sheets: the report lists the sheets and the files to view");
   assert(!fs.existsSync(path.join(dir, "mockup--3.png")), "mockups: a screen no state names is not captured");
 
   const dir2 = path.join(work, "r2");

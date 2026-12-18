@@ -75,7 +75,7 @@ export interface CapturePage {
 /** A running helper Chrome: its protocol session, version, page and profile. */
 export interface CaptureBrowser {
   session: ProtocolSession;
-  /** `product` from `Browser.getVersion`, e.g. `HeadlessChrome/159.0.8154.108`. */
+  /** `product` from `Browser.getVersion`, e.g. `Chrome/159.0.8154.108` (headless=new reports plain `Chrome`). */
   version: string;
   page: CapturePage;
   profile: string;
