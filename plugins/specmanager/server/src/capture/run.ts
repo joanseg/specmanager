@@ -10,6 +10,7 @@ import { cellFileName, type CaptureList, type CaptureState, type CaptureStep } f
 import { installMocks } from "./mock.js";
 import { mediaFeatures, stableShot } from "./settle.js";
 import { describeStep, runStep, type StepContext } from "./steps.js";
+import { pageText, visibleWords } from "./words.js";
 
 /** One cell's outcome: captured (`error` null) or failed with a value-free reason. */
 export interface CellResult {
@@ -22,6 +23,9 @@ export interface CellResult {
   unstable: boolean;
   /** A `byHand` state's cell: not captured here; `error` is null. */
   byHand: boolean;
+  /** The page's visible text when captured, and its word count less the mockup's exempt strings. */
+  text: string | null;
+  words: number | null;
 }
 
 const EMULATED_THEMES = ["light", "dark"];
@@ -130,6 +134,8 @@ function stateCells(list: CaptureList, state: CaptureState): CellResult[] {
       error: state.byHand ? null : "not reached",
       unstable: false,
       byHand: state.byHand,
+      text: null,
+      words: null,
     }))
   );
 }
@@ -141,6 +147,7 @@ async function captureState(
   cells: CellResult[],
   dir: string,
   ctx: StepContext,
+  exempt: string[],
   log: (line: string) => void
 ): Promise<void> {
   const removeMocks = await installMocks(ctx.page, state.mock);
@@ -157,6 +164,8 @@ async function captureState(
       await setViewport(ctx.page, list, cell.width);
       const shot = await shoot(ctx, state.fullPage);
       fs.writeFileSync(path.join(dir, cell.file), shot.png);
+      cell.text = await pageText(ctx.page);
+      cell.words = visibleWords(cell.text, exempt);
       cell.error = null;
       cell.unstable = !shot.stable;
     }
@@ -168,12 +177,14 @@ async function captureState(
 /**
  * Capture every cell of `list` into `dir`. A `byHand` state is skipped. A
  * state whose step fails marks its remaining cells failed and the run goes on.
+ * `exempt` maps a mockup screen to the strings its word count leaves out.
  */
 export async function captureList(
   list: CaptureList,
   dir: string,
   ctx: StepContext,
-  log: (line: string) => void
+  log: (line: string) => void,
+  exempt: Map<number, string[]> = new Map()
 ): Promise<CellResult[]> {
   const results: CellResult[] = [];
   for (const state of list.states) {
@@ -185,7 +196,7 @@ export async function captureList(
     }
     log(`state ${state.id}`);
     try {
-      await captureState(list, state, cells, dir, ctx, log);
+      await captureState(list, state, cells, dir, ctx, exempt.get(state.mockup ?? 0) ?? [], log);
     } catch (err) {
       const why = (err as Error).message;
       for (const c of cells) if (c.error !== null) c.error = why;

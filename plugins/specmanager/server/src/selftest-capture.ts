@@ -22,6 +22,7 @@ import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.
 import { describeStep } from "./capture/steps.js";
 import { mockResponse, patternRegExp } from "./capture/mock.js";
 import { namedScreens, stripFrontmatter } from "./capture/mockups.js";
+import { visibleWords } from "./capture/words.js";
 import { parseCaptureArgs } from "./capture/args.js";
 import { viewportHeight, webListProblems } from "./capture/run.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
@@ -301,6 +302,12 @@ function mockupCases(): void {
   assert(namedScreens(list).join() === "1,4", "mockups: namedScreens is ascending, each once");
 }
 
+function wordCases(): void {
+  assert(visibleWords("State A\nReady to pay\n\nWelcome back", ["Ready to pay"]) === 4, "words: an exempt string is left out");
+  assert(visibleWords("Pay now. Pay now.", ["Pay  now."]) === 2, "words: each exempt string is removed once, whitespace-insensitive");
+  assert(visibleWords("One two", ["absent"]) === 2 && visibleWords("", []) === 0, "words: an absent exempt string changes nothing");
+}
+
 function argsCases(): void {
   const a = parseCaptureArgs(["/r/capture-list.json"]);
   assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
@@ -424,16 +431,16 @@ function writeEnv(work: string): string {
 /** A Design doc file: YAML frontmatter, then three `sm-screen` sections of known sizes. */
 function writeMockups(work: string): string {
   const file = path.join(work, "mockups.html");
-  const screen = (w: number, h: number, text: string) =>
-    `<section class="sm-screen" style="width:${w}px;height:${h}px;margin:20px;background:#eef"><h1>${text}</h1></section>`;
+  const screen = (w: number, h: number, inner: string) =>
+    `<section class="sm-screen" style="width:${w}px;height:${h}px;margin:20px;background:#eef">${inner}</section>`;
   fs.writeFileSync(
     file,
     `---\nid: design-fixture-001\nstage: design\ntitle: Fixture mockups\n---\n<!doctype html><html><head><meta charset="utf-8">` +
       `<style>body{margin:0;font:16px sans-serif}</style></head><body>` +
-      screen(390, 600, "Ready to pay") +
+      screen(390, 600, "<h1>State A</h1><p data-sm-exempt>Ready to pay</p>") +
       `<section class="sm-note"><h2>Ready</h2></section>` +
-      screen(390, 500, "Request expired") +
-      screen(320, 400, "Unused") +
+      screen(390, 500, "<h1>Request expired</h1>") +
+      screen(320, 400, "<h1>Unused</h1>") +
       `</body></html>`
   );
   return file;
@@ -538,6 +545,10 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   assert(run.stdout.includes("waitFor text=mocked"), "browser: a mocked route answers the page");
   assert(!(run.stdout + run.stderr).includes(FIXTURE_EMAIL), "browser: no env value in the helper's output");
 
+  assert(
+    /a--dark--320\.png\s+captured · 4 words/.test(run.stdout) && /b--light--390\.png\s+captured · 7 words/.test(run.stdout),
+    "words: each cell's visible words, less its mockup's exempt strings"
+  );
   const m1 = pngSize(path.join(dir, "mockup--1.png"));
   const m2 = pngSize(path.join(dir, "mockup--2.png"));
   assert(m1.width === 390 && m1.height === 600 && m2.width === 390 && m2.height === 500, "mockups: each named screen is clipped to its section");
@@ -613,6 +624,7 @@ async function main(): Promise<void> {
   argsCases();
   mockCases();
   mockupCases();
+  wordCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }

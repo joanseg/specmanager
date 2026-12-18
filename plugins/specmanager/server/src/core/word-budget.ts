@@ -167,7 +167,8 @@ export function mockupWordBudget(html: string): number | null {
   return null;
 }
 
-function countWords(text: string): number {
+/** Words in `text` once tags are dropped and whitespace collapsed (the mockup and helper count). */
+export function countWords(text: string): number {
   const t = plainText(text);
   return t ? t.split(" ").length : 0;
 }

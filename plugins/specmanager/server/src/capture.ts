@@ -16,6 +16,7 @@ import { parseCaptureList, type CaptureList } from "./capture/list.js";
 import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { captureMockups, namedScreens, type MockupResult } from "./capture/mockups.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
+import { exemptByScreen } from "./capture/words.js";
 import { preparePage } from "./capture/steps.js";
 
 /** Read and check the list; every problem is a `CaptureRefused`. */
@@ -66,7 +67,7 @@ function checkMockupsFile(list: CaptureList): void {
 function table(cells: CellResult[], mockups: MockupResult[], version: string, elapsedMs: number): string[] {
   const width = Math.max(...cells.map((c) => c.file.length), ...mockups.map((m) => m.file.length));
   const status = (c: CellResult): string =>
-    c.error !== null ? `failed: ${c.error}` : c.byHand ? "by hand" : c.unstable ? "unstable" : "captured";
+    c.error !== null ? `failed: ${c.error}` : c.byHand ? "by hand" : `${c.unstable ? "unstable" : "captured"} · ${c.words} words`;
   const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
   lines.push(...mockups.map((m) => `${m.file.padEnd(width)}  ${m.error === null ? "captured" : `failed: ${m.error}`}`));
   const failed = cells.filter((c) => c.error !== null).length;
@@ -115,7 +116,7 @@ async function main(): Promise<number> {
       const ctx = { page: browser.page, baseUrl: list.baseUrl, env, deadline };
       try {
         await signIn(list, ctx, log);
-        cells = await captureList(list, dir, ctx, log);
+        cells = await captureList(list, dir, ctx, log, list.mockups ? exemptByScreen(list.mockups.file) : undefined);
       } catch (err) {
         log(`  failed: ${(err as Error).message}`);
         cells = failAll(list, (err as Error).message);
