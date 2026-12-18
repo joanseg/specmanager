@@ -42,6 +42,8 @@
 // project-lesson snippet parity (3 carriers) and INV-99a…g, INV-100a/b,
 // INV-101a…c, INV-102a…c and INV-103a…r for the split lessons (tagged build
 // log, Project/SpecManager lessons, get_lessons, upstream step 8.3b).
+// Part O's INV-122… rows pin the reviewer optimisation: the capture helper as
+// the web route, sheets first, zoom triggers, carried cells and fallbacks.
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
@@ -748,11 +750,11 @@ const INVARIANTS: PromptInvariant[] = [
   },
   {
     id: "INV-49a",
-    what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path",
-    pattern: /reach it, then screenshot every theme × width/g,
+    what: "the reviewer reaches every state of the UI check and screenshots every theme × width cell (R4), not just a happy path — on web through the helper, on native by hand (re-pinned for reviewer optimisation R3)",
+    pattern: /reach(?:es)? each state, then (?:captures|screenshot) every theme × width/g,
     files: ["agents/reviewer.md"],
-    min: 1,
-    max: 1,
+    min: 2,
+    max: 2,
   },
   {
     id: "INV-49e",
@@ -2515,6 +2517,16 @@ const INVARIANTS: PromptInvariant[] = [
     ["the digest reads no web tool and no connector (R31)", "it calls no web tool and no connector"],
     ["the digest window starts at the newest digest, else the audit (R31)", "The start is the `createdAt` of the newest doc of kind `digest`"],
     ["the digest invents no number (R31)", "Never estimate a number the files do not hold."],
+  ]),
+  // ---- Part O — INV-122…: reviewer optimisation (capture helper, sheets, carry) ----
+  ...polishRows("INV-122", "agents/reviewer.md", [
+    ["on web the capture helper is the route (R3)", "On web the capture helper is the route:"],
+    ["the one helper command, from the slice's `evidence.capture` (R2, R3)", '`"<evidence.capture.node>" "<evidence.capture.script>" "<evidence.dir>/capture-list.json"`'],
+    ["`--previous` only when the slice allows carrying (R9, R12)", 'adding `--previous "<evidence.previous.dir>"` only when `evidence.previous.carry` is true'],
+    ["the helper writes only PNGs and its report into the run folder (R2, R6)", "The capture helper you run writes PNGs and `capture-report.json` there too."],
+    ["browser calls one at a time only for a `byHand` state or after exit code 3 (R3, R5)", "Driving the browser one call at a time is allowed only for a `byHand` state or after exit code 3"],
+    ["every review is a fresh run that retakes every screenshot (R8)", "Every review is a fresh run and retakes every screenshot;"],
+    ["a re-review looks only at changed, new, recheck or failed cells (R10)", "on a re-review you look only at the cells the helper reports as changed, new, recheck or failed"],
   ]),
 ];
 
