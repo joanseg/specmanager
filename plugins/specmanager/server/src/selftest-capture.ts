@@ -7,8 +7,11 @@
 //
 // Usage: node dist/selftest-capture.js
 
+import { PassThrough } from "node:stream";
+
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
+import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -179,10 +182,60 @@ function chromeCases(): void {
   );
 }
 
+async function protocolCases(): Promise<void> {
+  const a = encodeMessage({ id: 1, result: { word: "héllo" } });
+  const b = encodeMessage({ method: "Page.loadEventFired", params: {} });
+  assert(a[a.length - 1] === 0 && !a.subarray(0, -1).includes(0), "pipe: a message is its JSON ended by one NUL");
+  const both = Buffer.concat([a, b]);
+  const whole = new PipeDecoder().push(both);
+  assert(whole.length === 2 && (whole[1] as { method: string }).method === "Page.loadEventFired", "pipe: two messages in one chunk");
+  const split = new PipeDecoder();
+  const got: unknown[] = [];
+  const cut = a.indexOf(Buffer.from("é")) + 1; // inside the two-byte é
+  for (const chunk of [a.subarray(0, cut), a.subarray(cut, -1), Buffer.concat([a.subarray(-1), b.subarray(0, 3)]), b.subarray(3)]) {
+    got.push(...split.push(chunk));
+  }
+  assert(got.length === 2 && JSON.stringify(got[0]) === JSON.stringify({ id: 1, result: { word: "héllo" } }), "pipe: messages split across chunks, mid-character, reassemble");
+  const bytes = [...both].map((n) => Buffer.from([n]));
+  const one = new PipeDecoder();
+  assert(bytes.flatMap((x) => one.push(x)).length === 2, "pipe: one byte per chunk still yields both messages");
+
+  const toChrome = new PassThrough();
+  const fromChrome = new PassThrough();
+  const session = new ProtocolSession(toChrome, fromChrome);
+  const sent: { id: number; method: string; sessionId?: string }[] = [];
+  const reader = new PipeDecoder();
+  toChrome.on("data", (c: Buffer) => sent.push(...(reader.push(c) as typeof sent)));
+  const call = session.send("Page.navigate", { url: "http://127.0.0.1/" }, "S1");
+  const bad = session.send("DOM.nope");
+  const events: unknown[] = [];
+  session.on("Page.loadEventFired", (p) => events.push(p), "S1");
+  session.on("Page.loadEventFired", () => events.push("browser-level"));
+  await new Promise((r) => setImmediate(r));
+  assert(sent.length === 2 && sent[0]!.sessionId === "S1" && sent[1]!.sessionId === undefined, "session: calls carry their sessionId only when given");
+  fromChrome.write(Buffer.concat([
+    encodeMessage({ id: sent[1]!.id, error: { message: "'DOM.nope' wasn't found" } }),
+    encodeMessage({ method: "Page.loadEventFired", params: { timestamp: 1 }, sessionId: "S1" }),
+    encodeMessage({ id: sent[0]!.id, result: { frameId: "F" }, sessionId: "S1" }),
+  ]));
+  assert((await call).frameId === "F", "session: a reply resolves its own call");
+  const err = await bad.then(() => null, (e: Error) => e.message);
+  assert(err === "DOM.nope: 'DOM.nope' wasn't found", "session: an error reply rejects with the method named");
+  assert(events.length === 1 && (events[0] as { timestamp: number }).timestamp === 1, "session: an event reaches only its session's handler");
+  const late = session.send("Page.reload", {}, "S1", 5000);
+  const timed = session.send("Page.slow", {}, undefined, 20).then(() => null, (e: Error) => e.message);
+  assert((await timed) === "Page.slow did not answer within 20 ms", "session: a call times out");
+  fromChrome.end();
+  fromChrome.destroy();
+  const closed = await late.then(() => null, (e: Error) => e.message);
+  assert(closed === "Chrome closed the debugging pipe", "session: a closed pipe rejects pending calls");
+}
+
 async function main(): Promise<void> {
   listCases();
   secretsCases();
   chromeCases();
+  await protocolCases();
   console.log("\nAll capture assertions passed.");
 }
 
