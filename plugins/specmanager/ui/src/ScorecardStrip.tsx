@@ -446,9 +446,7 @@ function SourcesDetail({ product }: { product: ProductSummary }) {
           <SourceLine key={s.id} product={product} source={s} />
         ))}
       </ul>
-      <p className="srcs__foot">
-        {notNeeded > 0 && `${notNeeded} not needed. `}Connecting a source is a setup step, not a tracking gap.
-      </p>
+      {notNeeded > 0 && <p className="srcs__foot">{notNeeded} not needed.</p>}
     </div>
   );
 }
