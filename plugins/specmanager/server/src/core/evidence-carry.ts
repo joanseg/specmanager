@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { listDocuments } from "./documents.js";
+import { fileSha256, lastLooked } from "./evidence-compare.js";
 import { designMdPath, evidenceDir, projectRoot } from "./paths.js";
 import { planSectionFor } from "./spec-slice.js";
 import { parseUiCheck, readManifest } from "./ui-evidence.js";
@@ -135,4 +136,57 @@ export function fillCarried(raw: unknown, prev: UiEvidenceManifest | null): unkn
     return out;
   });
   return { ...(raw as RawCell), cells: filled };
+}
+
+/** True when a cell's issues block (high or medium mismatch) or conflict. */
+function blockingOrConflict(cell: UiEvidenceManifest["cells"][number]): boolean {
+  return cell.issues.some(
+    (i) => i.kind === "spec-conflict" || (i.kind === "mismatch" && i.severity !== "low")
+  );
+}
+
+/**
+ * Every reason a carried cell in `m` is refused (R13): no previous run; carry
+ * is off (`carryBlock`); the previous cell is missing or uncaptured; it had a
+ * high or medium mismatch or a spec-conflict; its PNG and this run's differ or
+ * one is missing; `carriedFrom` is not the run of its last look. Empty ⇒ fine.
+ */
+export function carryProblems(
+  m: UiEvidenceManifest,
+  prev: PreviousRun | null,
+  runDir: string,
+  now: EvidenceReferences
+): string[] {
+  const carried = m.cells.filter((c) => c.carriedFrom !== undefined);
+  if (carried.length === 0) return [];
+  const where = (c: { state: string; theme: string; width: string }) => `cell ${c.state}/${c.theme}/${c.width}`;
+  if (prev === null) return carried.map((c) => `${where(c)}: carried, but there is no previous run`);
+  const block = carryBlock(prev.manifest, now, m.platform);
+  if (block !== null) return carried.map((c) => `${where(c)}: carried, but carry is off: ${block}`);
+
+  const byKey = new Map(prev.manifest.cells.map((c) => [cellKey(c), c]));
+  const problems: string[] = [];
+  for (const c of carried) {
+    const at = where(c);
+    const before = byKey.get(cellKey(c));
+    if (!before || before.screenshot === null) {
+      problems.push(`${at}: carried, but ${prev.run} has no captured cell to carry`);
+      continue;
+    }
+    if (blockingOrConflict(before)) {
+      problems.push(`${at}: carried, but ${prev.run} found a high or medium mismatch or a spec-conflict on it`);
+    }
+    const was = fileSha256(path.join(prev.dir, before.screenshot));
+    const is = c.screenshot === null ? null : fileSha256(path.join(runDir, c.screenshot));
+    if (was === null || is === null) {
+      problems.push(`${at}: carried, but a screenshot is missing in this run or ${prev.run}`);
+    } else if (was !== is) {
+      problems.push(`${at}: carried, but its screenshot differs from ${prev.run}'s`);
+    }
+    const looked = lastLooked(before, prev.run);
+    if (c.carriedFrom !== looked) {
+      problems.push(`${at}: carriedFrom "${c.carriedFrom}" should name ${looked}, the run it was last looked at`);
+    }
+  }
+  return problems;
 }

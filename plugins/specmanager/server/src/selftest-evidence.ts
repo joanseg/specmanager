@@ -41,6 +41,7 @@ import {
   previousRun,
   carryBlock,
   fillCarried,
+  carryProblems,
   writeDocument,
   designMdPath,
 } from "./core/index.js";
@@ -735,11 +736,67 @@ function fillCases(): void {
   assert(fillCarried("nope", earlier) === "nope", "a non-object is returned as sent");
 }
 
+async function carryProblemCases(): Promise<void> {
+  // ── evidence-carry: carryProblems, the six refusals (R13) ─────────────────
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sm-carry-"));
+  const prevDir = path.join(dir, "r2");
+  const runDir = path.join(dir, "r3");
+  await fs.mkdir(prevDir);
+  await fs.mkdir(runDir);
+  for (const name of ["a", "twice", "hi", "diff", "gone"]) await fs.writeFile(path.join(prevDir, `${name}.png`), "same");
+  for (const name of ["a", "twice", "hi", "new"]) await fs.writeFile(path.join(runDir, `${name}.png`), "same");
+  await fs.writeFile(path.join(runDir, "diff.png"), "other");
+
+  const refs = { design: "d", designMd: "m", uiCheck: "u" };
+  const at = (state: string, over: Partial<UiEvidenceCell> = {}): UiEvidenceCell =>
+    cell({ state, screenshot: `${state}.png`, ...over });
+  const prevManifest = manifest(
+    [
+      at("a"),
+      at("twice", { carriedFrom: "r1" }),
+      at("hi", { issues: [{ severity: "medium", kind: "mismatch", text: "spacing" }] }),
+      at("unc", { screenshot: null, reached: null, uncaptured: "unreachable" }),
+      at("diff"),
+      at("gone"),
+    ],
+    { run: "r2", references: refs }
+  );
+  const prev = { run: "r2", dir: prevDir, manifest: prevManifest };
+  const carry = (state: string, from = "r2") => at(state, { carriedFrom: from });
+  const now = (cells: UiEvidenceCell[]) => manifest(cells, { run: "r3" });
+  const problems = (cells: UiEvidenceCell[], p: typeof prev | null = prev, refsNow = refs) =>
+    carryProblems(now(cells), p, runDir, refsNow);
+
+  assert(problems([carry("a"), at("diff", { look: "full" })]).length === 0, "a clean, byte-identical cell carried from its last look is accepted");
+  assert(problems([at("a", { look: "sheet" })]).length === 0, "a manifest with no carried cell has no carry problems");
+  assert(problems([carry("twice", "r1")]).length === 0, "a cell carried twice still names the first run, and is accepted");
+
+  const one = (cells: UiEvidenceCell[], re: RegExp, msg: string, p: typeof prev | null = prev, refsNow = refs): void => {
+    const got = problems(cells, p, refsNow);
+    assert(got.length >= 1 && got.every((g) => re.test(g)), `${msg} (${got[0]})`);
+  };
+  one([carry("a")], /no previous run/, "refusal 1: carried with no previous run", null);
+  one([carry("a")], /carry is off: the mockups changed/, "refusal 2: carried while carryBlock says carry is off", prev, { ...refs, design: "x" });
+  one([carry("unc")], /no captured cell/, "refusal 3: the previous cell is uncaptured");
+  one([carry("new")], /no captured cell/, "refusal 3: the previous run has no such cell");
+  one([carry("hi")], /mismatch or a spec-conflict/, "refusal 4: the previous cell had a medium mismatch");
+  one([carry("diff")], /differs from r2/, "refusal 5: the two screenshots differ");
+  one([carry("gone")], /screenshot is missing/, "refusal 5: this run's screenshot is missing");
+  one([carry("twice", "r2")], /should name r1/, "refusal 6: carriedFrom must name the run of the last look (r1, not r2)");
+  one([carry("a", "r1")], /should name r2/, "refusal 6: a cell looked at in r2 carries from r2");
+
+  const all = problems([carry("hi"), carry("diff"), carry("a")]);
+  assert(all.length === 2 && all.some((p) => p.includes("hi")) && all.some((p) => p.includes("diff")), "every refused cell is listed, the good one is not");
+  await fs.rm(dir, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   pureCases();
   await compareCases();
   await carryCases();
   fillCases();
+  await carryProblemCases();
   await validateCases();
   await diskCases();
   await polishCases();
