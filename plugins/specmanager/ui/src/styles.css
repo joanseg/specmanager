@@ -3010,8 +3010,9 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 /* Data sources row under an audited product's tiles (mockups 14, 15 and 17). Desktop only. */
 .sc-sources {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   margin: 2px 0 8px 11.5rem;
@@ -3043,6 +3044,15 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 /* Pressed chip: the open-tile look (R50); its ring keeps the state mark. */
 .src-chip--open { border-style: solid; border-color: var(--primary); color: var(--primary); box-shadow: 0 0 0 3px var(--tb-active-bg); }
 .src-none { font-family: var(--font-mono); font-size: 0.66rem; color: var(--on-surface-variant); opacity: 0.75; margin-left: 4px; }
+/* "+N more" (R48): a quiet button like the count; it opens the same sources detail. */
+.src-none { white-space: nowrap; }
+button.src-more { all: unset; cursor: pointer; font-family: var(--font-mono); font-size: 0.66rem; color: var(--on-surface-variant); opacity: 0.75; margin-left: 4px; white-space: nowrap; }
+button.src-more:hover { color: var(--on-surface); opacity: 1; }
+button.src-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+button.src-more.src-more--open { color: var(--primary); opacity: 1; }
+/* Off-screen copy of the full row, measured to find how many chips fit on one line. */
+.src-ghost { position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.src-ghost__row { display: flex; align-items: center; gap: 6px; width: max-content; }
 .sc-sources .ring,
 .srcs .ring {
   display: inline-block;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { postGapHandoff } from "./api";
 import { ChannelState, ChannelSummary, DataSourceSummary, GapSummary, GrowthArea, ProductSummary } from "./types";
 import { CHANNEL_STATES, channelLabel, daysSince, DOC_KIND_LABEL, presetRank, shortDate } from "./growthLabels";
@@ -469,24 +469,72 @@ function UncheckedSources({ product }: { product: ProductSummary }) {
   );
 }
 
-/** One quiet line under an audited product's tiles (mockup 14): due sources as chips, the rest as a count. */
-function SourcesRow({
+/** The "+N more" button's key suffix; it never matches a source id. */
+const MORE_SOURCES = "+more";
+
+/** Chips that fit on one line of `row`: the largest k whose chips, "+N more" (when k < n) and the count fit (R48). */
+function chipsThatFit(row: HTMLElement, ghost: HTMLElement): number {
+  const start = ghost.getBoundingClientRect().left;
+  const right = (el: Element): number => el.getBoundingClientRect().right - start;
+  const chips = [...ghost.querySelectorAll(".src-chip")];
+  const more = ghost.querySelector(".src-more");
+  const tail = ghost.querySelector(".src-none:not(.src-more)");
+  const gap = parseFloat(getComputedStyle(ghost).columnGap) || 0;
+  const width = (el: Element | null): number =>
+    el ? gap + el.getBoundingClientRect().width + parseFloat(getComputedStyle(el).marginLeft) : 0;
+  const room = row.clientWidth;
+  for (let k = chips.length; k > 0; k--) {
+    const used = right(chips[k - 1]!) + (k < chips.length ? width(more) : 0) + width(tail);
+    if (used <= room) return k;
+  }
+  return 0;
+}
+
+/** One line under an audited product's tiles (mockup 14): the due chips that fit, "+N more", then the count. */
+function SourceChips({
   product,
   openId,
   onToggle,
 }: {
   product: ProductSummary;
-  /** The pressed chip's source id while the sources detail is open. */
   openId: string | null;
   onToggle: (id: string) => void;
 }) {
-  if (product.dataSources.length === 0) return <UncheckedSources product={product} />;
   const chips = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
   const tail = sourcesTail(product.dataSources);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(chips.length);
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const ghost = ghostRef.current;
+    if (!row || !ghost) return;
+    const measure = (): void => setFit(chipsThatFit(row, ghost));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [product.dataSources]);
+
+  const hidden = chips.length - fit;
   return (
-    <div className="sc-sources">
+    <div className="sc-sources" ref={rowRef}>
+      <div className="src-ghost" aria-hidden="true">
+        <div className="src-ghost__row" ref={ghostRef}>
+          <span className="sc-sources__label">Data sources</span>
+          {chips.map((s) => (
+            <span key={s.id} className={CHIP_CLASS[s.state]}>
+              <i className={RING_CLASS[s.state]} />
+              {s.label}
+            </span>
+          ))}
+          <span className="src-none src-more">+{chips.length} more</span>
+          {tail && <span className="src-none">{tail}</span>}
+        </div>
+      </div>
       <span className="sc-sources__label">Data sources</span>
-      {chips.map((s) => {
+      {chips.slice(0, fit).map((s) => {
         const title = sourceTitle(product, s);
         const open = openId === s.id;
         return (
@@ -504,9 +552,38 @@ function SourcesRow({
           </button>
         );
       })}
+      {hidden > 0 && (
+        <button
+          type="button"
+          className={`src-none src-more${openId === MORE_SOURCES ? " src-more--open" : ""}`}
+          title={chips
+            .slice(fit)
+            .map((s) => s.label)
+            .join(", ")}
+          aria-expanded={openId !== null}
+          onClick={() => onToggle(MORE_SOURCES)}
+        >
+          +{hidden} more
+        </button>
+      )}
       {tail && <span className="src-none">{tail}</span>}
     </div>
   );
+}
+
+/** The sources line: the not-checked chip for an old profile, else the chips that fit on one line. */
+function SourcesRow({
+  product,
+  openId,
+  onToggle,
+}: {
+  product: ProductSummary;
+  /** The pressed chip's source id (or "+more") while the sources detail is open. */
+  openId: string | null;
+  onToggle: (id: string) => void;
+}) {
+  if (product.dataSources.length === 0) return <UncheckedSources product={product} />;
+  return <SourceChips product={product} openId={openId} onToggle={onToggle} />;
 }
 
 function UnauditedTile({ product }: { product: ProductSummary }) {
