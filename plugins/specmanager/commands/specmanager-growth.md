@@ -128,7 +128,7 @@ The owner runs this step, weekly or whenever they want; the plugin never runs it
 
 ## Gaps
 
-A gap is an audit check whose result is `gap`, such as a missing sign-up event or sitemap. This step turns the gaps the owner picks into draft Builder features. It dispatches no `marketer` job.
+A gap is an audit check whose result is `gap`, such as a missing sign-up event or sitemap. This step turns the gaps the owner picks into draft Builder features. It dispatches no `marketer` job. Missing data sources are not gaps: they never appear here.
 
 1. **List the gaps.** Call `list_products({ productId })` and read `gaps[]`. A gap with a `featureId` was already handed off: show it with its feature's slug and do not offer it again. With no gap left to offer, say so (and that a re-audit finds new ones) and stop.
 2. **Ask before handing off.** Print each open gap: its id, area, label and evidence. Then ask one `AskUserQuestion` question, `multiSelect: true`, one option per gap (the label as the option, the id and evidence as its description), **Which gaps should become build features?** More than four gaps: ask in groups of four, one question each. A gap the owner does not pick stays on the list for a later run.
@@ -142,7 +142,7 @@ The job asks AI assistants the questions a buyer would ask about the product's c
 1. Gather a fresh `Connected:` block (see Connected block). An assistant is reachable only through a connector tool this session lists.
 2. Questions in the extra context, one per line, are the owner's own; pass them as a `Questions:` block.
 3. Dispatch one `marketer` job: the product id, the job `visibility`, the `Connected:` block and the `Questions:` block, if any.
-4. Answers from this session's own model are labelled biased and do not count toward "named in N of M". An assistant no connector reaches is listed as not checked; do not suggest connecting one.
+4. Answers from this session's own model are labelled biased and do not count toward "named in N of M". An assistant no connector reaches is listed as not checked; name where to connect one, from the `connected.ai-assistants` source's `where`.
 
 ## Digest
 
@@ -159,17 +159,20 @@ Build it from the tool names this session lists, before dispatching. Write names
 Connected:
 - web: <web fetch and search tool names, or "none">
 - <server or connector>: <its tool names>
+- setup: <slash commands or skills this session lists for connecting a source, or "none">
 ```
 
 - One line per MCP server or connector, from tool names of the form `mcp__<server>__<tool>`. Leave out SpecManager's own tools.
 - When the session has no other connector, write `- connectors: none`.
-- Ask for no credential, and do not suggest connecting anything during init. The audit records what is connected; that is all.
+- The `- setup:` line holds names only, such as `/seo google setup`; the audit may name one as where to connect a source, and nothing runs it.
+- Ask for no credential. Init names each missing data source and where to connect it, as text only; it never opens a setup flow, stores a key or asks for one.
 
 ## Report
 
 - The product's id, code and folder (`.claude/specs/growth/<slug>/`).
 - The audit's summary as the `marketer` job returned it: the two or three recommended channels with their reasons, and each channel's state.
 - When the job says the site was not read (no web tool), say so; those checks stay `unknown`.
+- For `init`: the data sources from `list_products({ productId })`'s `dataSources`, in table order. One line per missing source: `<label>: not connected — <where>`. One line per no-access source: `<label>: connected, no access to <site/app> — <tool>`. Then each connected source with its tool. Then one line `N not needed · M unknown`, each part only when its count is above 0. With `dataSources` empty, say the data sources were not checked.
 - For `research`: the note's id and path, the competitors added, and whether the web was read.
 - For `plays`: each new play's code, channel and hook; they wait in Ideas.
 - For `ship`: the feature, the product (or none), and each new idea's code and channel; suggest `/specmanager-growth <slug> draft` to draft them.
