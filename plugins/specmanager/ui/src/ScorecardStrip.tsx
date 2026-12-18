@@ -451,11 +451,12 @@ function SourcesDetail({ product }: { product: ProductSummary }) {
   );
 }
 
-/** The muted chip of a product audited before data sources existed; pressing it copies init (mockup 17). */
+/** A product audited before data sources existed: the plain lead, then a quiet "not checked" chip that copies init (mockup 17, R53). */
 function UncheckedSources({ product }: { product: ProductSummary }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
   return (
     <div className="sc-sources">
+      <span className="sc-sources__label">Data sources</span>
       <button
         type="button"
         className="src-chip src-chip--unchecked"
@@ -463,7 +464,7 @@ function UncheckedSources({ product }: { product: ProductSummary }) {
         aria-label={`Data sources not checked. Copy ${cmd}`}
         onClick={() => void navigator.clipboard?.writeText(cmd)}
       >
-        Data sources not checked
+        not checked
       </button>
     </div>
   );
