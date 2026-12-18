@@ -100,3 +100,39 @@ export function carryBlock(
   if (prev.platform !== platform) return `the platform changed since ${prev.run} (${prev.platform} → ${platform})`;
   return null;
 }
+
+type RawCell = Record<string, unknown>;
+
+const cellKey = (c: { state?: unknown; theme?: unknown; width?: unknown }): string =>
+  `${String(c.state)}\u0000${String(c.theme)}\u0000${String(c.width)}`;
+
+/**
+ * Complete each carried stub in a raw manifest (R11): a cell with `carriedFrom`
+ * gets `mockupScreen`, `reached`, `issues` and `words` copied from the same cell
+ * of `prev`, and `uncaptured: null`. A stub with no matching previous cell is
+ * left as sent, for validation and `carryProblems` to refuse. Never mutates `raw`.
+ */
+export function fillCarried(raw: unknown, prev: UiEvidenceManifest | null): unknown {
+  if (prev === null || typeof raw !== "object" || raw === null) return raw;
+  const cells = (raw as { cells?: unknown }).cells;
+  if (!Array.isArray(cells)) return raw;
+  const byKey = new Map(prev.cells.map((c) => [cellKey(c), c]));
+  const filled = cells.map((c: unknown) => {
+    if (typeof c !== "object" || c === null) return c;
+    const cell = c as RawCell;
+    if (typeof cell.carriedFrom !== "string") return cell;
+    const from = byKey.get(cellKey(cell));
+    if (!from) return cell;
+    const out: RawCell = {
+      ...cell,
+      mockupScreen: from.mockupScreen,
+      reached: from.reached,
+      uncaptured: null,
+      issues: from.issues,
+    };
+    if (from.words !== undefined) out.words = from.words;
+    else delete out.words;
+    return out;
+  });
+  return { ...(raw as RawCell), cells: filled };
+}

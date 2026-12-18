@@ -40,6 +40,7 @@ import {
   evidenceReferences,
   previousRun,
   carryBlock,
+  fillCarried,
   writeDocument,
   designMdPath,
 } from "./core/index.js";
@@ -704,10 +705,41 @@ async function carryCases(): Promise<void> {
   await fs.rm(p.root, { recursive: true, force: true });
 }
 
+function fillCases(): void {
+  // ── evidence-carry: fillCarried (R11) ─────────────────────────────────────
+
+  const earlier = manifest([
+    cell({ mockupScreen: 2, reached: { how: "simulated", detail: "?fixture=ready" }, issues: [{ severity: "low", kind: "taste", text: "tighter" }], words: 7, look: "sheet" }),
+    cell({ theme: "dark", screenshot: "ready--dark--390.png" }),
+  ]);
+  const stub = { state: "ready", theme: "light", width: "390", screenshot: "ready--light--390.png", carriedFrom: "r1" };
+  const looked = cell({ theme: "dark", screenshot: "ready--dark--390.png", look: "full" });
+  const raw = { ...manifest([]), run: "r2", cells: [stub, looked] };
+  const before = JSON.stringify(raw);
+  const out = fillCarried(raw, earlier) as UiEvidenceManifest;
+  const c = out.cells[0]!;
+  assert(c.mockupScreen === 2 && c.reached?.detail === "?fixture=ready", "fillCarried copies mockupScreen and reached from the previous cell");
+  assert(c.issues.length === 1 && c.issues[0]!.text === "tighter" && c.words === 7, "fillCarried copies issues and words");
+  assert(c.uncaptured === null && c.carriedFrom === "r1" && c.screenshot === "ready--light--390.png", "fillCarried sets uncaptured: null and keeps the stub's screenshot and carriedFrom");
+  assert(c.look === undefined, "fillCarried does not copy the earlier look");
+  assert(out.cells[1] === raw.cells[1], "a cell without carriedFrom is left as sent");
+  assert(JSON.stringify(raw) === before, "fillCarried never mutates its input");
+  assert(UiEvidenceManifestSchema.safeParse(out).success, "a filled stub passes the manifest schema");
+  const sent = fillCarried({ ...raw, cells: [{ ...stub, issues: [{ severity: "high", kind: "mismatch", text: "hid it" }] }] }, earlier) as UiEvidenceManifest;
+  assert(sent.cells[0]!.issues[0]!.text === "tighter", "issues sent on a stub are replaced by the earlier result");
+  const noWords = fillCarried({ ...raw, cells: [{ ...stub, theme: "dark", screenshot: "ready--dark--390.png", words: 99 }] }, earlier) as UiEvidenceManifest;
+  assert(noWords.cells[0]!.words === undefined, "words follow the earlier cell, even when it had none");
+  const orphan = { ...stub, state: "gone" };
+  assert((fillCarried({ ...raw, cells: [orphan] }, earlier) as UiEvidenceManifest).cells[0] === orphan, "a stub with no previous cell is left for the checks to refuse");
+  assert(fillCarried(raw, null) === raw, "no previous run ⇒ the manifest is returned as sent");
+  assert(fillCarried("nope", earlier) === "nope", "a non-object is returned as sent");
+}
+
 async function main(): Promise<void> {
   pureCases();
   await compareCases();
   await carryCases();
+  fillCases();
   await validateCases();
   await diskCases();
   await polishCases();
