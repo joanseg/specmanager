@@ -6,12 +6,13 @@ import { sheetFileName } from "./list.js";
 
 /**
  * Size caps. A sheet larger than either is scaled to fit; under the minimum
- * scale it is split into one sheet per theme. Provisional: the legibility
- * probe (plan 1.24) sets them.
+ * scale it is split into one sheet per theme. Set by the legibility probe
+ * (plan 1.24): an 11 px line read at 0.92 and 0.74, not at 0.5, and a 1568 px
+ * cap put this probe's matrix at 0.5.
  */
 export const SHEET_MAX_EDGE = 2576;
 export const SHEET_MAX_PIXELS = 3_750_000;
-export const SHEET_MIN_SCALE = 0.5;
+export const SHEET_MIN_SCALE = 0.75;
 
 /** Space around and between tiles, and the label band above each tile, in sheet pixels. */
 export const SHEET_GAP = 16;

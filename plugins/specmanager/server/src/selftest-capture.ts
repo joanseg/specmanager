@@ -493,6 +493,7 @@ function sheetCases(): void {
   assert(split.every((p) => p.tiles[0]!.file === "mockup--1.png" && p.tiles.length === 3 && within(p)), "sheet: each split sheet has the mockup tile and fits the caps");
   const lone = sheetLayout("Long", mock, [{ theme: "light", tiles: [tile("long--light--390.png", 390, 9000)] }]);
   assert(lone.length === 1 && lone[0]!.file === "sheet--long.png" && lone[0]!.scale < SHEET_MIN_SCALE, "sheet: one theme is never split");
+  assert(SHEET_MAX_EDGE === 2576 && SHEET_MAX_PIXELS === 3_750_000 && SHEET_MIN_SCALE === 0.75, "sheet: the caps the legibility probe set (plan 1.24)");
   assert(sheetLayout("Gone", mock, [{ theme: "light", tiles: [] }]).length === 0, "sheet: no sheet when no cell has a tile");
   assert(sheetLayout("Plain", null, [tall("light")])[0]!.tiles.length === 2, "sheet: a state with no mockup has no mockup tile");
 
@@ -737,7 +738,7 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
   const split = ["sheet--huge--light.png", "sheet--huge--dark.png"].map((f) => path.join(dir, f));
   assert(
     split.every((f) => fs.existsSync(f) && pngSize(f).height <= SHEET_MAX_EDGE) && !fs.existsSync(path.join(dir, "sheet--huge.png")),
-    "sheets: a state that would drop under half size is split into one sheet per theme"
+    "sheets: a state that would drop under the minimum scale is split into one sheet per theme"
   );
   assert(/sheet--huge--dark\.png\s+sheet \d+×2576 · scale 0\.\d+/.test(run.stdout), "sheets: the table gives a scaled sheet's size and scale");
   assert(!fs.readdirSync(dir).some((f) => f.startsWith("sheet--hand")), "sheets: a by-hand state with no PNGs has no sheet");

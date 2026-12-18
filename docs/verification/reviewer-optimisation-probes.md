@@ -92,3 +92,31 @@ Each flag was tried alone and removed only its own row. Feature names come from 
 **Limit.** `SkipListAccountsWithoutGaiaCookies` skips the account check only while the profile holds no Google cookies. A state that signs in with Google sets them, and Chrome may then call `ListAccounts`. That call follows the page's own sign-in, and the profile is deleted after the run.
 
 **Verdict: done.** With these flags the helper's Chrome contacts only the hosts the page asks for, so "sends no data on its own" holds for the capture helper. Re-run the probe after a Chrome major update; new background features arrive enabled.
+
+## 1.24 Sheet legibility — the three size constants (Q-A)
+
+**Date:** 2026-12-18. **Machine:** macOS 26.6.2, Chrome `Chrome/159.0.8154.108`. **Reader:** this build session (Claude Opus 5.5), opening each sheet with the Read tool, as the reviewer does.
+
+**Seeded page.** A pay-request screen served on `127.0.0.1`, light and dark by `prefers-color-scheme`, with two defects against its mockup:
+
+- the big figure reads `$1 . 00`; the mockup reads `$1.00`;
+- an 11 px caption reads `… network fee up to $0.52`; the mockup reads `$0.25`.
+
+**Matrix.** The real helper (`node dist/capture.js`, scratch build) captured 2 themes × widths 320, 390 and 1280 (viewport height 844), plus mockup 1 from a Design-doc file: one state, 6 cells and a mockup tile. Sheets were rendered from the same list three times, changing only the caps in the scratch build:
+
+| Caps | Sheet | Scale | `$1 . 00` vs `$1.00` | 11 px `$0.52` vs `$0.25` |
+|---|---|---|---|---|
+| 2576 px, 3.75 MP | 2270 × 1650 | 0.921 | seen at once, every cell | read clearly on every cell and the mockup |
+| 2576 px, 2.48 MP (forced) | 1841 × 1346 | 0.741 | seen at once | small but read: `$0.52` on cells, `$0.25` on the mockup |
+| 1568 px, 1.2 MP | 1272 × 942 | 0.502 | still seen | not reliable: a grey smudge with a guessable shape; the mockup's figure could not be read |
+
+Labels, row figures (`$12.40`, `up to $0.01`) and the button stayed legible at every cap. Only the 11 px line was lost, and only at about half size.
+
+**Constants set** (`server/src/capture/sheet.ts`):
+
+- `SHEET_MAX_EDGE = 2576` and `SHEET_MAX_PIXELS = 3_750_000` — kept. At the 1568 px cap this ordinary matrix already fell to 0.5, where small text is lost.
+- `SHEET_MIN_SCALE = 0.75` — raised from 0.5. The 11 px line read at 0.74 and not at 0.50, so a sheet that would go under 0.75 is split per theme instead. A split costs one more image; a missed figure costs a wrong pass.
+
+A self-test case pins the three values.
+
+**Verdict: Q-A settled — 2576 px and 3.75 MP, minimum scale 0.75.** The 1568 px cap is cheaper per sheet but loses 11 px text on a normal three-width matrix. Small text is exactly what the reviewer must read, so the larger cap stays.
