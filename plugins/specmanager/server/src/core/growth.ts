@@ -21,6 +21,7 @@ import {
   ScorecardChannel,
   ScorecardSchema,
   SEARCH_SOURCE_IDS,
+  SURFACE_IDS,
 } from "./types.js";
 import {
   growthDir,
@@ -439,10 +440,14 @@ async function pendingShipSummaries(root: string): Promise<PendingShipSummary[]>
   return entries.filter((e) => titles.has(e.featureId)).map((e) => ({ ...e, title: titles.get(e.featureId)! }));
 }
 
-/** Profile fields an audit may set; `areas` merges per area. */
+/** Profile fields an audit may set; `areas` merges per area; `surfaces` and `dataSources` replace whole. */
 export type ProfilePatch = Partial<
   Pick<ProductProfile, "title" | "site" | "audience" | "pitch" | "recommendations" | "competitors">
-> & { areas?: Partial<ProductProfile["areas"]> };
+> & {
+  areas?: Partial<ProductProfile["areas"]>;
+  surfaces?: ProductProfile["surfaces"];
+  dataSources?: ProductProfile["dataSources"];
+};
 
 /** Scorecard fields an audit or a measure job may set; `checkedAt` defaults to now. */
 export type ScorecardPatch = Partial<Pick<Scorecard, "channels" | "analytics" | "checkedAt">>;
@@ -463,6 +468,34 @@ function checkRecommendations(recs: ProductProfile["recommendations"]): void {
   if (bare) throw new Error(`Recommended channel "${bare.channel}" has no reason`);
 }
 
+/** Refuse a list that misses, repeats or adds to `ids`; `what` names the list in the error. */
+function checkIdList(what: string, listed: { id: string }[], ids: readonly string[]): void {
+  const unknown = listed.filter((e) => !ids.includes(e.id)).map((e) => e.id);
+  if (unknown.length > 0) throw new Error(`Unknown ${what} id: ${unknown.join(", ")}`);
+  const repeated = ids.filter((id) => listed.filter((e) => e.id === id).length > 1);
+  if (repeated.length > 0) throw new Error(`Repeated ${what} id: ${repeated.join(", ")}`);
+  const missing = ids.filter((id) => !listed.some((e) => e.id === id));
+  if (missing.length > 0) throw new Error(`Missing ${what} id: ${missing.join(", ")}`);
+}
+
+/**
+ * Source-list rules (R40, R46): `surfaces` and `dataSources` are set together or not at all,
+ * each lists every id of its list once, and no `areas` check may carry a data-source id.
+ */
+function checkSourceLists(patch: ProfilePatch): void {
+  const sourceIds = DATA_SOURCES.map((d) => d.id as string);
+  for (const area of Object.values(patch.areas ?? {})) {
+    const hit = area?.checks.find((c) => sourceIds.includes(c.id));
+    if (hit) throw new Error(`Check ${hit.id} is a data source: data sources go in dataSources, not areas`);
+  }
+  if (patch.surfaces === undefined && patch.dataSources === undefined) return;
+  if (patch.surfaces === undefined || patch.dataSources === undefined) {
+    throw new Error("Set surfaces and dataSources together, or neither");
+  }
+  checkIdList("surface", patch.surfaces, SURFACE_IDS);
+  checkIdList("data source", patch.dataSources, sourceIds);
+}
+
 /** The scorecard's current metric values keyed by channel id, as one history entry; null when none. */
 function historyEntry(scorecard: Scorecard): Scorecard["history"][number] | null {
   const values: Record<string, number> = {};
@@ -476,6 +509,7 @@ function historyEntry(scorecard: Scorecard): Scorecard["history"][number] | null
  * version. A profile patch that sets `areas` or `recommendations` is an audit: it needs 2–3
  * recommendations with reasons and stamps `auditedAt`. A scorecard patch appends the previous
  * numbers to `history`, keeping the newest `GROWTH_HISTORY_CAP`. Plays, notes and digests are untouched.
+ * `surfaces` and `dataSources` are checked by `checkSourceLists`; a patch with neither keeps the stored lists.
  */
 export async function writeGrowthProfile(
   input: GrowthProfileWrite,
@@ -491,6 +525,7 @@ export async function writeGrowthProfile(
   }
   const now = nowIso();
   const patch = input.profile ?? {};
+  checkSourceLists(patch);
   const isAudit = patch.areas !== undefined || patch.recommendations !== undefined;
   const profile = ProductProfileSchema.parse({
     ...current,
