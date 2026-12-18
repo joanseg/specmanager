@@ -12,6 +12,7 @@ import { PassThrough } from "node:stream";
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
 import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.js";
+import { describeStep } from "./capture/steps.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -231,11 +232,51 @@ async function protocolCases(): Promise<void> {
   assert(closed === "Chrome closed the debugging pipe", "session: a closed pipe rejects pending calls");
 }
 
+function stepsCases(): void {
+  const secret = "s3cret-Value";
+  const steps = parseCaptureList({
+    baseUrl: "http://127.0.0.1:1",
+    envFile: "/tmp/x.env",
+    themes: ["light"],
+    widths: ["390"],
+    signIn: [
+      { goto: "/login" },
+      { click: "text=Continue" },
+      { fill: "#email", env: "EMAIL" },
+      { fill: "#code", totp: "OTP_SECRET" },
+      { fill: "#note", text: secret },
+      { press: "Enter" },
+      { waitFor: "text=Home" },
+      { waitFor: 250 },
+      { eval: `localStorage.setItem('token','${secret}')` },
+    ],
+    states: [{ id: "a" }],
+  }).signIn;
+  const lines = steps.map(describeStep);
+  assert(
+    JSON.stringify(lines) ===
+      JSON.stringify([
+        "goto /login",
+        "click text=Continue",
+        "fill #email ← env EMAIL",
+        "fill #code ← totp OTP_SECRET",
+        "fill #note ← text (12 chars)",
+        "press Enter",
+        "waitFor text=Home",
+        "waitFor 250 ms",
+        "eval (44 chars)",
+      ]),
+    "steps: describeStep names each of the six steps"
+  );
+  assert(!lines.join("\n").includes(secret), "steps: describeStep never prints a text or eval value");
+}
+
 async function main(): Promise<void> {
   listCases();
   secretsCases();
   chromeCases();
   await protocolCases();
+  stepsCases();
   console.log("\nAll capture assertions passed.");
 }
 
