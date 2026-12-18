@@ -21,7 +21,8 @@
 // research next after a result); voice.md (path, id, in-place rewrite), fanout and launch
 // origins and scheduledFor through a round trip, and dated doc names; gap handoff (one draft
 // feature per gap with its growth origin, idempotence per product and gap, a re-audit that does
-// not offer a handed-off gap again).
+// not offer a handed-off gap again); data sources (an old profile with no lists, `present: null`,
+// a full audit, every refused source-list write, a source id in areas).
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -30,6 +31,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   ACTIVE_WINDOW_MS,
+  DATA_SOURCES,
+  SURFACE_IDS,
+  type DataSourceEntry,
+  type Surface,
   CONFIRM_TTL_MS,
   confirmPlay,
   recordPublish,
@@ -335,6 +340,7 @@ async function main(): Promise<void> {
   await shipChecks();
   await gapChecks();
   await insightChecks();
+  await sourceProfileChecks();
 
   await fs.rm(root, { recursive: true, force: true });
   console.log("selftest-growth: all checks passed");
@@ -1168,5 +1174,82 @@ async function insightChecks(): Promise<void> {
     "docs[] lists digests oldest first, so the newest digest is the window's start"
   );
   assert(!(await fs.readdir(productNotesDir(p.slug, root))).some((n) => !n.endsWith("-ai-visibility.md")), "a digest writes nothing under notes/");
+  await fs.rm(root, { recursive: true, force: true });
+}
+
+/** Every surface, present unless `over` says otherwise. */
+function surfaceList(over: Partial<Record<string, boolean | null>> = {}): Surface[] {
+  return SURFACE_IDS.map((id) => ({ id, present: id in over ? over[id]! : true, evidence: `evidence for ${id}` }));
+}
+
+/** Every data source, missing (no tool) unless `over` sets its fields. */
+function sourceList(over: Record<string, Partial<DataSourceEntry>> = {}): DataSourceEntry[] {
+  return DATA_SOURCES.map(({ id }) => ({ id, tool: null, access: false, hint: "", evidence: "", ...over[id] }));
+}
+
+/**
+ * 20. Data sources: profile and write rules (R40, R46, R47). A profile written before the source
+ * lists parses with both empty and `dataSources: []` in the summary; `present: null` parses; a full
+ * audit is accepted; a missing, unknown or repeated id is refused, and so is one list alone; a
+ * data-source id in areas is refused; an audit with neither list keeps the stored ones.
+ */
+async function sourceProfileChecks(): Promise<void> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "specmanager-sources-"));
+  await initProject(root);
+  const p = await createProduct({ title: "Source Co", site: "https://source.example", repos: [] }, root);
+
+  const file = productProfileFile(p.slug, root);
+  const legacy = JSON.parse(await fs.readFile(file, "utf8"));
+  delete legacy.surfaces;
+  delete legacy.dataSources;
+  await fs.writeFile(file, JSON.stringify(legacy, null, 2), "utf8");
+  const old = await readProduct(p.id, root);
+  assert(old.surfaces.length === 0 && old.dataSources.length === 0, "a profile written before the source lists parses with both empty");
+  const oldSummary = (await growthOverview(p.id, root)).products[0]!;
+  assert(Array.isArray(oldSummary.dataSources) && oldSummary.dataSources.length === 0, "an old profile's summary carries dataSources: []");
+
+  const audit = (profile: Parameters<typeof writeGrowthProfile>[0]["profile"]) =>
+    writeGrowthProfile({ productId: p.id, profile: { recommendations: recs("x", "seo"), ...profile } }, root);
+
+  const bare = sourceList().map(({ access: _omit, ...rest }) => rest) as DataSourceEntry[];
+  const full = await audit({ surfaces: surfaceList({ app: null, paid: false }), dataSources: bare });
+  assert(
+    full.profile.surfaces.length === SURFACE_IDS.length && full.profile.dataSources.length === DATA_SOURCES.length,
+    `a full audit with ${SURFACE_IDS.length} surfaces and ${DATA_SOURCES.length} sources is accepted`
+  );
+  assert(full.profile.surfaces.find((s) => s.id === "app")?.present === null, "a surface with present: null parses and is stored");
+  assert(full.profile.surfaces.find((s) => s.id === "paid")?.present === false, "a surface with present: false parses and is stored");
+  const raw = JSON.parse(await fs.readFile(file, "utf8"));
+  assert(raw.dataSources.every((d: { access: boolean }) => d.access === false), "an entry without access is stored with access: false");
+
+  const v = full.profile.version;
+  const dropped = sourceList().filter((d) => d.id !== "connected.revenue");
+  await rejects(() => audit({ surfaces: surfaceList(), dataSources: dropped }), "connected.revenue", "a source list missing an id is refused, naming it");
+  await rejects(
+    () => audit({ surfaces: surfaceList(), dataSources: [...sourceList(), { id: "connected.mystery", tool: null, access: false, hint: "", evidence: "" }] }),
+    "Unknown data source id: connected.mystery",
+    "an unknown source id is refused"
+  );
+  await rejects(
+    () => audit({ surfaces: surfaceList(), dataSources: [...sourceList(), sourceList()[0]!] }),
+    "Repeated data source id: connected.search-console",
+    "a repeated source id is refused"
+  );
+  await rejects(
+    () => audit({ surfaces: surfaceList().filter((s) => s.id !== "tiktok"), dataSources: sourceList() }),
+    "Missing surface id: tiktok",
+    "a surface list missing an id is refused"
+  );
+  await rejects(() => audit({ dataSources: sourceList() }), "together", "dataSources without surfaces is refused");
+  await rejects(() => audit({ surfaces: surfaceList() }), "together", "surfaces without dataSources is refused");
+  const sourceInAreas = gapAreas([{ id: "connected.ai-assistants", label: "AI assistants", result: "gap" }]);
+  await rejects(() => audit({ areas: sourceInAreas }), "data sources go in dataSources", "a data-source id in areas is refused");
+  assert((await readProduct(p.id, root)).version === v, "refused source-list writes leave the profile untouched");
+
+  const kept = await audit({ pitch: "still here" });
+  assert(
+    kept.profile.surfaces.length === SURFACE_IDS.length && kept.profile.dataSources.length === DATA_SOURCES.length,
+    "an audit that sets neither list keeps the stored ones"
+  );
   await fs.rm(root, { recursive: true, force: true });
 }
