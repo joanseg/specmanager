@@ -49,6 +49,14 @@ Run these before every push to `main`, not only before a release: the directory 
 
   Expect a list of `ok` lines ending in `All directory-conformance assertions passed.` A `FAIL:` line names the file or field that breaks a directory rule (a file over 256 KiB, more than 512 files, a `.map` file, a lockfile out of step, and so on). Fix it before you push.
 
+- [ ] **Run the capture selftest with Chrome required.**
+
+  ```bash
+  cd plugins/specmanager/server && SPECMANAGER_REQUIRE_CHROME=1 npm run selftest-capture
+  ```
+
+  Expect `All capture assertions passed.` It needs Google Chrome or Chromium on the machine: with `SPECMANAGER_REQUIRE_CHROME=1` a missing browser is a failure, not a skip, so the browser cases and the README disclosure check both run before you push.
+
 - [ ] **Validate the manifest.** From the repo root:
 
   ```bash
@@ -273,7 +281,7 @@ These are suggestions. You sign the form, so check each one against `plugins/spe
 | How long does it keep data? | **It keeps none.** Nothing reaches the publisher, so there is nothing to retain. The documents stay in the user's repository until the user deletes them. | "Sends no data on its own." plus "Keeps small state files.", which lists the pidfile and the cache files under `.claude/specs/.cache/`, all local. |
 | Is it intended for people under 18? | **No.** It is a tool for people running software projects. | The README's opening paragraph. This one is a statement of your intent, not a fact about the code. |
 
-If the form has a free-text box, state these eight facts there. None of them changes an answer above, but a reviewer will find all eight in the source and should not find them undisclosed:
+If the form has a free-text box, state these nine facts there. None of them changes an answer above, but a reviewer will find all nine in the source and should not find them undisclosed:
 
 - Dependencies are downloaded from the npm registry when the plugin is installed. ("Installs dependencies.") Claude Code does this, from the lockfile; no user data is involved.
 - The architecture agent's prompt tells Claude it may look up public library documentation with the session's own web tools (Context7 or web fetch). That runs inside the user's Claude session under the user's permissions; the plugin's code makes no request. The designer may likewise read reference URLs the user gave it. ("Sends no data on its own.")
@@ -283,6 +291,7 @@ If the form has a free-text box, state these eight facts there. None of them cha
 - In Growth mode, the publish step can post an approved play to a channel the user connected in their own session (for example an X or LinkedIn connector). It shows the exact text, channel and account first and posts only after the user picks Post now for that one play; nothing posts in bulk, on a schedule, from the board or from the growth agent. The post goes from the user's session through that connector with the service's own login; the plugin's code makes no request. ("Posts to your connected channels, only after you confirm each post.")
 - During a build Claude makes local git commits and never pushes. ("Edits code and commits during a build.")
 - After a feature's last phase, the build command may offer to send that feature's anonymised SpecManager lessons to the plugin's own GitHub repository as one issue. It is off unless the user picks it and sees the exact text first, and Claude sends it with the user's own `gh` login; the plugin's code makes no request. ("Can open one GitHub issue, only if you choose to.")
+- During a build's UI review, the reviewer may run the plugin's capture helper (`server/dist/capture.js`) with Node. It starts the Google Chrome or Chromium already installed, headless, on a fresh temporary profile it deletes afterwards, never the user's own profile; it listens on no port and downloads no browser. It opens only the pages on the reviewer's list (the user's app, usually on `localhost`) and the feature's mockups file, and writes screenshots, sheets and a JSON report only into that review's git-ignored run folder. Chrome starts with no start tab and its background services off; behind a logging proxy it contacted only the page's own hosts (`docs/verification/reviewer-optimisation-probes.md`, probe 1.23), though a page that signs in with Google may let Chrome check that account as part of the sign-in. The plugin's server makes no request; the helper is a separate short-lived program that Claude starts in the user's session, under the user's permissions. ("May start a headless Chrome during a UI review.")
 
 What would change an answer:
 

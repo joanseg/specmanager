@@ -140,10 +140,11 @@ npm run dev                # vite dev server
 npm run build              # tsc + vite build → ui/dist (served by the board server)
 ```
 
-Self-tests are hand-rolled scripts in `server/dist/`, not a test runner; run one by name with `npm run <name>` from `server/`. There are 18, plus `smoke-mcp`:
+Self-tests are hand-rolled scripts in `server/dist/`, not a test runner; run one by name with `npm run <name>` from `server/`. There are 19, plus `smoke-mcp`:
 
 - `selftest-directory` — Anthropic directory conformance of the shipped plugin folder (the pre-release check).
 - `selftest` (core flow against a tmp dir), `selftest-board` (REST + WS + file watcher), `selftest-phases`, `selftest-build` (per-phase gates + walkthrough storage), `selftest-tiers`, `selftest-stopgate`, `selftest-roundtrip`, `selftest-pidfile`, `selftest-shutdown`, `selftest-autoport`, `selftest-repos`, `selftest-specslice`, `selftest-research` (studies, gates, outdated flags, handoff), `selftest-evidence`, `selftest-lessons`, `selftest-growth` (products, the audit rules, the four channel states).
+- `selftest-capture` — the reviewer's capture helper (`server/dist/capture.js`): pure cases (list, secrets, flags, sheets, report, import isolation, the README disclosure bullet) always run; the browser cases need Google Chrome or Chromium and print `SKIP (no Chrome)` without one. Gates and releases run it as `SPECMANAGER_REQUIRE_CHROME=1 npm run selftest-capture`, so a missing Chrome fails instead of skipping. It reads `README.md` two levels above `dist/`, so a scratch build must mirror that layout.
 - `selftest-prompts` — prompt-invariant regression net over `agents/` + `commands/`, including snippet parity. Most entries pin exact min/max counts, so an edit can fail it by adding a line, not only by removing one: `commands/specmanager-build.md` is already at INV-4's max for `--bulk` lines and INV-2's max for `clear_active_build` lines.
 - `smoke-mcp` — MCP wire protocol + tools registered.
 
@@ -159,7 +160,7 @@ A **release** is any push to `main` that changes files under `plugins/specmanage
 
 1. **Bump `version`** in `plugins/specmanager/.claude-plugin/plugin.json` (semver: patch for fixes, minor for features).
 2. **Rebuild** — `npm ci` at the plugin root, then `npm ci && npm run build` in `server/` and in `ui/`. Commit any change under either `dist/`.
-3. **`npm run selftest-directory`** in `server/` — must end with `All directory-conformance assertions passed.` A `FAIL:` line names the file or field to fix.
+3. **`npm run selftest-directory`** in `server/` — must end with `All directory-conformance assertions passed.` A `FAIL:` line names the file or field to fix. Then **`SPECMANAGER_REQUIRE_CHROME=1 npm run selftest-capture`** — must end with `All capture assertions passed.`
 4. **`claude plugin validate plugins/specmanager`** from the repo root — must print `✔ Validation passed` with no warning.
 
 **A surface test is also required when the release changes packaging** — anything in `plugin.json` beyond the `version` bump, `.mcp.json`, `hooks/`, the plugin-root `package.json` / `package-lock.json`, `ui/vite.config.ts` or `server/tsconfig.json`. Run it yourself, headless, in an empty scratch project outside the repo: `claude --plugin-dir <repo>/plugins/specmanager -p "<call specmanager_init, create_feature and board_url, then curl the board>" --output-format stream-json --verbose`. When launching it from inside a Claude Code session, run the child under `env -i HOME=$HOME PATH=$PATH USER=$USER LOGNAME=$LOGNAME …` (an inherited `ANTHROPIC_API_KEY` overrides the CLI login; on macOS the login lives in the Keychain, which needs `USER`/`LOGNAME` and is tied to the config dir, so a scratch `CLAUDE_CONFIG_DIR` is not logged in — see `docs/verification/init-onboarding-surface.md`) and pass `--settings '{"enabledPlugins":{"specmanager@specmanager":false}}'` so only the checkout's plugin loads. It passes when the init event shows the `specmanager` MCP server `connected`, the tools succeed, the scratch project gains `.claude/specs/`, and the board answers 200. If the release touched `ui/`, also ask the owner to open and save a document in the board.
