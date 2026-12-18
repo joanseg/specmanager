@@ -1114,6 +1114,15 @@ function useEffect(callback, args) {
     currentComponent.__hooks._pendingEffects.push(state);
   }
 }
+function useLayoutEffect(callback, args) {
+  const state = getHookState(currentIndex++, 4);
+  if (!options._skipEffects && argsChanged(state._args, args)) {
+    state._passive = false;
+    state._value = callback;
+    state._pendingArgs = args;
+    currentComponent._renderCallbacks.push(state);
+  }
+}
 function useRef(initialValue) {
   currentHook = 5;
   return useMemo(() => ({ current: initialValue }), []);
@@ -1380,8 +1389,9 @@ export {
   createVNode as a,
   useEffect as b,
   createRoot as c,
-  useMemo as d,
-  useRef as e,
-  useState as f,
+  useLayoutEffect as d,
+  useMemo as e,
+  useRef as f,
+  useState as g,
   useCallback as u
 };

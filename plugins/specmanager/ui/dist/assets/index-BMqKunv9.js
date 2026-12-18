@@ -1,4 +1,4 @@
-import { f as useState, e as useRef, b as useEffect, a as createVNode, F as Fragment, d as useMemo, u as useCallback, c as createRoot, R as React } from "./preact-BS8xTpBQ.js";
+import { g as useState, f as useRef, b as useEffect, a as createVNode, F as Fragment, e as useMemo, d as useLayoutEffect, u as useCallback, c as createRoot, R as React } from "./preact-B9xQHnBY.js";
 import { E as Editor, q as rootCtx, e as defaultValueCtx, o as remarkStringifyOptionsCtx, h as editorViewOptionsCtx, t as serializerCtx, g as editorViewCtx } from "./milkdown-core-DsBn0yRa.js";
 import { c as commonmark, a as createCodeBlockCommand, b as toggleLinkCommand, w as wrapInBulletListCommand, e as wrapInHeadingCommand, t as toggleEmphasisCommand, d as toggleStrongCommand } from "./milkdown-preset-commonmark-CpU54TZM.js";
 import { g as gfm, i as insertTableCommand } from "./milkdown-preset-gfm-CDmNGmtb.js";
@@ -3459,7 +3459,7 @@ function SourceLine({ product, source }) {
   ] }) : source.state === "unknown" ? createVNode("span", { className: "badge badge--unk", children: [
     createVNode("i", { className: "ring ring--dotted", "aria-hidden": "true" }),
     "unknown"
-  ] }) : createVNode("span", { className: "badge badge--miss", children: "missing" });
+  ] }) : createVNode("span", { className: "srcs__state", children: "missing" });
   const where = source.state === "connected" ? createVNode("span", { className: "srcs__where", children: [
     "through ",
     source.tool
@@ -3482,7 +3482,7 @@ function SourcesDetail({ product }) {
   const unknown = product.dataSources.filter((s) => s.state === "unknown");
   const connected = due.filter((s) => s.state === "connected").length;
   const notNeeded = product.dataSources.filter((s) => s.state === "not-needed").length;
-  return createVNode("div", { className: "sc-detail", children: [
+  return createVNode("div", { className: "sc-detail sc-detail--sources", children: [
     createVNode("div", { className: "sc-detail__head", children: [
       createVNode("b", { children: [
         product.title,
@@ -3496,34 +3496,80 @@ function SourcesDetail({ product }) {
       ] })
     ] }),
     createVNode("ul", { className: "srcs", children: [...due, ...unknown].map((s) => createVNode(SourceLine, { product, source: s }, s.id)) }),
-    createVNode("p", { className: "srcs__foot", children: [
-      notNeeded > 0 && `${notNeeded} not needed. `,
-      "Connecting a source is a setup step, not a tracking gap."
+    notNeeded > 0 && createVNode("p", { className: "srcs__foot", children: [
+      notNeeded,
+      " not needed."
     ] })
   ] });
 }
 function UncheckedSources({ product }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
-  return createVNode("div", { className: "sc-sources", children: createVNode("button", {
-    type: "button",
-    className: "src-chip src-chip--unchecked",
-    title: cmd,
-    "aria-label": `Data sources not checked. Copy ${cmd}`,
-    onClick: () => {
-      var _a;
-      return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
-    },
-    children: "Data sources not checked"
-  }) });
-}
-function SourcesRow({ product, openId, onToggle }) {
-  if (product.dataSources.length === 0)
-    return createVNode(UncheckedSources, { product });
-  const chips = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
-  const tail = sourcesTail(product.dataSources);
   return createVNode("div", { className: "sc-sources", children: [
     createVNode("span", { className: "sc-sources__label", children: "Data sources" }),
-    chips.map((s) => {
+    createVNode("button", {
+      type: "button",
+      className: "src-chip src-chip--unchecked",
+      title: cmd,
+      "aria-label": `Data sources not checked. Copy ${cmd}`,
+      onClick: () => {
+        var _a;
+        return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
+      },
+      children: "not checked"
+    })
+  ] });
+}
+const MORE_SOURCES = "+more";
+function chipsThatFit(row, ghost) {
+  const start = ghost.getBoundingClientRect().left;
+  const right = (el) => el.getBoundingClientRect().right - start;
+  const chips = [...ghost.querySelectorAll(".src-chip")];
+  const more = ghost.querySelector(".src-more");
+  const tail = ghost.querySelector(".src-none:not(.src-more)");
+  const gap = parseFloat(getComputedStyle(ghost).columnGap) || 0;
+  const width = (el) => el ? gap + el.getBoundingClientRect().width + parseFloat(getComputedStyle(el).marginLeft) : 0;
+  const room = row.clientWidth;
+  for (let k = chips.length; k > 0; k--) {
+    const used = right(chips[k - 1]) + (k < chips.length ? width(more) : 0) + width(tail);
+    if (used <= room)
+      return k;
+  }
+  return 0;
+}
+function SourceChips({ product, openId, onToggle }) {
+  const chips = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
+  const tail = sourcesTail(product.dataSources);
+  const rowRef = useRef(null);
+  const ghostRef = useRef(null);
+  const [fit, setFit] = useState(chips.length);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const ghost = ghostRef.current;
+    if (!row || !ghost)
+      return;
+    const measure = () => setFit(chipsThatFit(row, ghost));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [product.dataSources]);
+  const hidden = chips.length - fit;
+  return createVNode("div", { className: "sc-sources", ref: rowRef, children: [
+    createVNode("div", { className: "src-ghost", "aria-hidden": "true", children: createVNode("div", { className: "src-ghost__row", ref: ghostRef, children: [
+      createVNode("span", { className: "sc-sources__label", children: "Data sources" }),
+      chips.map((s) => createVNode("span", { className: CHIP_CLASS[s.state], children: [
+        createVNode("i", { className: RING_CLASS[s.state] }),
+        s.label
+      ] }, s.id)),
+      createVNode("span", { className: "src-none src-more", children: [
+        "+",
+        chips.length,
+        " more"
+      ] }),
+      tail && createVNode("span", { className: "src-none", children: tail })
+    ] }) }),
+    createVNode("span", { className: "sc-sources__label", children: "Data sources" }),
+    chips.slice(0, fit).map((s) => {
       const title = sourceTitle(product, s);
       const open = openId === s.id;
       return createVNode("button", {
@@ -3539,8 +3585,25 @@ function SourcesRow({ product, openId, onToggle }) {
         ]
       }, s.id);
     }),
+    hidden > 0 && createVNode("button", {
+      type: "button",
+      className: `src-none src-more${openId === MORE_SOURCES ? " src-more--open" : ""}`,
+      title: chips.slice(fit).map((s) => s.label).join(", "),
+      "aria-expanded": openId !== null,
+      onClick: () => onToggle(MORE_SOURCES),
+      children: [
+        "+",
+        hidden,
+        " more"
+      ]
+    }),
     tail && createVNode("span", { className: "src-none", children: tail })
   ] });
+}
+function SourcesRow({ product, openId, onToggle }) {
+  if (product.dataSources.length === 0)
+    return createVNode(UncheckedSources, { product });
+  return createVNode(SourceChips, { product, openId, onToggle });
 }
 function UnauditedTile({ product }) {
   const cmd = `/specmanager-growth init ${product.slug}`;

@@ -60,7 +60,7 @@ const PESSO_SOURCES = DATA_SOURCES.map(({ id }) => ({
     id,
     tool: PESSO_SOURCE_TOOLS[id]?.tool ?? null,
     access: PESSO_SOURCE_TOOLS[id]?.access ?? false,
-    hint: id === "connected.search-console" ? "/seo google setup or a Search Console connector" : "",
+    hint: id === "connected.search-console" ? "/seo google setup or Google Search Console" : "",
     evidence: PESSO_SOURCE_TOOLS[id]?.evidence ?? "",
 }));
 async function seedPesso(root, withGaps = false) {

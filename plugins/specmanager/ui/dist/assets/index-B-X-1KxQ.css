@@ -3148,12 +3148,14 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 /* Data sources row under an audited product's tiles (mockups 14, 15 and 17). Desktop only. */
 .sc-sources {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
-  margin: 2px 0 8px 11.5rem;
-  padding: 0.45rem 0 0.1rem;
+  /* Bottom 4px + the next row's 4px top padding = the 8px between two rows with no sources line (R54). */
+  margin: 2px 0 4px 11.5rem;
+  padding: 0.45rem 0 0;
   border-top: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
   max-width: 58rem;
 }
@@ -3178,8 +3180,18 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 .sc-sources .src-chip--missing .ring { border-color: var(--outline); }
 .src-chip--noaccess { border-color: var(--outline-variant); color: var(--on-surface-variant); }
 .src-chip--unchecked { border-style: dotted; border-color: var(--outline-variant); color: var(--on-surface-variant); }
-.src-chip--open { color: var(--primary); border-color: var(--primary); background: var(--tb-active-bg); }
+/* Pressed chip: the open-tile look (R50); its ring keeps the state mark. */
+.src-chip--open { border-style: solid; border-color: var(--primary); color: var(--primary); box-shadow: 0 0 0 3px var(--tb-active-bg); }
 .src-none { font-family: var(--font-mono); font-size: 0.66rem; color: var(--on-surface-variant); opacity: 0.75; margin-left: 4px; }
+/* "+N more" (R48): a quiet button like the count; it opens the same sources detail. */
+.src-none { white-space: nowrap; }
+button.src-more { all: unset; cursor: pointer; font-family: var(--font-mono); font-size: 0.66rem; color: var(--on-surface-variant); opacity: 0.75; margin-left: 4px; white-space: nowrap; }
+button.src-more:hover { color: var(--on-surface); opacity: 1; }
+button.src-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+button.src-more.src-more--open { color: var(--primary); opacity: 1; }
+/* Off-screen copy of the full row, measured to find how many chips fit on one line. */
+.src-ghost { position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.src-ghost__row { display: flex; align-items: center; gap: 6px; width: max-content; }
 .sc-sources .ring,
 .srcs .ring {
   display: inline-block;
@@ -3216,9 +3228,13 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
 }
 .srcs li:nth-child(odd) { background: color-mix(in srgb, var(--surface-container-high) 45%, transparent); }
 .srcs__name { color: var(--on-surface); }
+/* A missing row's state: plain quiet text, no badge box (R49). */
+.srcs__state { padding: 0 0.4rem; font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.02em; color: var(--on-surface-variant); }
 .srcs__where { font-family: var(--font-mono); font-size: 0.7rem; overflow-wrap: anywhere; }
 .srcs__where--cmd { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; text-align: left; padding: 0; }
 .srcs__foot { margin-top: 0.55rem !important; font-size: 0.8rem; }
+/* The sources detail spans to the .sc-sources rule's right edge (R55): rule = 11.5rem + 58rem, detail starts at 11.6rem. */
+.sc-detail--sources { max-width: calc(11.5rem + 58rem - 11.6rem); }
 .badge--miss { background: transparent; box-shadow: inset 0 0 0 1px var(--outline-variant); }
 .badge--unk { background: transparent; border: 1px dotted var(--outline); }
 @media (max-width: 700px) {
