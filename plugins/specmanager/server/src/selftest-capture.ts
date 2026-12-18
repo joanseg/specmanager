@@ -7,7 +7,14 @@
 //
 // Usage: node dist/selftest-capture.js
 
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
@@ -299,6 +306,141 @@ function argsCases(): void {
   assert(viewportHeight({ ...list, viewportHeight: 700 }, 390) === 700, "run: the list's viewportHeight wins");
 }
 
+// ---------------------------------------------------------------------------
+// Browser cases: an in-process fixture app on 127.0.0.1 and the real command.
+
+/** The fixture app's pages: light and dark by `prefers-color-scheme`. */
+const FIXTURE_PAGES: Record<string, string> = {
+  "/a": "<h1>State A</h1><p>Ready to pay</p>",
+  "/b": "<h1>State B</h1><p>Request expired</p>",
+};
+
+function fixturePage(body: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:24px;font:16px/1.4 sans-serif;background:#fff;color:#111}
+@media (prefers-color-scheme: dark){body{background:#111;color:#eee}}
+</style></head><body>${body}</body></html>`;
+}
+
+/** Start the fixture app on a free loopback port; resolves with its base URL and a closer. */
+async function fixtureServer(): Promise<{ baseUrl: string; close: () => Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    const page = FIXTURE_PAGES[new URL(req.url ?? "/", "http://x").pathname];
+    if (page === undefined) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(fixturePage(page));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** The compiled helper beside this self-test. */
+const CAPTURE_JS = fileURLToPath(new URL("./capture.js", import.meta.url));
+
+/** Run the helper on `listFile` with `extra` arguments; never blocks the event loop. */
+function runCapture(listFile: string, extra: string[] = []): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [CAPTURE_JS, listFile, ...extra], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (c: Buffer) => (stdout += c.toString()));
+    child.stderr.on("data", (c: Buffer) => (stderr += c.toString()));
+    child.on("close", (code) => resolve({ code: code ?? -1, stdout, stderr }));
+  });
+}
+
+/** Width and height from a PNG's IHDR. */
+function pngSize(file: string): { width: number; height: number } {
+  const b = fs.readFileSync(file);
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+}
+
+/** Write `list` as `<dir>/capture-list.json`; returns its path. */
+function writeList(dir: string, list: Record<string, unknown>): string {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "capture-list.json");
+  fs.writeFileSync(file, JSON.stringify(list, null, 2));
+  return file;
+}
+
+/** The fixture's 2 states × 2 themes × 2 widths list. */
+function matrixList(baseUrl: string): Record<string, unknown> {
+  return {
+    baseUrl,
+    themes: ["light", "dark"],
+    widths: ["390", "320"],
+    states: [
+      { id: "a", mockup: 1, steps: [{ goto: "/a" }, { waitFor: "text=Ready to pay" }] },
+      { id: "b", mockup: 2, steps: [{ goto: "/b" }, { waitFor: "text=Request expired" }] },
+    ],
+  };
+}
+
+async function matrixCases(work: string, baseUrl: string): Promise<void> {
+  const dir = path.join(work, "r1");
+  const run = await runCapture(writeList(dir, matrixList(baseUrl)));
+  assert(run.code === 0, `browser: one command captures the matrix, exit 0${run.code === 0 ? "" : ` (got ${run.code}: ${run.stderr.trim()})`}`);
+  const files = ["a", "b"].flatMap((s) => ["light", "dark"].flatMap((t) => ["390", "320"].map((w) => `${s}--${t}--${w}.png`)));
+  assert(files.every((f) => fs.existsSync(path.join(dir, f))), "browser: 2 states × 2 themes × 2 widths = 8 PNGs");
+  assert(
+    files.every((f) => {
+      const { width, height } = pngSize(path.join(dir, f));
+      return width === Number(f.slice(-7, -4)) && height === 844;
+    }),
+    "browser: each PNG is its width × 844 at scale factor 1"
+  );
+  const light = fs.readFileSync(path.join(dir, "a--light--390.png"));
+  const dark = fs.readFileSync(path.join(dir, "a--dark--390.png"));
+  assert(!light.equals(dark), "browser: light and dark differ (prefers-color-scheme emulated)");
+  assert(/8 captured, 0 failed · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
+
+  const again = await runCapture(path.join(dir, "capture-list.json"));
+  assert(again.code === 0, "browser: an unrecorded run folder can be captured again");
+  fs.writeFileSync(path.join(dir, "manifest.json"), "{}");
+  const refused = await runCapture(path.join(dir, "capture-list.json"));
+  assert(refused.code === 2 && refused.stderr.includes("already holds manifest.json"), "browser: a recorded run folder is refused, exit 2");
+
+  const bad = await runCapture(writeList(path.join(work, "bad"), { ...matrixList(baseUrl), widths: ["wide"] }));
+  assert(bad.code === 2 && bad.stderr.includes(`width "wide"`), "browser: an invalid list exits 2");
+  if (process.platform !== "win32") {
+    const deadFile = writeList(path.join(work, "dead"), matrixList(baseUrl));
+    const dead = await new Promise<{ code: number; stderr: string }>((resolve) => {
+      const child = spawn(process.execPath, [CAPTURE_JS, deadFile], { env: { ...process.env, CHROME_PATH: "/usr/bin/true" }, stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr.on("data", (c: Buffer) => (stderr += c.toString()));
+      child.on("close", (code) => resolve({ code: code ?? -1, stderr }));
+    });
+    assert(dead.code === 3 && dead.stderr.includes("Chrome did not answer"), "browser: a Chrome that never answers exits 3");
+  }
+}
+
+/**
+ * Browser cases, when Chrome is found. With none: a SKIP notice and a pass,
+ * unless SPECMANAGER_REQUIRE_CHROME=1.
+ */
+async function browserCases(): Promise<void> {
+  const chrome = findChrome(process.env, process.platform, fs.existsSync);
+  if (chrome === null) {
+    if (process.env.SPECMANAGER_REQUIRE_CHROME === "1") throw new Error("FAIL: no Chrome found and SPECMANAGER_REQUIRE_CHROME=1");
+    console.log("SKIP (no Chrome): browser cases");
+    return;
+  }
+  const server = await fixtureServer();
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "specmanager-capture-test-"));
+  try {
+    await matrixCases(work, server.baseUrl);
+  } finally {
+    await server.close();
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   listCases();
   secretsCases();
@@ -306,6 +448,7 @@ async function main(): Promise<void> {
   await protocolCases();
   stepsCases();
   argsCases();
+  await browserCases();
   console.log("\nAll capture assertions passed.");
 }
 
