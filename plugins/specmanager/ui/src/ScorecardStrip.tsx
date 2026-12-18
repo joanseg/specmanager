@@ -434,7 +434,7 @@ function SourcesDetail({ product }: { product: ProductSummary }) {
   const connected = due.filter((s) => s.state === "connected").length;
   const notNeeded = product.dataSources.filter((s) => s.state === "not-needed").length;
   return (
-    <div className="sc-detail">
+    <div className="sc-detail sc-detail--sources">
       <div className="sc-detail__head">
         <b>{product.title} data sources</b>
         <span className="badge">
