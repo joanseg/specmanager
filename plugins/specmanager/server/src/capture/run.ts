@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { CapturePage } from "./chrome.js";
+import { kebabSlug } from "../core/spec-slice.js";
 import { cellFileName, type CaptureList, type CaptureState, type CaptureStep } from "./list.js";
 import { installMocks } from "./mock.js";
 import { mediaFeatures, stableShot } from "./settle.js";
@@ -61,9 +62,30 @@ async function applyTheme(ctx: StepContext, list: CaptureList, theme: string, lo
   }
 }
 
+/** The run's whole-run limit, unless `--timeout` says otherwise. */
+export const RUN_SECONDS = 300;
+
+/** Throws once the run's deadline has passed, so no further step or cell starts. */
+function checkDeadline(ctx: StepContext): void {
+  if (ctx.deadline !== undefined && Date.now() > ctx.deadline) throw new Error("the run's time limit passed");
+}
+
+/**
+ * `list` narrowed to the states `only` names (by id or its kebab form).
+ * Throws listing every name that matches no state.
+ */
+export function onlyStates(list: CaptureList, only: string[] | null): CaptureList {
+  if (only === null) return list;
+  const want = new Set(only.map(kebabSlug));
+  const unknown = only.filter((o) => !list.states.some((s) => kebabSlug(s.id) === kebabSlug(o)));
+  if (unknown.length) throw new Error(`--only names no state ${unknown.map((u) => `"${u}"`).join(", ")}`);
+  return { ...list, states: list.states.filter((s) => want.has(kebabSlug(s.id))) };
+}
+
 /** Run `steps` in order, logging each without its value. */
 async function runSteps(steps: CaptureStep[], ctx: StepContext, log: (line: string) => void, indent = "  "): Promise<void> {
   for (const step of steps) {
+    checkDeadline(ctx);
     log(`${indent}${describeStep(step)}`);
     await runStep(step, ctx);
   }
@@ -124,6 +146,7 @@ async function captureState(
   const removeMocks = await installMocks(ctx.page, state.mock);
   try {
     for (const [i, cell] of cells.entries()) {
+      checkDeadline(ctx);
       if (state.fresh || i === 0) {
         await ctx.page.send("Emulation.setEmulatedMedia", { features: mediaFeatures(null) });
         await setViewport(ctx.page, list, state.fresh ? cell.width : list.widths[0]!);

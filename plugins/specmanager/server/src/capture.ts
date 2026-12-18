@@ -13,7 +13,7 @@ import { MANIFEST_FILE } from "./core/ui-evidence.js";
 import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
 import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
 import { parseCaptureList, type CaptureList } from "./capture/list.js";
-import { captureList, failAll, signIn, webListProblems, type CellResult } from "./capture/run.js";
+import { RUN_SECONDS, captureList, failAll, onlyStates, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { preparePage } from "./capture/steps.js";
 
@@ -37,8 +37,6 @@ function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
   const out: string[] = [];
   if (args.previous !== null) out.push("--previous");
   if (args.assemble) out.push("--assemble");
-  if (args.only !== null) out.push("--only");
-  if (args.timeout !== null) out.push("--timeout");
   if (list.platform !== "web") out.push(`platform ${list.platform}`);
   if (list.mockups) out.push("mockups");
   return out;
@@ -77,12 +75,18 @@ async function main(): Promise<number> {
     const args = parseCaptureArgs(process.argv.slice(2));
     const listFile = path.resolve(args.list);
     const dir = path.dirname(listFile);
-    const list = readList(listFile);
+    const full = readList(listFile);
     if (fs.existsSync(path.join(dir, MANIFEST_FILE))) {
       throw new CaptureRefused(`${dir} already holds ${MANIFEST_FILE}; a recorded run is never overwritten`);
     }
-    const problems = [...webListProblems(list), ...notBuilt(list, args).map((x) => `${x} is not available in this build`)];
+    const problems = [...webListProblems(full), ...notBuilt(full, args).map((x) => `${x} is not available in this build`)];
     if (problems.length) throw new CaptureRefused(`Invalid capture list: ${problems.join("; ")}`);
+    let list: CaptureList;
+    try {
+      list = onlyStates(full, args.only);
+    } catch (err) {
+      throw new CaptureRefused((err as Error).message);
+    }
     const env = readEnv(list);
     secrets = Object.values(env);
 
@@ -92,7 +96,8 @@ async function main(): Promise<number> {
     let cells: CellResult[];
     try {
       await preparePage(browser.page);
-      const ctx = { page: browser.page, baseUrl: list.baseUrl, env };
+      const deadline = started + (args.timeout ?? RUN_SECONDS) * 1000;
+      const ctx = { page: browser.page, baseUrl: list.baseUrl, env, deadline };
       try {
         await signIn(list, ctx, log);
         cells = await captureList(list, dir, ctx, log);

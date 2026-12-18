@@ -456,6 +456,36 @@ async function optionCases(work: string, baseUrl: string, hits: Map<string, numb
   assert(hits.get("/fresh") === 4 && hits.get("/tall") === 1, "browser: fresh reaches the state again for every cell; the default reaches it once");
 }
 
+async function limitCases(work: string, baseUrl: string): Promise<void> {
+  const one = { baseUrl, themes: ["light"], widths: ["390"] };
+  const failing = {
+    ...one,
+    states: [
+      { id: "boom", steps: [{ eval: "(() => { throw new Error('x'); })()" }] },
+      { id: "hang", steps: [{ eval: "new Promise(() => {})" }] },
+      { id: "after", steps: [{ goto: "/fresh" }] },
+    ],
+  };
+  const file = writeList(path.join(work, "limits"), failing);
+  const run = await runCapture(file);
+  assert(run.code === 1, "limits: a failed state gives exit 1");
+  assert(/boom--light--390\.png\s+failed: eval \(\d+ chars\): the page threw/.test(run.stdout), "limits: a throwing step fails its state, value-free");
+  assert(/hang--light--390\.png\s+failed: .*within 10000 ms/.test(run.stdout), "limits: a step that never finishes fails after 10 s");
+  assert(/after--light--390\.png\s+captured/.test(run.stdout) && fs.existsSync(path.join(work, "limits", "after--light--390.png")), "limits: the run goes on after failed states");
+
+  const onlyDir = path.join(work, "only");
+  const only = await runCapture(writeList(onlyDir, failing), ["--only", "after"]);
+  assert(only.code === 0 && fs.readdirSync(onlyDir).filter((f) => f.endsWith(".png")).join() === "after--light--390.png", "limits: --only runs just the named states");
+  const unknown = await runCapture(path.join(onlyDir, "capture-list.json"), ["--only", "after,nope"]);
+  assert(unknown.code === 2 && unknown.stderr.includes(`--only names no state "nope"`), "limits: --only with an unknown state exits 2");
+
+  const slow = await runCapture(
+    writeList(path.join(work, "slow"), { ...one, states: [{ id: "slow", steps: [{ waitFor: 2500 }] }, { id: "late", steps: [{ goto: "/fresh" }] }] }),
+    ["--timeout", "2"]
+  );
+  assert(slow.code === 1 && /late--light--390\.png\s+failed: the run's time limit passed/.test(slow.stdout), "limits: --timeout stops new states once the run limit passes");
+}
+
 async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const dir = path.join(work, "r1");
   const envFile = writeEnv(work);
@@ -525,6 +555,7 @@ async function browserCases(): Promise<void> {
   try {
     await matrixCases(work, server.baseUrl);
     await optionCases(work, server.baseUrl, server.hits);
+    await limitCases(work, server.baseUrl);
   } finally {
     await server.close();
     fs.rmSync(work, { recursive: true, force: true });

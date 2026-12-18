@@ -16,6 +16,8 @@ export interface StepContext {
   baseUrl?: string;
   env: Record<string, string>;
   stepMs?: number;
+  /** Epoch ms after which no further step or cell starts (the run limit). */
+  deadline?: number;
 }
 
 /** A one-line description that names keys and selectors, never a value. */
@@ -139,25 +141,40 @@ async function goto(ctx: StepContext, target: string): Promise<void> {
   if (r.loaderId) await loaded;
 }
 
-/** Run one step. Throws a value-free message naming the step. */
+/** `work`, or a rejection once `ms` pass. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`did not finish within ${ms} ms`)), ms);
+  });
+  work.catch(() => undefined);
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Run one step, within the step limit. Throws a value-free message naming the step. */
 export async function runStep(step: CaptureStep, ctx: StepContext): Promise<void> {
   try {
-    if ("goto" in step) await goto(ctx, step.goto);
-    else if ("click" in step) {
-      const at = await find(ctx, step.click, "click");
-      await click(ctx.page, at.x, at.y);
-    } else if ("fill" in step) {
-      const value = fillValue(step, ctx.env);
-      await find(ctx, step.fill, "focus");
-      await ctx.page.send("Input.insertText", { text: value });
-    } else if ("press" in step) await press(ctx.page, step.press);
-    else if ("waitFor" in step) {
-      if (typeof step.waitFor === "number") await sleep(step.waitFor);
-      else await find(ctx, step.waitFor, "wait");
-    } else await evaluate(ctx.page, step.eval);
+    await within(act(step, ctx), ctx.stepMs ?? STEP_MS);
   } catch (err) {
     throw new Error(`${describeStep(step)}: ${(err as Error).message}`);
   }
+}
+
+/** What one step does on the page. */
+async function act(step: CaptureStep, ctx: StepContext): Promise<void> {
+  if ("goto" in step) await goto(ctx, step.goto);
+  else if ("click" in step) {
+    const at = await find(ctx, step.click, "click");
+    await click(ctx.page, at.x, at.y);
+  } else if ("fill" in step) {
+    const value = fillValue(step, ctx.env);
+    await find(ctx, step.fill, "focus");
+    await ctx.page.send("Input.insertText", { text: value });
+  } else if ("press" in step) await press(ctx.page, step.press);
+  else if ("waitFor" in step) {
+    if (typeof step.waitFor === "number") await sleep(step.waitFor);
+    else await find(ctx, step.waitFor, "wait");
+  } else await evaluate(ctx.page, step.eval);
 }
 
 /** Enable the domains the steps listen on. */
