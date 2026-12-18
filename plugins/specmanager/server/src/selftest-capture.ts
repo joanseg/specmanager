@@ -7,13 +7,84 @@
 //
 // Usage: node dist/selftest-capture.js
 
+import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
+
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`FAIL: ${msg}`);
   console.log(`ok — ${msg}`);
 }
 
+/** The message `fn` throws, or null when it does not throw. */
+function thrown(fn: () => unknown): string | null {
+  try {
+    fn();
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
+const GOOD_LIST = {
+  baseUrl: "http://127.0.0.1:5173",
+  envFile: "/tmp/test.env",
+  themes: ["light", "dark"],
+  widths: ["390", 320],
+  signIn: [{ goto: "/" }, { fill: "#email", env: "EMAIL" }, { fill: "#code", totp: "OTP_SECRET" }, { click: "text=Continue" }, { waitFor: "text=Home" }],
+  mockups: { file: "/tmp/mockups.html" },
+  states: [
+    { id: "ready", mockup: 1, steps: [{ goto: "/request/abc" }, { waitFor: 500 }] },
+    { id: "Expired Link", mockup: 4, mock: [{ url: "*/api/requests/abc", status: 410, json: {} }], steps: [{ goto: "https://example.test/x" }] },
+  ],
+};
+
+/** A copy of GOOD_LIST with `patch` applied on top. */
+function listWith(patch: Record<string, unknown>): Record<string, unknown> {
+  return { ...structuredClone(GOOD_LIST), ...patch };
+}
+
+function listCases(): void {
+  const list = parseCaptureList(GOOD_LIST);
+  assert(list.platform === "web", "list: platform defaults to web");
+  assert(list.widths[1] === "320", "list: a numeric width becomes a string");
+  assert(list.states[1]!.mock[0]!.status === 410 && list.states[0]!.fresh === false, "list: per-state defaults filled");
+  const cells = listCells(list);
+  assert(cells.length === 8, "list: 2 states × 2 themes × 2 widths = 8 cells");
+  assert(cells[0]!.file === "ready--light--390.png", "list: first cell file name");
+  assert(cells.some((c) => c.file === "expired-link--dark--320.png" && c.state === "Expired Link"), "list: state id kebab-cased in the file name, kept in the cell");
+  assert(cellFileName("s", "Dark", "iPhone SE (3rd generation)") === "s--dark--iphone-se-3rd-generation.png", "list: device name kebab-cased");
+  assert(mockupFileName(4) === "mockup--4.png", "list: mockup file name");
+  assert(resolveGoto("/a?b=1", "http://localhost:5173/x/") === "http://localhost:5173/a?b=1", "list: a path resolves under baseUrl");
+
+  const dup = thrown(() => parseCaptureList(listWith({ states: [{ id: "a b" }, { id: "A-B" }] })));
+  assert(dup?.includes("share the file name a-b--light--390.png"), "list: refuses two cells sharing a name");
+  const sheet = thrown(() => parseCaptureList(listWith({ states: [{ id: "Sheet" }, { id: "mockup" }] })));
+  assert(sheet?.includes(`"Sheet" is reserved`) && sheet.includes(`"mockup" is reserved`), "list: refuses state ids sheet and mockup, listing both");
+  const file = thrown(() => parseCaptureList(listWith({ states: [{ id: "a", steps: [{ goto: "file:///etc/passwd" }] }] })));
+  assert(file?.includes("not an http or https address"), "list: refuses a file: goto");
+  const js = thrown(() => parseCaptureList(listWith({ states: [{ id: "a", steps: [{ goto: "javascript:alert(1)" }] }] })));
+  assert(js?.includes("not an http or https address"), "list: refuses a javascript: goto");
+  const noBase = thrown(() => parseCaptureList(listWith({ baseUrl: undefined })));
+  assert(noBase?.includes("is a path but the list has no baseUrl"), "list: refuses a path goto with no baseUrl");
+  const badBase = thrown(() => parseCaptureList(listWith({ baseUrl: "ftp://host" })));
+  assert(badBase?.includes(`baseUrl "ftp://host"`), "list: refuses a non-http baseUrl");
+  const twoSources = thrown(() => parseCaptureList(listWith({ signIn: [{ fill: "#a", text: "x", env: "E" }] })));
+  assert(twoSources?.includes("exactly one of text, env or totp"), "list: refuses a fill with two sources");
+  const noEnv = thrown(() => parseCaptureList(listWith({ envFile: undefined })));
+  assert(noEnv?.includes("no envFile"), "list: refuses an env fill with no envFile");
+  const unknownStep = thrown(() => parseCaptureList(listWith({ signIn: [{ hover: "#a" }] })));
+  assert(unknownStep?.startsWith("Invalid capture list"), "list: refuses an unknown step");
+  const unknownKey = thrown(() => parseCaptureList(listWith({ extra: 1 })));
+  assert(unknownKey?.startsWith("Invalid capture list"), "list: refuses an unknown top-level key");
+  const native = thrown(() =>
+    parseCaptureList({ platform: "ios", themes: ["light"], widths: ["iPhone 16"], states: [{ id: "a", steps: [{ press: "Enter" }] }] })
+  );
+  assert(native?.includes("a ios list carries only id and mockup"), "list: refuses steps on a native list");
+  const nativeOk = parseCaptureList({ platform: "android", themes: ["light"], widths: ["Pixel 9"], states: [{ id: "home", mockup: 2 }] });
+  assert(listCells(nativeOk)[0]!.file === "home--light--pixel-9.png", "list: a native list with id and mockup parses");
+}
+
 async function main(): Promise<void> {
-  assert(true, "selftest-capture runs");
+  listCases();
   console.log("\nAll capture assertions passed.");
 }
 
