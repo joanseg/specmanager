@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { startBoardServer } from "./board-server.js";
 import { spawn } from "node:child_process";
-import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, createProduct, growthOverview, writeGrowthProfile, createPlay, readPlayById, writePlay, confirmPlay, recordPublish, recordResult, playUsual, isPlainTextChannel, PlayOriginSchema, createGrowthDoc, readGrowthDocById, writeGrowthDoc, setFeatureProduct, handoffGrowthGaps, GROWTH_DOC_KIND, AuditAreaSchema, ScorecardChannelSchema, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
+import { STAGE, DOC_KIND, DOC_STATUS, TASK_STATUS, TASK_COMPLEXITY, GENERATED_BY, events, initProject, listFeatures, createFeature, listDocuments, readDocumentById, createDocument, sanitizeDesignBriefBody, DESIGN_BRIEF_MAX_BYTES, writeDocument, setStatus, checkGate, listStale, linkDocuments, listTasks, createTask, updateTask, listPhases, getNextPhase, getPhaseCompletion, getSpecSlice, recordUiEvidence, getUiEvidence, recordPolish, PolishSuggestionSchema, setPhaseMeta, PhaseKindSchema, PrerequisiteSchema, resolveActiveCard, setActiveBuild, clearActiveBuild, syncClaudeMd, syncDesignMd, mergeSynthesizedTokens, writeManifest, RESEARCH_KIND, createStudy, listStudySummaries, readResearchDocById, createResearchDoc, writeResearchDoc, handoffStudyItems, createProduct, growthOverview, writeGrowthProfile, createPlay, readPlayById, writePlay, confirmPlay, recordPublish, recordResult, playUsual, isPlainTextChannel, PlayOriginSchema, createGrowthDoc, readGrowthDocById, writeGrowthDoc, setFeatureProduct, handoffGrowthGaps, GROWTH_DOC_KIND, AuditAreaSchema, ScorecardChannelSchema, SurfaceSchema, DataSourceEntrySchema, listLessons, matchLessons, draftUpstream, recordUpstream, UpstreamOutcomeSchema, } from "./core/index.js";
 import { checkMockupBudget, readStylePrefs, writeStylePrefs } from "./core/word-budget.js";
 const PROJECT_DIR = process.env.SPECMANAGER_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const BOARD_PORT = Number(process.env.SPECMANAGER_BOARD_PORT ?? 4317);
@@ -664,7 +664,7 @@ server.registerTool("create_product", {
 server.registerTool("list_products", {
     title: "List growth products",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: "List growth products (or one, by productId): each profile with channels[] (scorecard channel plus computed state missing|present|connected|active and recommended), plays, docs, gaps, steps, nextStep and waiting counts, plus pendingShips[]. No growth tool posts or approves anything.",
+    description: "List growth products (or one, by productId): each profile with channels[] (scorecard channel plus computed state missing|present|connected|active and recommended), dataSources[] (each source in table order with id, label, surface, tool, evidence, where — the hint or a default pointer — and state connected|connected-no-access|missing|not-needed|unknown; [] until an audit records sources), plays, docs, gaps, steps, nextStep and waiting counts, plus pendingShips[]. The seo channel counts as connected only through a connected search source. A missing data source is never a gap. No growth tool posts or approves anything.",
     inputSchema: z.object({ productId: z.string().optional() }),
 }, async ({ productId }) => {
     try {
@@ -677,7 +677,7 @@ server.registerTool("list_products", {
 server.registerTool("write_growth_profile", {
     title: "Write a growth audit or scorecard",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    description: "Write an audit (profile patch) and/or a scorecard refresh for a product; bumps version. A profile patch that sets areas or recommendations is an audit: it needs two or three recommendations, each with a reason, and stamps auditedAt. A scorecard patch keeps the previous metric values in history. Pass baseVersion (the profile's version) for optimistic concurrency. Plays, notes and digests are untouched. No growth tool posts or approves anything.",
+    description: "Write an audit (profile patch) and/or a scorecard refresh for a product; bumps version. A profile patch that sets areas or recommendations is an audit: it needs two or three recommendations, each with a reason, and stamps auditedAt. surfaces (present true, false or null when the audit cannot tell) and dataSources (tool is the connected server or null, access true only when one read through it saw this product, hint names where to connect) are set together, each listing every id exactly once; a data-source id in areas is refused. Core computes each source's state: connected, connected-no-access, missing, not-needed or unknown. A missing data source is never a gap. A scorecard patch keeps the previous metric values in history. Pass baseVersion (the profile's version) for optimistic concurrency. Plays, notes and digests are untouched. No growth tool posts or approves anything.",
     inputSchema: z.object({
         productId: z.string(),
         profile: z
@@ -697,6 +697,8 @@ server.registerTool("write_growth_profile", {
                 .partial(),
             recommendations: z.array(z.object({ channel: z.string().min(1), reason: z.string() })),
             competitors: z.array(z.object({ name: z.string(), url: z.string() })),
+            surfaces: z.array(SurfaceSchema),
+            dataSources: z.array(DataSourceEntrySchema),
         })
             .partial()
             .optional(),

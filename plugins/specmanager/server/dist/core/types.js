@@ -138,6 +138,7 @@ export const CHANNEL_PRESETS = [
     "short-video",
     "newsletter",
     "discord",
+    "reddit",
     "product-hunt",
     "hacker-news",
     "directories",
@@ -157,6 +158,62 @@ export const AuditAreaSchema = z.object({
     checks: z.array(AuditCheckSchema).default([]),
 });
 const emptyArea = () => ({ summary: "", checks: [] });
+/** Surfaces a product can have; a data source is due only when its surface is present (R41). */
+export const SURFACE_IDS = [
+    "site",
+    "signups",
+    "app",
+    "mobile-app",
+    "paid",
+    "newsletter",
+    "x",
+    "linkedin",
+    "youtube",
+    "tiktok",
+    "instagram",
+    "community",
+    "support",
+];
+/** The fixed, ordered data-source list (R40). `pointer` is the default where-to-connect text. */
+export const DATA_SOURCES = [
+    { id: "connected.search-console", label: "Search Console", surface: "site", pointer: "a Google Search Console connector" },
+    { id: "connected.bing-webmaster", label: "Bing Webmaster", surface: "site", pointer: "a Bing Webmaster Tools connector" },
+    { id: "connected.keywords", label: "Keywords", surface: "site", pointer: "a DataForSEO, Ahrefs or Semrush connector" },
+    { id: "connected.ai-assistants", label: "AI assistants", surface: "site", pointer: "an assistant connector (ChatGPT, Gemini, Perplexity)" },
+    { id: "connected.product-analytics", label: "Sign-up events", surface: "signups", pointer: "an analytics connector that reads events" },
+    { id: "connected.database", label: "Product database", surface: "signups", pointer: "a connector to the product's database" },
+    { id: "connected.app-stores", label: "App stores", surface: "app", pointer: "an App Store Connect or Play Console connector" },
+    { id: "connected.attribution", label: "Attribution", surface: "mobile-app", pointer: "an AppsFlyer or similar connector" },
+    { id: "connected.revenue", label: "Revenue", surface: "paid", pointer: "a Stripe or billing connector" },
+    { id: "connected.email", label: "Email", surface: "newsletter", pointer: "a Resend, Loops, Mailchimp or beehiiv connector" },
+    { id: "connected.reach-x", label: "X reach", surface: "x", pointer: "an X connector with post metrics" },
+    { id: "connected.reach-linkedin", label: "LinkedIn reach", surface: "linkedin", pointer: "a LinkedIn connector with post metrics" },
+    { id: "connected.reach-youtube", label: "YouTube reach", surface: "youtube", pointer: "a YouTube connector with video metrics" },
+    { id: "connected.reach-tiktok", label: "TikTok reach", surface: "tiktok", pointer: "a TikTok connector with video metrics" },
+    { id: "connected.reach-instagram", label: "Instagram reach", surface: "instagram", pointer: "an Instagram connector with post metrics" },
+    { id: "connected.community", label: "Community", surface: "community", pointer: "a Discord or Telegram connector" },
+    { id: "connected.support", label: "Support inbox", surface: "support", pointer: "a help desk or support inbox connector" },
+];
+/** Sources that read search data; only one in state `connected` makes the `seo` channel connected (R42). */
+export const SEARCH_SOURCE_IDS = [
+    "connected.search-console",
+    "connected.bing-webmaster",
+    "connected.keywords",
+];
+// `present`: true found, false looked everywhere and found none, null could not tell (unknown).
+export const SurfaceSchema = z.object({
+    id: z.string().min(1),
+    present: z.boolean().nullable(),
+    evidence: z.string().default(""),
+});
+// `access` is true only when the audit's one probe read through `tool` saw this product (R40, R47).
+export const DataSourceEntrySchema = z.object({
+    id: z.string().min(1),
+    tool: z.string().nullable(),
+    access: z.boolean().default(false),
+    hint: z.string().default(""),
+    evidence: z.string().default(""),
+});
 // `profile.json`. The 2–3 recommendations rule is enforced by `writeGrowthProfile`,
 // not here, so an unaudited or hand-edited file still parses. `auditedAt` is null until the first audit.
 export const ProductProfileSchema = z.object({
@@ -184,6 +241,9 @@ export const ProductProfileSchema = z.object({
         connected: emptyArea(),
         positioning: emptyArea(),
     })),
+    // Old profiles have neither list; both default to [] (R47). Ids are checked by `writeGrowthProfile`.
+    surfaces: z.array(SurfaceSchema).default([]),
+    dataSources: z.array(DataSourceEntrySchema).default([]),
     recommendations: z.array(z.object({ channel: z.string().min(1), reason: z.string() })).default([]),
     competitors: z.array(z.object({ name: z.string(), url: z.string() })).default([]),
     version: z.number().int().nonnegative().default(1),

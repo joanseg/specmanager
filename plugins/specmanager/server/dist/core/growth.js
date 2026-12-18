@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { GROWTH_AREAS, GROWTH_HISTORY_CAP, GrowthDocFrontmatterSchema, PendingShipSchema, ProductProfileSchema, ScorecardSchema, } from "./types.js";
+import { DATA_SOURCES, GROWTH_AREAS, GROWTH_HISTORY_CAP, GrowthDocFrontmatterSchema, PendingShipSchema, ProductProfileSchema, ScorecardSchema, SEARCH_SOURCE_IDS, SURFACE_IDS, } from "./types.js";
 import { growthDir, productDigestsDir, productDir, productNotesDir, productPlaysDir, productVoiceFile, projectRoot, } from "./paths.js";
 import { nowIso, slugify } from "./ids.js";
 import { createFeature, ensureSpecsRoot, listFeatures, uniqueSlug } from "./features.js";
@@ -145,12 +145,16 @@ function gapHandoffs(productId, features) {
         ? [{ gapId: f.origin.gapId, featureId: f.id, slug: f.slug }]
         : []);
 }
-/** Every check with result `gap`, in area order; a repeated check id counts once. */
+/**
+ * Every check with result `gap`, in area order; a repeated check id counts once. A data-source
+ * id is never a gap (R46), which also clears a legacy `connected.ai-assistants` gap.
+ */
 export function productGaps(state) {
+    const sourceIds = new Set(DATA_SOURCES.map((d) => d.id));
     const gaps = [];
     for (const area of GROWTH_AREAS) {
         for (const check of state.profile.areas[area].checks) {
-            if (check.result !== "gap" || gaps.some((g) => g.id === check.id))
+            if (check.result !== "gap" || sourceIds.has(check.id) || gaps.some((g) => g.id === check.id))
                 continue;
             const handoff = state.handoffs.find((h) => h.gapId === check.id);
             gaps.push({
@@ -199,20 +203,69 @@ export function growthSteps(state, now = new Date()) {
 export function nextGrowthStep(state, now = new Date()) {
     return growthSteps(state, now)[0] ?? null;
 }
-/** Board/tool view of one product; recommended channels sort first, otherwise scorecard order. */
+/**
+ * Every data source in `DATA_SOURCES` order, with its computed state (R40, R41): surface
+ * `present: false` → not-needed; `present: null` or not listed → unknown; no `tool` → missing;
+ * `access` → connected; else connected-no-access. `where` is the hint, else the pointer.
+ * A profile with no source list (never audited for sources) yields `[]`.
+ */
+export function dataSourceStates(profile) {
+    if (profile.dataSources.length === 0)
+        return [];
+    const surfaces = new Map(profile.surfaces.map((s) => [s.id, s.present]));
+    const entries = new Map(profile.dataSources.map((d) => [d.id, d]));
+    return DATA_SOURCES.map((src) => {
+        const entry = entries.get(src.id);
+        const present = surfaces.get(src.surface);
+        const tool = entry?.tool ?? null;
+        let state;
+        if (present === false)
+            state = "not-needed";
+        else if (present !== true)
+            state = "unknown";
+        else if (!tool)
+            state = "missing";
+        else
+            state = entry?.access ? "connected" : "connected-no-access";
+        const hint = entry?.hint.trim() ?? "";
+        return {
+            id: src.id,
+            label: src.label,
+            surface: src.surface,
+            tool,
+            state,
+            where: hint !== "" ? hint : src.pointer,
+            evidence: entry?.evidence ?? "",
+        };
+    });
+}
+/** True when a search source is `connected`; `connected-no-access` never counts (R42). */
+export function searchConnected(profile) {
+    const search = new Set(SEARCH_SOURCE_IDS);
+    return dataSourceStates(profile).some((s) => search.has(s.id) && s.state === "connected");
+}
+/**
+ * Board/tool view of one product; recommended channels sort first, otherwise scorecard order.
+ * The `seo` channel keeps its connector only while a search source is connected (R42).
+ */
 export function summarizeProduct(state, now = new Date()) {
     const recommended = new Set(state.profile.recommendations.map((r) => r.channel));
     const plays = state.plays.map((p) => p.frontmatter);
-    const channels = state.scorecard.channels.map((ch) => ({
-        ...ch,
-        lastPostAt: effectiveLastPostAt(ch, plays),
-        state: channelState(ch, plays, now),
-        recommended: recommended.has(ch.id),
-    }));
+    const seoConnected = searchConnected(state.profile);
+    const channels = state.scorecard.channels.map((sc) => {
+        const ch = sc.id === "seo" && !seoConnected ? { ...sc, connector: null } : sc;
+        return {
+            ...ch,
+            lastPostAt: effectiveLastPostAt(ch, plays),
+            state: channelState(ch, plays, now),
+            recommended: recommended.has(ch.id),
+        };
+    });
     channels.sort((a, b) => Number(b.recommended) - Number(a.recommended));
     const steps = growthSteps(state, now);
     return {
         ...state.profile,
+        dataSources: dataSourceStates(state.profile),
         channels,
         plays: state.plays.map((p) => playSummary(p, state.plays, now)),
         docs: state.docs.map(({ frontmatter: fm }) => ({
@@ -288,6 +341,37 @@ function checkRecommendations(recs) {
     if (bare)
         throw new Error(`Recommended channel "${bare.channel}" has no reason`);
 }
+/** Refuse a list that misses, repeats or adds to `ids`; `what` names the list in the error. */
+function checkIdList(what, listed, ids) {
+    const unknown = listed.filter((e) => !ids.includes(e.id)).map((e) => e.id);
+    if (unknown.length > 0)
+        throw new Error(`Unknown ${what} id: ${unknown.join(", ")}`);
+    const repeated = ids.filter((id) => listed.filter((e) => e.id === id).length > 1);
+    if (repeated.length > 0)
+        throw new Error(`Repeated ${what} id: ${repeated.join(", ")}`);
+    const missing = ids.filter((id) => !listed.some((e) => e.id === id));
+    if (missing.length > 0)
+        throw new Error(`Missing ${what} id: ${missing.join(", ")}`);
+}
+/**
+ * Source-list rules (R40, R46): `surfaces` and `dataSources` are set together or not at all,
+ * each lists every id of its list once, and no `areas` check may carry a data-source id.
+ */
+function checkSourceLists(patch) {
+    const sourceIds = DATA_SOURCES.map((d) => d.id);
+    for (const area of Object.values(patch.areas ?? {})) {
+        const hit = area?.checks.find((c) => sourceIds.includes(c.id));
+        if (hit)
+            throw new Error(`Check ${hit.id} is a data source: data sources go in dataSources, not areas`);
+    }
+    if (patch.surfaces === undefined && patch.dataSources === undefined)
+        return;
+    if (patch.surfaces === undefined || patch.dataSources === undefined) {
+        throw new Error("Set surfaces and dataSources together, or neither");
+    }
+    checkIdList("surface", patch.surfaces, SURFACE_IDS);
+    checkIdList("data source", patch.dataSources, sourceIds);
+}
 /** The scorecard's current metric values keyed by channel id, as one history entry; null when none. */
 function historyEntry(scorecard) {
     const values = {};
@@ -303,6 +387,7 @@ function historyEntry(scorecard) {
  * version. A profile patch that sets `areas` or `recommendations` is an audit: it needs 2–3
  * recommendations with reasons and stamps `auditedAt`. A scorecard patch appends the previous
  * numbers to `history`, keeping the newest `GROWTH_HISTORY_CAP`. Plays, notes and digests are untouched.
+ * `surfaces` and `dataSources` are checked by `checkSourceLists`; a patch with neither keeps the stored lists.
  */
 export async function writeGrowthProfile(input, root = projectRoot()) {
     if (!input.profile && !input.scorecard)
@@ -314,6 +399,7 @@ export async function writeGrowthProfile(input, root = projectRoot()) {
     }
     const now = nowIso();
     const patch = input.profile ?? {};
+    checkSourceLists(patch);
     const isAudit = patch.areas !== undefined || patch.recommendations !== undefined;
     const profile = ProductProfileSchema.parse({
         ...current,

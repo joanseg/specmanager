@@ -11,7 +11,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { initProject, createProduct, writeGrowthProfile, createPlay, writePlay, setPlayApproval, createFeature, createDocument, setStatus, setFeatureProduct, createGrowthDoc, confirmPlay, recordPublish, recordResult, readPlayById, } from "./core/index.js";
+import { initProject, createProduct, writeGrowthProfile, createPlay, writePlay, setPlayApproval, createFeature, createDocument, setStatus, setFeatureProduct, createGrowthDoc, confirmPlay, recordPublish, recordResult, readPlayById, DATA_SOURCES, SURFACE_IDS, } from "./core/index.js";
 import { startBoardServer } from "./board-server.js";
 const PORT = 4398;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,6 +37,32 @@ const PESSO_AREAS = {
         checks: [check("seo.sitemap", "Publish a sitemap", "gap", "https://pesso.xyz/sitemap.xml returns 404")],
     },
 };
+/**
+ * Pesso's surfaces (mockups 14–16): the site, sign-ups, payments and X are seen; the app is not
+ * (unknown, as the site does not link one); the rest are not needed. Every SURFACE_IDS id once.
+ */
+const PESSO_PRESENT = { site: true, signups: true, paid: true, x: true, app: null, "mobile-app": null };
+const PESSO_SURFACES = SURFACE_IDS.map((id) => ({
+    id,
+    present: id in PESSO_PRESENT ? (PESSO_PRESENT[id] ?? null) : false,
+    evidence: id in PESSO_PRESENT ? `${id} on https://pesso.xyz` : "",
+}));
+/**
+ * Pesso's 17 sources, all five states: Product database connected through neon, Sign-up events
+ * connected with no access, Search Console missing with a setup hint, the rest missing, not needed
+ * or unknown by their surface.
+ */
+const PESSO_SOURCE_TOOLS = {
+    "connected.database": { tool: "neon", access: true, evidence: "neon list_projects shows pesso" },
+    "connected.product-analytics": { tool: "posthog", access: false, evidence: "posthog cannot see pesso.xyz" },
+};
+const PESSO_SOURCES = DATA_SOURCES.map(({ id }) => ({
+    id,
+    tool: PESSO_SOURCE_TOOLS[id]?.tool ?? null,
+    access: PESSO_SOURCE_TOOLS[id]?.access ?? false,
+    hint: id === "connected.search-console" ? "/seo google setup or a Search Console connector" : "",
+    evidence: PESSO_SOURCE_TOOLS[id]?.evidence ?? "",
+}));
 async function seedPesso(root, withGaps = false) {
     const p = await createProduct({ title: "Pesso", site: "https://pesso.xyz", repos: [], code: "PES" }, root);
     await writeGrowthProfile({
@@ -45,6 +71,8 @@ async function seedPesso(root, withGaps = false) {
             audience: "People in the US who send money to family abroad.",
             pitch: "Send dollars to anyone with an email address.",
             ...(withGaps ? { areas: PESSO_AREAS } : {}),
+            surfaces: PESSO_SURFACES,
+            dataSources: PESSO_SOURCES,
             recommendations: [
                 { channel: "short-video", reason: "Short clips show the send flow in seconds." },
                 { channel: "seo", reason: "People search for a way to send dollars home, and the landing page answers that search." },
@@ -61,12 +89,13 @@ async function seedPesso(root, withGaps = false) {
                 }),
                 channel("x", { lastPostAt: ago(41), lastPostSource: "public" }),
                 channel("docs", { lastPostAt: ago(6), lastPostSource: "connector", connector: { name: "mintlify", read: true, post: false } }),
-                ...missing("blog", "changelog", "github", "linkedin", "youtube", "newsletter", "discord", "product-hunt", "hacker-news", "directories", "ai-assistants"),
+                ...missing("blog", "changelog", "github", "linkedin", "youtube", "newsletter", "discord", "reddit", "product-hunt", "hacker-news", "directories", "ai-assistants"),
             ],
         },
     }, root);
     return p.id;
 }
+/** SpecManager is audited with no source lists, as before data sources existed (mockup 17). */
 async function seedSpecManager(root) {
     const p = await createProduct({ title: "SpecManager", site: "https://specmanager.org", repos: [], code: "SM" }, root);
     await writeGrowthProfile({
@@ -86,7 +115,7 @@ async function seedSpecManager(root) {
                 channel("github", { lastPostAt: ago(3), lastPostSource: "public", metric: { label: "stars", value: 212, asOf: ago(1), source: "GitHub" } }),
                 channel("docs"),
                 channel("x", { url: null }),
-                ...missing("seo", "blog", "changelog", "linkedin", "youtube", "short-video", "newsletter", "discord", "product-hunt", "hacker-news", "directories", "ai-assistants"),
+                ...missing("seo", "blog", "changelog", "linkedin", "youtube", "short-video", "newsletter", "discord", "reddit", "product-hunt", "hacker-news", "directories", "ai-assistants"),
             ],
         },
     }, root);
@@ -321,6 +350,10 @@ async function main() {
         ["pending-strip", g, "mockup 12; the amber strip under the scorecard"],
         ["pending-picked", g, "mockup 12; press PES on the first row (Pesso balance charts)"],
         ["pending-many", `${many.url}/#growth`, "mockup 12; six waiting, five shown and +1 more"],
+        ["sources-row", g, "mockup 14; Pesso's data-sources row: a no-access Sign-up events chip, \"7 not needed · 2 unknown\", SEO tile present"],
+        ["missing-source-title", g, "mockup 15; hover or focus the Search Console chip on the Pesso row"],
+        ["sources-open", g, "mockup 16; press any Pesso source chip: 1 of 8 connected, no-access and unknown rows"],
+        ["sources-unchecked", g, 'mockup 17; the "Data sources not checked" chip on the SpecManager row'],
         ["pending-error", g, "mockup 12; stop the fixture (Ctrl-C), then press a pill on the still-open page"],
     ];
     console.log(`tmp projects: ${base}`);

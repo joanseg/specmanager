@@ -2996,6 +2996,7 @@ const CHANNEL_LABELS = {
   "short-video": "Short video",
   newsletter: "Newsletter",
   discord: "Discord",
+  reddit: "Reddit",
   "product-hunt": "Product Hunt",
   "hacker-news": "Hacker News",
   directories: "Directories",
@@ -3167,6 +3168,7 @@ function Portfolio({ products }) {
 const MORE = "+more";
 const NOTES = "+notes";
 const GAPS = "+gaps";
+const SOURCES = "+sources:";
 function Pips({ state }) {
   return createVNode("span", { className: `pips pips--${state}`, "aria-hidden": "true", children: [
     createVNode("i", {}),
@@ -3410,6 +3412,136 @@ function GapsDetail({ product, onShowFeature }) {
     createVNode("ul", { className: "notes", children: product.gaps.map((g) => createVNode(GapRow, { gap: g, outcome: outcomes[g.id], onHandOff: handOff(g.id), onShowFeature }, g.id)) })
   ] });
 }
+function seenThing(product, source) {
+  return source.surface === "app" || source.surface === "mobile-app" ? "the app" : bareUrl$1(product.site);
+}
+function sourceTitle(product, source) {
+  if (source.state === "connected")
+    return `${source.label}: connected through ${source.tool}`;
+  if (source.state === "connected-no-access")
+    return `${source.label}: connected, no access to ${seenThing(product, source)}`;
+  return `${source.label}: not connected — ${source.where}`;
+}
+const CHIP_CLASS = {
+  connected: "src-chip",
+  "connected-no-access": "src-chip src-chip--noaccess",
+  missing: "src-chip src-chip--missing"
+};
+const RING_CLASS = {
+  connected: "ring ring--full",
+  "connected-no-access": "ring ring--slash",
+  missing: "ring"
+};
+function sourcesTail(sources) {
+  const notNeeded = sources.filter((s) => s.state === "not-needed").length;
+  const unknown = sources.filter((s) => s.state === "unknown").length;
+  return [notNeeded > 0 && `${notNeeded} not needed`, unknown > 0 && `${unknown} unknown`].filter(Boolean).join(" · ");
+}
+function SourceWhere({ where }) {
+  if (!where.startsWith("/"))
+    return createVNode("span", { className: "srcs__where", children: where });
+  const cmd = where.split(" or ")[0] ?? where;
+  return createVNode("button", {
+    type: "button",
+    className: "link srcs__where srcs__where--cmd",
+    title: "copy to clipboard",
+    onClick: () => {
+      var _a;
+      return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
+    },
+    children: where
+  });
+}
+function SourceLine({ product, source }) {
+  const badge = source.state === "connected" ? createVNode("span", { className: "badge badge--pub", children: "connected" }) : source.state === "connected-no-access" ? createVNode("span", { className: "badge badge--miss", children: [
+    createVNode("i", { className: "ring ring--slash", "aria-hidden": "true" }),
+    "no access"
+  ] }) : source.state === "unknown" ? createVNode("span", { className: "badge badge--unk", children: [
+    createVNode("i", { className: "ring ring--dotted", "aria-hidden": "true" }),
+    "unknown"
+  ] }) : createVNode("span", { className: "badge badge--miss", children: "missing" });
+  const where = source.state === "connected" ? createVNode("span", { className: "srcs__where", children: [
+    "through ",
+    source.tool
+  ] }) : source.state === "connected-no-access" ? createVNode("span", { className: "srcs__where", children: [
+    source.tool,
+    " cannot see ",
+    seenThing(product, source)
+  ] }) : source.state === "unknown" ? createVNode("span", { className: "srcs__where", children: [
+    source.surface.replace(/-/g, " "),
+    " not seen; re-run init if it exists"
+  ] }) : createVNode(SourceWhere, { where: source.where });
+  return createVNode("li", { title: source.evidence || void 0, children: [
+    createVNode("span", { className: "srcs__name", children: source.label }),
+    createVNode("span", { children: badge }),
+    where
+  ] });
+}
+function SourcesDetail({ product }) {
+  const due = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
+  const unknown = product.dataSources.filter((s) => s.state === "unknown");
+  const connected = due.filter((s) => s.state === "connected").length;
+  const notNeeded = product.dataSources.filter((s) => s.state === "not-needed").length;
+  return createVNode("div", { className: "sc-detail", children: [
+    createVNode("div", { className: "sc-detail__head", children: [
+      createVNode("b", { children: [
+        product.title,
+        " data sources"
+      ] }),
+      createVNode("span", { className: "badge", children: [
+        connected,
+        " of ",
+        due.length,
+        " connected"
+      ] })
+    ] }),
+    createVNode("ul", { className: "srcs", children: [...due, ...unknown].map((s) => createVNode(SourceLine, { product, source: s }, s.id)) }),
+    createVNode("p", { className: "srcs__foot", children: [
+      notNeeded > 0 && `${notNeeded} not needed. `,
+      "Connecting a source is a setup step, not a tracking gap."
+    ] })
+  ] });
+}
+function UncheckedSources({ product }) {
+  const cmd = `/specmanager-growth init ${product.slug}`;
+  return createVNode("div", { className: "sc-sources", children: createVNode("button", {
+    type: "button",
+    className: "src-chip src-chip--unchecked",
+    title: cmd,
+    "aria-label": `Data sources not checked. Copy ${cmd}`,
+    onClick: () => {
+      var _a;
+      return void ((_a = navigator.clipboard) == null ? void 0 : _a.writeText(cmd));
+    },
+    children: "Data sources not checked"
+  }) });
+}
+function SourcesRow({ product, openId, onToggle }) {
+  if (product.dataSources.length === 0)
+    return createVNode(UncheckedSources, { product });
+  const chips = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
+  const tail = sourcesTail(product.dataSources);
+  return createVNode("div", { className: "sc-sources", children: [
+    createVNode("span", { className: "sc-sources__label", children: "Data sources" }),
+    chips.map((s) => {
+      const title = sourceTitle(product, s);
+      const open = openId === s.id;
+      return createVNode("button", {
+        type: "button",
+        className: `${CHIP_CLASS[s.state]}${open ? " src-chip--open" : ""}`,
+        title,
+        "aria-label": title,
+        "aria-expanded": openId !== null,
+        onClick: () => onToggle(s.id),
+        children: [
+          createVNode("i", { className: RING_CLASS[s.state], "aria-hidden": "true" }),
+          s.label
+        ]
+      }, s.id);
+    }),
+    tail && createVNode("span", { className: "src-none", children: tail })
+  ] });
+}
 function UnauditedTile({ product }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
   return createVNode("div", { className: "tile tile--missing tile--pending", title: `${product.title}: audit not finished`, children: createVNode("button", {
@@ -3455,9 +3587,15 @@ function ProductRow({ product, focus, openKey, onToggle, onFilter, onOpenDoc, on
         })
       ] }) })
     ] }),
+    product.auditedAt !== null && createVNode(SourcesRow, {
+      product,
+      openId: (openKey == null ? void 0 : openKey.startsWith(SOURCES)) ? openKey.slice(SOURCES.length) : null,
+      onToggle: (id) => onToggle(SOURCES + id)
+    }),
     openChannel && createVNode(ChannelDetail, { product, channel: openChannel }),
     openKey === MORE && folded.length > 0 && createVNode(MissingDetail, { folded }),
     openKey === NOTES && product.docs.length > 0 && createVNode(NotesDetail, { product, onOpenDoc }),
+    (openKey == null ? void 0 : openKey.startsWith(SOURCES)) && product.dataSources.length > 0 && createVNode(SourcesDetail, { product }),
     openKey === GAPS && product.gaps.length > 0 && createVNode(GapsDetail, { product, onShowFeature })
   ] });
 }
