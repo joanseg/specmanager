@@ -619,6 +619,38 @@ unchanged. `selftest-growth` gained row-set 19 (visibility and digest doc paths,
 | INV-121g | `marketer.md` | **add** | `min:1, max:1` | The digest window starts at the newest digest, else the audit. |
 | INV-121h | `marketer.md` | **add** | `min:1, max:1` | The digest estimates no number. |
 
+### `INV-131`…`INV-134`: data sources in init (`task-122`, plan row 4.13)
+
+**Prompt tasks:** `task-119` (`8d7cb81`), `task-120` (`f4e005a`), `task-121` (`098e66b`) and
+`task-131` (`2e53001`). The ids follow Part O's `INV-122`…`INV-130`. No existing row pinned the
+replaced sentences ("do not suggest connecting", "(only its `- web:` line is used)"), so every
+earlier row keeps its count. Research and measure each say the read-tools-only rule in their own
+words, so each `polishRows` phrase stays `1/1`. `INV-133` is a regex negative row over the three
+growth prompts. `INV-134` is computed: it imports `DATA_SOURCES` from `core/types.ts` and adds one
+row per id, so a new or renamed source fails until `marketer.md` names it. The harness checks 456
+invariants.
+
+| New id | Files | Verdict | `min`/`max` | Reason |
+|---|---|---|---|---|
+| INV-131a | `marketer.md` | **add** | `min:1, max:1` | The audit has a **Surfaces and data sources** block. |
+| INV-131b | `marketer.md` | **add** | `min:1, max:1` | The data-source table heading. |
+| INV-131c | `marketer.md` | **add** | `min:1, max:1` | A missing data source is never a gap. |
+| INV-131d | `marketer.md` | **add** | `min:1, max:1` | The `seo` connector never comes from an analytics tool. |
+| INV-131e | `marketer.md` | **add** | `min:1, max:1` | A hint names where to connect, never asks for a credential. |
+| INV-131f | `marketer.md` | **add** | `min:1, max:1` | Research reads connected sources through read tools only. |
+| INV-131g | `marketer.md` | **add** | `min:1, max:1` | Measure reads connected sources through read tools only. |
+| INV-131h | `marketer.md` | **add** | `min:1, max:1` | The audit calls each connected source's read tool once. |
+| INV-131i | `marketer.md` | **add** | `min:1, max:1` | A failed probe reads "connected, no access to". |
+| INV-132a | `specmanager-growth.md` | **add** | `min:1, max:1` | The R43 sentence: no credential, missing sources named as text. |
+| INV-132b | `specmanager-growth.md` | **add** | `min:1, max:1` | The Connected block's `- setup:` line. |
+| INV-132c | `specmanager-growth.md` | **add** | `min:1, max:1` | Missing data sources are not gaps. |
+| INV-132d | `specmanager-growth.md` | **add** | `min:1, max:1` | The report's "not connected —" line. |
+| INV-132e | `specmanager-growth.md` | **add** | `min:1, max:1` | The report's no-access line. |
+| INV-132f | `specmanager-growth.md` | **add** | `min:1, max:1` | The report's "N not needed · M unknown" line. |
+| INV-132g | `specmanager-growth.md` | **add** | `min:1, max:1` | Visibility names where to connect an assistant. |
+| INV-133 | `marketer.md` + both growth commands | **add** | `min:0, max:0` | No "suggest connecting" (case-insensitive). |
+| INV-134a…q | `marketer.md` | **add** | `min:1, max:∞` | Each `DATA_SOURCES` id, read from core, appears at least once. |
+
 ---
 
 ## Findings for the Architecture / Plan (recorded, not applied — I don't edit those docs)

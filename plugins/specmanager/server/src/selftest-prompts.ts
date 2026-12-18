@@ -44,6 +44,9 @@
 // log, Project/SpecManager lessons, get_lessons, upstream step 8.3b).
 // Part O's INV-122… rows pin the reviewer optimisation: the capture helper as
 // the web route, sheets first, zoom triggers, carried cells and fallbacks.
+// Part N's INV-131…INV-134 pin Growth mode's data sources: the audit's source
+// table and probe, init's R43 rule and report, no "suggest connecting", and
+// every `DATA_SOURCES` id named in `marketer.md` (computed from core).
 // A few are encoded as lettered rows (INV-14a…e, INV-27a…c,
 // INV-36a/b, INV-45a…c, INV-46a/b, INV-47a/b, INV-24b…e, INV-48a…c, INV-49a…f,
 // INV-50a…e, INV-51a…f, INV-52a/b, INV-74a…e, INV-76a/b, INV-77a/b,
@@ -75,6 +78,7 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DATA_SOURCES } from "./core/types.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`FAIL: ${msg}`);
@@ -2583,6 +2587,47 @@ const INVARIANTS: PromptInvariant[] = [
   ...polishRows("INV-130", "commands/specmanager-init.md", [
     ["init's playwright row is the reviewer's web fallback, not its route (R5)", "| reviewer UI check (web), as the fallback | browser MCP tools for a state the capture helper cannot reach, or a machine with no Chrome |"],
   ]),
+  // ---- Part N, continued — INV-131…INV-134: data sources in init (R40–R47) ----
+  ...polishRows("INV-131", "agents/marketer.md", [
+    ["the audit has a surfaces and data sources block (R40)", "**Surfaces and data sources.**"],
+    ["the data-source table heading (R40)", "| Data source id | Surface | What it reads |"],
+    ["a missing data source is never a gap (R46)", "A missing data source is never a gap"],
+    ["the seo connector never comes from an analytics tool (R42)", "Never set the `seo` channel's connector from an analytics tool"],
+    ["a hint names where to connect, never asks for a credential (R43)", "A hint names where to connect, never asks for a credential"],
+    ["research reads connected sources through read tools only (R47)", "Always read a connected source through its read tools only."],
+    ["measure reads connected sources through read tools only (R47)", "Read each connected source through its read tools only."],
+    ["the audit probes each connected source once (R40)", "call each connected source's read tool once"],
+    ["a failed probe reads as connected, no access (R40, R42)", "connected, no access to"],
+  ]),
+  ...polishRows("INV-132", "commands/specmanager-growth.md", [
+    ["init names missing sources as text, never asks for a credential (R43)", "Ask for no credential. Init names each missing data source and where to connect it, as text only; it never opens a setup flow, stores a key or asks for one."],
+    ["the Connected block's setup line (R43)", '- setup: <slash commands or skills this session lists for connecting a source, or "none">'],
+    ["missing data sources are not gaps (R46)", "Missing data sources are not gaps: they never appear here."],
+    ["the report's missing-source line (R43)", "`<label>: not connected — <where>`"],
+    ["the report's no-access line (R43)", "`<label>: connected, no access to <site/app> — <tool>`"],
+    ["the report's not needed and unknown count (R43)", "`N not needed · M unknown`"],
+    ["visibility names where to connect an assistant (R43)", "name where to connect one, from the `connected.ai-assistants` source's `where`"],
+  ]),
+  // INV-133 — init names where to connect, so "suggest connecting" never comes back (R43).
+  {
+    id: "INV-133",
+    what: "no growth prompt says \"suggest connecting\" — init names where to connect instead (R43)",
+    pattern: /suggest connecting/i,
+    files: ["agents/marketer.md", "commands/specmanager-growth.md", "commands/specmanager-growth-loop.md"],
+    min: 0,
+    max: 0,
+    negativeSample: "do not suggest connecting one",
+  },
+  // INV-134 — computed from core: every `DATA_SOURCES` id appears in `marketer.md`,
+  // so the prompt and core cannot drift (R40).
+  ...DATA_SOURCES.map((source, i): PromptInvariant => ({
+    id: `INV-134${String.fromCharCode(97 + i)}`,
+    what: `marketer.md names data source \`${source.id}\` from core's DATA_SOURCES (R40)`,
+    pattern: `\`${source.id}\``,
+    files: ["agents/marketer.md"],
+    min: 1,
+    max: Number.POSITIVE_INFINITY,
+  })),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
