@@ -9,7 +9,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { parseUiCheck, validateManifest, coverage, initProject, ensureSpecsRoot, createFeature, createDocument, createTask, specsDir, evidenceDir, EVIDENCE_IGNORE_LINE, nextEvidenceRun, recordUiEvidence, getUiEvidence, resolveEvidenceFile, setPhaseMeta, recordPolish, readPolish, validateSuggestions, POLISH_FILE, } from "./core/index.js";
+import { parseUiCheck, validateManifest, coverage, initProject, ensureSpecsRoot, createFeature, createDocument, createTask, specsDir, evidenceDir, EVIDENCE_IGNORE_LINE, nextEvidenceRun, recordUiEvidence, getUiEvidence, resolveEvidenceFile, setPhaseMeta, recordPolish, readPolish, validateSuggestions, POLISH_FILE, fileSha256, cellStatus, lastLooked, } from "./core/index.js";
 function assert(cond, msg) {
     if (!cond)
         throw new Error(`FAIL: ${msg}`);
@@ -368,8 +368,45 @@ async function polishCases() {
     const final = await readPolish(f.id, root);
     assert(final.rounds[0].picked.join(",") === "p2" && final.rounds[0].polishPhase === "pol", "readPolish returns the decided round");
 }
+async function compareCases() {
+    // ── evidence-compare: fileSha256, cellStatus, lastLooked (R9) ────────────
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sm-compare-"));
+    const prev = path.join(dir, "r1");
+    const run = path.join(dir, "r2");
+    await fs.mkdir(prev);
+    await fs.mkdir(run);
+    const put = (d, name, bytes) => fs.writeFile(path.join(d, name), bytes);
+    await put(prev, "same.png", "A");
+    await put(run, "same.png", "A");
+    await put(prev, "diff.png", "A");
+    await put(run, "diff.png", "B");
+    await put(run, "fresh.png", "C");
+    assert(fileSha256(path.join(dir, "absent.png")) === null, "fileSha256 is null for an absent file");
+    assert(fileSha256(path.join(prev, "same.png")) === "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd", "fileSha256 is the hex SHA-256 of the bytes");
+    const cell = (over = {}) => ({
+        state: "a", theme: "light", width: "390", screenshot: "same.png", mockupScreen: null,
+        reached: { how: "real", detail: "x" }, uncaptured: null, issues: [], ...over,
+    });
+    const clean = cell();
+    assert(cellStatus("same.png", run, null, clean) === "new", "no previous run ⇒ new");
+    assert(cellStatus("same.png", run, prev) === "new", "no previous cell ⇒ new");
+    assert(cellStatus("fresh.png", run, prev, clean) === "new", "no previous file ⇒ new");
+    assert(cellStatus("diff.png", run, prev, clean) === "changed", "different bytes ⇒ changed");
+    assert(cellStatus("same.png", run, prev, clean) === "unchanged", "same bytes, clean earlier cell ⇒ unchanged");
+    const issue = (severity, kind) => [{ severity, kind, text: "t" }];
+    assert(cellStatus("same.png", run, prev, cell({ issues: issue("high", "mismatch") })) === "recheck", "same bytes, earlier high mismatch ⇒ recheck");
+    assert(cellStatus("same.png", run, prev, cell({ issues: issue("medium", "mismatch") })) === "recheck", "same bytes, earlier medium mismatch ⇒ recheck");
+    assert(cellStatus("same.png", run, prev, cell({ issues: issue("low", "spec-conflict") })) === "recheck", "same bytes, earlier spec-conflict ⇒ recheck");
+    assert(cellStatus("same.png", run, prev, cell({ issues: issue("low", "mismatch") })) === "unchanged", "a low mismatch does not force a recheck");
+    assert(cellStatus("same.png", run, prev, cell({ issues: issue("high", "taste") })) === "unchanged", "taste never forces a recheck");
+    assert(cellStatus("diff.png", run, prev, cell({ issues: issue("high", "mismatch") })) === "changed", "changed wins over recheck");
+    assert(lastLooked(clean, "r2") === "r2", "lastLooked is the previous run when the cell was looked at there");
+    assert(lastLooked({ ...clean, carriedFrom: "r1" }, "r2") === "r1", "lastLooked follows carriedFrom back to the first run");
+    await fs.rm(dir, { recursive: true, force: true });
+}
 async function main() {
     pureCases();
+    await compareCases();
     await validateCases();
     await diskCases();
     await polishCases();
