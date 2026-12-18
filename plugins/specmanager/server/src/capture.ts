@@ -13,7 +13,7 @@ import { MANIFEST_FILE } from "./core/ui-evidence.js";
 import { CaptureRefused, parseCaptureArgs, type CaptureArgs } from "./capture/args.js";
 import { ChromeUnavailable, findChrome, launchChrome } from "./capture/chrome.js";
 import { parseCaptureList, type CaptureList } from "./capture/list.js";
-import { captureList, webListProblems, type CellResult } from "./capture/run.js";
+import { captureList, failAll, signIn, webListProblems, type CellResult } from "./capture/run.js";
 import { parseEnvFile, scrub } from "./capture/secrets.js";
 import { preparePage } from "./capture/steps.js";
 
@@ -40,11 +40,7 @@ function notBuilt(list: CaptureList, args: CaptureArgs): string[] {
   if (args.only !== null) out.push("--only");
   if (args.timeout !== null) out.push("--timeout");
   if (list.platform !== "web") out.push(`platform ${list.platform}`);
-  if (list.signIn.length) out.push("signIn");
   if (list.mockups) out.push("mockups");
-  for (const s of list.states) {
-    if (s.mock.length || s.fresh || s.fullPage || s.byHand) out.push(`state ${s.id}: mock, fresh, fullPage or byHand`);
-  }
   return out;
 }
 
@@ -61,11 +57,14 @@ function readEnv(list: CaptureList): Record<string, string> {
 /** One line per cell, then the totals. */
 function table(cells: CellResult[], version: string, elapsedMs: number): string[] {
   const width = Math.max(...cells.map((c) => c.file.length));
-  const status = (c: CellResult): string => (c.error !== null ? `failed: ${c.error}` : c.unstable ? "unstable" : "captured");
+  const status = (c: CellResult): string =>
+    c.error !== null ? `failed: ${c.error}` : c.byHand ? "by hand" : c.unstable ? "unstable" : "captured";
   const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
   const failed = cells.filter((c) => c.error !== null).length;
+  const byHand = cells.filter((c) => c.byHand).length;
   const unstable = cells.filter((c) => c.unstable).length;
-  lines.push(`${cells.length - failed} captured (${unstable} unstable), ${failed} failed · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
+  const hand = byHand ? `, ${byHand} by hand` : "";
+  lines.push(`${cells.length - failed - byHand} captured (${unstable} unstable), ${failed} failed${hand} · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
   return lines;
 }
 
@@ -93,7 +92,14 @@ async function main(): Promise<number> {
     let cells: CellResult[];
     try {
       await preparePage(browser.page);
-      cells = await captureList(list, dir, { page: browser.page, baseUrl: list.baseUrl, env }, log);
+      const ctx = { page: browser.page, baseUrl: list.baseUrl, env };
+      try {
+        await signIn(list, ctx, log);
+        cells = await captureList(list, dir, ctx, log);
+      } catch (err) {
+        log(`  failed: ${(err as Error).message}`);
+        cells = failAll(list, (err as Error).message);
+      }
     } finally {
       await browser.close();
     }

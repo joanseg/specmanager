@@ -20,6 +20,7 @@ import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto 
 import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
 import { PipeDecoder, ProtocolSession, encodeMessage } from "./capture/protocol.js";
 import { describeStep } from "./capture/steps.js";
+import { mockResponse, patternRegExp } from "./capture/mock.js";
 import { parseCaptureArgs } from "./capture/args.js";
 import { viewportHeight, webListProblems } from "./capture/run.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
@@ -280,6 +281,17 @@ function stepsCases(): void {
   assert(!lines.join("\n").includes(secret), "steps: describeStep never prints a text or eval value");
 }
 
+function mockCases(): void {
+  const re = patternRegExp("*/api/requests/?b?");
+  assert(re.test("http://127.0.0.1:5173/api/requests/abc") && !re.test("http://x/api/requests/abcd"), "mock: * is any run, ? one character");
+  assert(patternRegExp("*/a\\*b").test("http://x/a*b") && !patternRegExp("*/a\\*b").test("http://x/aXb"), "mock: a backslash escapes a wildcard");
+  assert(patternRegExp("http://x/a.b").test("http://x/a.b") && !patternRegExp("http://x/a.b").test("http://x/aXb"), "mock: other characters are literal");
+  const j = mockResponse({ url: "*", status: 410, json: { gone: true } });
+  assert(j.responseCode === 410 && j.responseHeaders[0]!.value === "application/json" && Buffer.from(j.body, "base64").toString() === '{"gone":true}', "mock: json body and type");
+  const t = mockResponse({ url: "*", status: 200, body: "<p>x</p>", contentType: "text/html" });
+  assert(t.responseHeaders[0]!.value === "text/html" && Buffer.from(t.body, "base64").toString() === "<p>x</p>", "mock: body with its own type");
+}
+
 function argsCases(): void {
   const a = parseCaptureArgs(["/r/capture-list.json"]);
   assert(a.list === "/r/capture-list.json" && a.previous === null && !a.assemble && a.only === null && a.timeout === null, "args: the list alone");
@@ -311,13 +323,24 @@ function argsCases(): void {
 
 /** The fixture app's pages: light and dark by `prefers-color-scheme`. */
 const FIXTURE_PAGES: Record<string, string> = {
-  "/a": '<h1>State A</h1><p>Ready to pay</p><div class="spin"></div><input id="note" autofocus value="focused">',
-  "/b": '<h1>State B</h1><p>Request expired</p><p class="fade">Fades in</p>',
+  "/login":
+    '<input id="email"><button onclick="localStorage.setItem(\'user\', document.getElementById(\'email\').value); document.body.innerHTML = \'<p>Signed in</p>\'">Continue</button>',
+  "/a":
+    '<h1>State A</h1><p>Ready to pay</p><p id="who"></p><div class="spin"></div><input id="note" autofocus value="focused">' +
+    '<script>document.getElementById("who").textContent = localStorage.getItem("user") === FIXTURE_EMAIL ? "Welcome back" : "Signed out";</script>',
+  "/b":
+    '<h1>State B</h1><p>Request expired</p><p class="fade">Fades in</p><p id="status">loading</p>' +
+    '<script>fetch("/api/status").then((r) => r.json()).then((j) => (document.getElementById("status").textContent = j.text));</script>',
+  "/tall": '<div style="height:2000px;background:linear-gradient(#fff,#888)">Tall</div><p>Bottom</p>',
+  "/fresh": "<h1>Fresh</h1>",
   "/tick": '<h1 id="t">0</h1><script>let n = 0; setInterval(() => (document.getElementById("t").textContent = String(++n)), 40);</script>',
 };
 
+/** The fixture login's email, kept in the env file only. */
+const FIXTURE_EMAIL = "fixture-user-7731@example.test";
+
 function fixturePage(body: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  return `<!doctype html><script>const FIXTURE_EMAIL = ${JSON.stringify(FIXTURE_EMAIL)};</script><html><head><meta charset="utf-8"><style>
 body{margin:0;padding:24px;font:16px/1.4 sans-serif;background:#fff;color:#111}
 @media (prefers-color-scheme: dark){body{background:#111;color:#eee}}
 .spin{width:24px;height:24px;border:3px solid #888;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite}
@@ -327,10 +350,17 @@ body{margin:0;padding:24px;font:16px/1.4 sans-serif;background:#fff;color:#111}
 </style></head><body>${body}</body></html>`;
 }
 
-/** Start the fixture app on a free loopback port; resolves with its base URL and a closer. */
-async function fixtureServer(): Promise<{ baseUrl: string; close: () => Promise<void> }> {
+/** Start the fixture app on a free loopback port: its base URL, hits per path, and a closer. */
+async function fixtureServer(): Promise<{ baseUrl: string; hits: Map<string, number>; close: () => Promise<void> }> {
+  const hits = new Map<string, number>();
   const server = http.createServer((req, res) => {
-    const page = FIXTURE_PAGES[new URL(req.url ?? "/", "http://x").pathname];
+    const at = new URL(req.url ?? "/", "http://x").pathname;
+    hits.set(at, (hits.get(at) ?? 0) + 1);
+    if (at === "/api/status") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "live" }));
+      return;
+    }
+    const page = FIXTURE_PAGES[at];
     if (page === undefined) {
       res.writeHead(404).end();
       return;
@@ -341,6 +371,7 @@ async function fixtureServer(): Promise<{ baseUrl: string; close: () => Promise<
   const { port } = server.address() as AddressInfo;
   return {
     baseUrl: `http://127.0.0.1:${port}`,
+    hits,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -374,22 +405,61 @@ function writeList(dir: string, list: Record<string, unknown>): string {
   return file;
 }
 
-/** The fixture's 2 states × 2 themes × 2 widths list. */
-function matrixList(baseUrl: string): Record<string, unknown> {
+/** The fixture's env file, written once per test run. */
+function writeEnv(work: string): string {
+  const file = path.join(work, "test.env");
+  fs.writeFileSync(file, `EMAIL=${FIXTURE_EMAIL}\n`);
+  return file;
+}
+
+/** The fixture's 2 states × 2 themes × 2 widths list: sign-in from the env file, one mocked route. */
+function matrixList(baseUrl: string, envFile = ""): Record<string, unknown> {
   return {
     baseUrl,
+    ...(envFile ? { envFile } : {}),
     themes: ["light", "dark"],
     widths: ["390", "320"],
+    signIn: envFile ? [{ goto: "/login" }, { fill: "#email", env: "EMAIL" }, { click: "text=Continue" }, { waitFor: "text=Signed in" }] : [],
     states: [
-      { id: "a", mockup: 1, steps: [{ goto: "/a" }, { waitFor: "text=Ready to pay" }] },
-      { id: "b", mockup: 2, steps: [{ goto: "/b" }, { waitFor: "text=Request expired" }] },
+      { id: "a", mockup: 1, steps: [{ goto: "/a" }, { waitFor: envFile ? "text=Welcome back" : "text=Ready to pay" }] },
+      {
+        id: "b",
+        mockup: 2,
+        mock: [{ url: "*/api/status", json: { text: "mocked" } }],
+        steps: [{ goto: "/b" }, { waitFor: "text=mocked" }],
+      },
     ],
   };
 }
 
+async function optionCases(work: string, baseUrl: string, hits: Map<string, number>): Promise<void> {
+  const dir = path.join(work, "options");
+  const run = await runCapture(
+    writeList(dir, {
+      baseUrl,
+      themes: ["light", "dark"],
+      widths: ["390", "320"],
+      states: [
+        { id: "tall", fullPage: true, steps: [{ goto: "/tall" }, { waitFor: "text=Bottom" }] },
+        { id: "hand", byHand: true },
+        { id: "fresh", fresh: true, steps: [{ goto: "/fresh" }] },
+      ],
+    })
+  );
+  assert(run.code === 0, `browser: options run exits 0${run.code === 0 ? "" : ` (got ${run.code}: ${run.stderr.trim()})`}`);
+  const tall = pngSize(path.join(dir, "tall--light--390.png"));
+  assert(tall.width === 390 && tall.height > 2000, "browser: fullPage captures the whole page at the cell's width");
+  assert(
+    !fs.readdirSync(dir).some((f) => f.startsWith("hand--")) && /hand--dark--320\.png\s+by hand/.test(run.stdout) && /, 4 by hand/.test(run.stdout),
+    "browser: a byHand state is skipped and reported by hand"
+  );
+  assert(hits.get("/fresh") === 4 && hits.get("/tall") === 1, "browser: fresh reaches the state again for every cell; the default reaches it once");
+}
+
 async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const dir = path.join(work, "r1");
-  const run = await runCapture(writeList(dir, matrixList(baseUrl)));
+  const envFile = writeEnv(work);
+  const run = await runCapture(writeList(dir, matrixList(baseUrl, envFile)));
   assert(run.code === 0, `browser: one command captures the matrix, exit 0${run.code === 0 ? "" : ` (got ${run.code}: ${run.stderr.trim()})`}`);
   const files = ["a", "b"].flatMap((s) => ["light", "dark"].flatMap((t) => ["390", "320"].map((w) => `${s}--${t}--${w}.png`)));
   assert(files.every((f) => fs.existsSync(path.join(dir, f))), "browser: 2 states × 2 themes × 2 widths = 8 PNGs");
@@ -404,9 +474,12 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const dark = fs.readFileSync(path.join(dir, "a--dark--390.png"));
   assert(!light.equals(dark), "browser: light and dark differ (prefers-color-scheme emulated)");
   assert(/8 captured \(0 unstable\), 0 failed · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
+  assert(run.stdout.includes("fill #email ← env EMAIL") && run.stdout.includes("waitFor text=Welcome back"), "browser: signs in once with a fill from the env file");
+  assert(run.stdout.includes("waitFor text=mocked"), "browser: a mocked route answers the page");
+  assert(!(run.stdout + run.stderr).includes(FIXTURE_EMAIL), "browser: no env value in the helper's output");
 
   const dir2 = path.join(work, "r2");
-  const second = await runCapture(writeList(dir2, matrixList(baseUrl)));
+  const second = await runCapture(writeList(dir2, matrixList(baseUrl, envFile)));
   assert(
     second.code === 0 && files.every((f) => fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(dir2, f)))),
     "browser: two runs write the same bytes (endless spinner, finite fade, focused input)"
@@ -451,6 +524,7 @@ async function browserCases(): Promise<void> {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "specmanager-capture-test-"));
   try {
     await matrixCases(work, server.baseUrl);
+    await optionCases(work, server.baseUrl, server.hits);
   } finally {
     await server.close();
     fs.rmSync(work, { recursive: true, force: true });
@@ -464,6 +538,7 @@ async function main(): Promise<void> {
   await protocolCases();
   stepsCases();
   argsCases();
+  mockCases();
   await browserCases();
   console.log("\nAll capture assertions passed.");
 }
