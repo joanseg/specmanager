@@ -39,7 +39,7 @@ Cap: ≤200 non-blank lines for the whole doc. The stakeholder guide is your doc
    **`## UI evidence`** — only on a UI phase (its plan section has a `**UI check:**` line), right after the exit checks. Call `get_ui_evidence({ featureId, phase })` and `board_url`. When runs exist, give:
    - **The board link:** `board_url`'s `url` plus the entry's `boardPath`, i.e. `<board url>/#/evidence/<featureId>/<phase>` (when the board isn't running, use `http://127.0.0.1:<preferredPort>`), noting that the port may differ per session.
    - **The on-disk path:** `.claude/specs/features/<slug>/walkthroughs/evidence/<phase, kebab-cased>/` — git-ignored, one `r<n>` folder per review run.
-   - **Per run, oldest first:** its verdict, cells captured of cells expected, issues found by severity (high, medium, low) and any spec-conflict with the owner's ruling from the build log; then which of the previous run's issues it no longer shows, as fixed by that run.
+   - **Per run, oldest first:** its verdict, cells captured of cells expected, issues found by severity (high, medium, low) and any spec-conflict with the owner's ruling from the build log; then which of the previous run's issues it no longer shows, as fixed by that run. When cells carry `carriedFrom`, say how many were carried and from which run (e.g. "5 cells carried from r1").
 
    When no runs exist, one line: the UI check was done by the owner or waived, as the build log records (or that the log doesn't say).
 6. **`## <n>. Pass criteria`** — a `- [ ]` checklist, **all required**: one line per check, citing its number (`- [ ] n.1 — …`).

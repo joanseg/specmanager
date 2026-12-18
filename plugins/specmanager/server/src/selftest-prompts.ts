@@ -2577,6 +2577,9 @@ const INVARIANTS: PromptInvariant[] = [
     ["the planner flags `; zoom` on states with text or figures read exactly (R17)", "Add `; zoom` when the screen carries small text or figures that must be read exactly, such as amounts, fees, legal lines or dense tables; leave it off otherwise."],
     ["the UI check example shows the `zoom` flag inside the parentheses (R17)", "`ready` (mockup 1; zoom)"],
   ]),
+  ...polishRows("INV-129", "agents/walkthrough-writer.md", [
+    ["`## UI evidence` names, per run, how many cells were carried and from which run (R11)", "When cells carry `carriedFrom`, say how many were carried and from which run"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
