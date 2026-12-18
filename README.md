@@ -354,7 +354,7 @@ cd ../ui
 npm ci && npm run build   # → ui/dist, served by the board server
 ```
 
-There are 16 self-tests, run by name with `npm run <name>` from `server/`. The full list, and what each one covers, is in [CLAUDE.md](CLAUDE.md).
+There are 19 self-tests, plus `smoke-mcp`, each run by name with `npm run <name>` from `server/`. The full list, and what each one covers, is in [CLAUDE.md](CLAUDE.md).
 
 Then reinstall in a test repo:
 
