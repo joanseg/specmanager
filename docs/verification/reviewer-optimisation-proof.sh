@@ -17,7 +17,8 @@
 #   the plugin and seeds the project, then stops before the app and both reviews.
 #
 # Outputs under <scratch-dir>/out/: r1.jsonl, r2.jsonl (+ .err), evidence/ (copies
-# of both run folders), summary.txt, tool-calls.txt, reviewer-cost.txt, secret-check.txt.
+# of both run folders), summary.txt, tool-calls.txt, reviewer-cost.txt (read from the
+# reviewer's own transcript under ~/.claude/projects), secret-check.txt.
 #
 # Isolation as in dogfood-harness.sh: env -i (an inherited ANTHROPIC_API_KEY
 # overrides the CLI login), the installed specmanager plugin disabled so only the
@@ -240,20 +241,23 @@ tool_calls() {
     | "\($p[0:12]) \(.name|sub("mcp__plugin_specmanager_specmanager__";"sm:")) \((.input|tostring)[0:160])"' "$1"
 }
 
-# The reviewer's own figures: assistant messages under the Agent call, deduped by message id.
+# The reviewer's own figures, from its subagent transcript (stream-json carries only
+# each message's first-chunk usage, so output tokens read from the stream are far too low).
 reviewer_cost() {
-  jq -s -c '
-    [.[] | select(.type=="assistant" and .parent_tool_use_id != null)] as $sub
-    | ($sub | group_by(.message.id) | map(.[0])) as $msgs
-    | { reviewerTurns: ($msgs | length),
-        reviewerToolCalls: ([$sub[] | .message.content[]? | select(.type=="tool_use")] | length),
-        captureCommands: ([$sub[] | .message.content[]? | select(.type=="tool_use" and .name=="Bash")
-                           | select(.input.command | test("capture\\.js"))] | length),
-        outputTokens: ([$msgs[].message.usage.output_tokens // 0] | add),
-        cacheRead: ([$msgs[].message.usage.cache_read_input_tokens // 0] | add),
-        agentResults: [.[] | select(.type=="user") | .tool_use_result? | objects
-                       | select(.totalDurationMs != null)
-                       | {totalDurationMs, totalTokens, totalToolUseCount}] }' "$1"
+  local id f
+  for id in $(jq -r 'select(.type=="user") | .tool_use_result? | objects | select(.agentId != null) | .agentId' "$1"); do
+    f=$(find "$HOME/.claude/projects" -name "agent-$id.jsonl" | head -1)
+    jq -s -c --arg id "$id" '
+      [.[] | select(.type=="assistant")] as $m
+      | ($m | group_by(.message.id) | map(.[-1])) as $u
+      | [$m[].message.content[]? | select(.type=="tool_use")] as $t
+      | { agent: $id, turns: ($u | length), toolCalls: ($t | length),
+          captureCommands: ([$t[] | select(.name=="Bash" and (.input.command | test("capture\\.js")))] | length),
+          imagesOpened: ([$t[] | select(.name=="Read" and (.input.file_path | test("\\.png$")))] | length),
+          outputTokens: ([$u[].message.usage.output_tokens] | add),
+          cacheRead: ([$u[].message.usage.cache_read_input_tokens] | add),
+          seconds: (((.[-1].timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdate) - (.[0].timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdate))) }' "$f"
+  done
 }
 
 summarise() {
@@ -264,9 +268,12 @@ summarise() {
   done > "$OUT/summary.txt"
   for r in r1 r2; do echo "== $r"; tool_calls "$OUT/$r.jsonl"; done > "$OUT/tool-calls.txt"
   for r in r1 r2; do echo "== $r"; reviewer_cost "$OUT/$r.jsonl"; done > "$OUT/reviewer-cost.txt"
-  local secret; secret=$(cat "$SCRATCH/secret")
-  { grep -l -r -F "$secret" "$OUT" --include='*.jsonl' --include='*.json' --include='*.err' \
-      && echo "SECRET FOUND in the files above" || echo "secret not found in transcripts or evidence"; } > "$OUT/secret-check.txt"
+  local secret agents; secret=$(cat "$SCRATCH/secret")
+  agents=$(for r in r1 r2; do jq -r 'select(.type=="user") | .tool_use_result? | objects | select(.agentId != null) | .agentId' "$OUT/$r.jsonl"; done \
+    | while read -r id; do find "$HOME/.claude/projects" -name "agent-$id.jsonl"; done)
+  { grep -l -r -F "$secret" "$OUT" $agents --include='*.jsonl' --include='*.json' --include='*.err' \
+      && echo "SECRET FOUND in the files above" \
+      || echo "secret not found in the transcripts (main and reviewer) or the evidence"; } > "$OUT/secret-check.txt"
 }
 
 setup_plugin
