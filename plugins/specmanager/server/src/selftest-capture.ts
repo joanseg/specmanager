@@ -311,14 +311,19 @@ function argsCases(): void {
 
 /** The fixture app's pages: light and dark by `prefers-color-scheme`. */
 const FIXTURE_PAGES: Record<string, string> = {
-  "/a": "<h1>State A</h1><p>Ready to pay</p>",
-  "/b": "<h1>State B</h1><p>Request expired</p>",
+  "/a": '<h1>State A</h1><p>Ready to pay</p><div class="spin"></div><input id="note" autofocus value="focused">',
+  "/b": '<h1>State B</h1><p>Request expired</p><p class="fade">Fades in</p>',
+  "/tick": '<h1 id="t">0</h1><script>let n = 0; setInterval(() => (document.getElementById("t").textContent = String(++n)), 40);</script>',
 };
 
 function fixturePage(body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;padding:24px;font:16px/1.4 sans-serif;background:#fff;color:#111}
 @media (prefers-color-scheme: dark){body{background:#111;color:#eee}}
+.spin{width:24px;height:24px;border:3px solid #888;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.fade{animation:fade 3s ease-out both}
+@keyframes fade{from{opacity:0}to{opacity:1}}
 </style></head><body>${body}</body></html>`;
 }
 
@@ -398,7 +403,18 @@ async function matrixCases(work: string, baseUrl: string): Promise<void> {
   const light = fs.readFileSync(path.join(dir, "a--light--390.png"));
   const dark = fs.readFileSync(path.join(dir, "a--dark--390.png"));
   assert(!light.equals(dark), "browser: light and dark differ (prefers-color-scheme emulated)");
-  assert(/8 captured, 0 failed · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
+  assert(/8 captured \(0 unstable\), 0 failed · (Headless)?Chrome\/\d/.test(run.stdout), "browser: the table ends with the totals and the Chrome version");
+
+  const dir2 = path.join(work, "r2");
+  const second = await runCapture(writeList(dir2, matrixList(baseUrl)));
+  assert(
+    second.code === 0 && files.every((f) => fs.readFileSync(path.join(dir, f)).equals(fs.readFileSync(path.join(dir2, f)))),
+    "browser: two runs write the same bytes (endless spinner, finite fade, focused input)"
+  );
+  const tick = await runCapture(
+    writeList(path.join(work, "tick"), { ...matrixList(baseUrl), themes: ["light"], widths: ["390"], states: [{ id: "tick", steps: [{ goto: "/tick" }] }] })
+  );
+  assert(tick.code === 0 && /tick--light--390\.png\s+unstable/.test(tick.stdout) && /1 captured \(1 unstable\)/.test(tick.stdout), "browser: a page that never settles is saved and reported unstable");
 
   const again = await runCapture(path.join(dir, "capture-list.json"));
   assert(again.code === 0, "browser: an unrecorded run folder can be captured again");

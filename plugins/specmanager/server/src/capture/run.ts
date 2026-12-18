@@ -6,6 +6,7 @@ import path from "node:path";
 
 import type { CapturePage } from "./chrome.js";
 import { cellFileName, type CaptureList } from "./list.js";
+import { mediaFeatures, stableShot } from "./settle.js";
 import { describeStep, runStep, type StepContext } from "./steps.js";
 
 /** One cell's outcome: captured (`error` null) or failed with a value-free reason. */
@@ -15,6 +16,8 @@ export interface CellResult {
   width: string;
   file: string;
   error: string | null;
+  /** Captured, but no two frames matched; the reviewer treats it as changed. */
+  unstable: boolean;
 }
 
 const EMULATED_THEMES = ["light", "dark"];
@@ -46,21 +49,13 @@ async function setViewport(page: CapturePage, list: CaptureList, width: string):
 /** Emulate `prefers-color-scheme`, or run the theme's own steps when the list has `themeSteps`. */
 async function applyTheme(ctx: StepContext, list: CaptureList, theme: string, log: (line: string) => void): Promise<void> {
   if (!list.themeSteps) {
-    await ctx.page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+    await ctx.page.send("Emulation.setEmulatedMedia", { features: mediaFeatures(theme) });
     return;
   }
   for (const step of list.themeSteps[theme] ?? []) {
     log(`    ${theme}: ${describeStep(step)}`);
     await runStep(step, ctx);
   }
-}
-
-/** Wait two animation frames so a viewport or theme change is painted. */
-async function nextFrame(page: CapturePage): Promise<void> {
-  await page.send("Runtime.evaluate", {
-    expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
-    awaitPromise: true,
-  });
 }
 
 /**
@@ -76,11 +71,12 @@ export async function captureList(
   const results: CellResult[] = [];
   for (const state of list.states) {
     const cells: CellResult[] = list.themes.flatMap((theme) =>
-      list.widths.map((width) => ({ state: state.id, theme, width, file: cellFileName(state.id, theme, width), error: "not reached" }))
+      list.widths.map((width) => ({ state: state.id, theme, width, file: cellFileName(state.id, theme, width), error: "not reached", unstable: false }))
     );
     results.push(...cells);
     log(`state ${state.id}`);
     try {
+      await ctx.page.send("Emulation.setEmulatedMedia", { features: mediaFeatures(null) });
       await setViewport(ctx.page, list, list.widths[0]!);
       for (const step of state.steps) {
         log(`  ${describeStep(step)}`);
@@ -89,10 +85,13 @@ export async function captureList(
       for (const cell of cells) {
         if (cell.width === list.widths[0]) await applyTheme(ctx, list, cell.theme, log);
         await setViewport(ctx.page, list, cell.width);
-        await nextFrame(ctx.page);
-        const shot = await ctx.page.send("Page.captureScreenshot", { format: "png" });
-        fs.writeFileSync(path.join(dir, cell.file), Buffer.from(String(shot.data), "base64"));
+        const shot = await stableShot(ctx.page, async () => {
+          const r = await ctx.page.send("Page.captureScreenshot", { format: "png" });
+          return Buffer.from(String(r.data), "base64");
+        });
+        fs.writeFileSync(path.join(dir, cell.file), shot.png);
         cell.error = null;
+        cell.unstable = !shot.stable;
       }
     } catch (err) {
       const why = (err as Error).message;

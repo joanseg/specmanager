@@ -61,9 +61,11 @@ function readEnv(list: CaptureList): Record<string, string> {
 /** One line per cell, then the totals. */
 function table(cells: CellResult[], version: string, elapsedMs: number): string[] {
   const width = Math.max(...cells.map((c) => c.file.length));
-  const lines = cells.map((c) => `${c.file.padEnd(width)}  ${c.error === null ? "captured" : `failed: ${c.error}`}`);
+  const status = (c: CellResult): string => (c.error !== null ? `failed: ${c.error}` : c.unstable ? "unstable" : "captured");
+  const lines = cells.map((c) => `${c.file.padEnd(width)}  ${status(c)}`);
   const failed = cells.filter((c) => c.error !== null).length;
-  lines.push(`${cells.length - failed} captured, ${failed} failed · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
+  const unstable = cells.filter((c) => c.unstable).length;
+  lines.push(`${cells.length - failed} captured (${unstable} unstable), ${failed} failed · ${version} · ${(elapsedMs / 1000).toFixed(1)} s`);
   return lines;
 }
 
