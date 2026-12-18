@@ -17,6 +17,7 @@ import {
   createDocument,
   createResearchDoc,
   createTask,
+  DATA_SOURCES,
   featureDir,
   initProject,
   nextEvidenceRun,
@@ -237,7 +238,9 @@ function awaitEvent<E extends { type: string }>(
  */
 async function growthChecks(board: BoardServer, root: string): Promise<void> {
   const api = board.url;
-  type Overview = { products: Array<{ id: string; plays: Array<{ id: string; status: string }> }> };
+  type Overview = {
+    products: Array<{ id: string; plays: Array<{ id: string; status: string }>; dataSources: Array<{ id: string; state: string }> }>;
+  };
   type Play = { id: string; status: string; version: number; body: string; plainText: boolean; generatedBy: string };
 
   const empty = await call<Overview>(`${api}/api/products`);
@@ -261,6 +264,27 @@ async function growthChecks(board: BoardServer, root: string): Promise<void> {
   assert(listed.json.products[0]?.plays[0]?.id === id, "GET /api/products lists the product's plays");
   const one = await call<Overview>(`${api}/api/products?productId=${productId}`);
   assert(one.status === 200 && one.json.products.length === 1, "GET /api/products?productId= filters");
+  assert(
+    Array.isArray(one.json.products[0]?.dataSources) && one.json.products[0]!.dataSources.length === 0,
+    "GET /api/products carries dataSources: [] before an audit records sources"
+  );
+  await writeGrowthProfile(
+    {
+      productId,
+      profile: {
+        surfaces: ["site", "signups", "app", "mobile-app", "paid", "newsletter", "x", "linkedin", "youtube", "tiktok", "instagram", "community", "support"]
+          .map((id) => ({ id, present: id !== "paid", evidence: "" })),
+        dataSources: DATA_SOURCES.map(({ id }) => ({ id, tool: id === "connected.search-console" ? "gsc" : null, access: true, hint: "", evidence: "" })),
+      },
+    },
+    root
+  );
+  const sourced = (await call<Overview>(`${api}/api/products?productId=${productId}`)).json.products[0]!.dataSources;
+  assert(
+    sourced.map((d) => d.id).join(",") === DATA_SOURCES.map((d) => d.id).join(",") &&
+      sourced[0]!.state === "connected" && sourced.find((d) => d.id === "connected.revenue")?.state === "not-needed",
+    "GET /api/products returns dataSources[] per product in table order, with computed states"
+  );
   const unknownProduct = await call<{ error: string }>(`${api}/api/products?productId=product-nope`);
   assert(unknownProduct.status === 404, "GET /api/products?productId=<unknown> → 404");
 
