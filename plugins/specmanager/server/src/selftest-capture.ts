@@ -8,6 +8,7 @@
 // Usage: node dist/selftest-capture.js
 
 import { cellFileName, listCells, mockupFileName, parseCaptureList, resolveGoto } from "./capture/list.js";
+import { CHROME_FLAGS, findChrome } from "./capture/chrome.js";
 import { REDACTED, base32Decode, parseEnvFile, scrub, totp } from "./capture/secrets.js";
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -134,9 +135,54 @@ function secretsCases(): void {
   assert(out.includes("key abc") && out.split(REDACTED).length === 4, "secrets: scrub leaves values under four characters and replaces longest first");
 }
 
+function chromeCases(): void {
+  const none = (): boolean => false;
+  const only = (want: string) => (f: string) => f === want;
+  const mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const macHome = "/Users/t/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const macChromium = "/Applications/Chromium.app/Contents/MacOS/Chromium";
+  const homeEnv = { HOME: "/Users/t" };
+  assert(findChrome(homeEnv, "darwin", only(mac)) === mac, "chrome: macOS /Applications Google Chrome");
+  assert(findChrome(homeEnv, "darwin", only(macHome)) === macHome, "chrome: macOS ~/Applications Google Chrome");
+  assert(findChrome(homeEnv, "darwin", (f) => f === macChromium || f === macHome) === macHome, "chrome: macOS prefers Google Chrome over Chromium");
+  assert(findChrome(homeEnv, "darwin", only(macChromium)) === macChromium, "chrome: macOS Chromium");
+  const linEnv = { PATH: "/usr/local/bin:/usr/bin" };
+  assert(findChrome(linEnv, "linux", only("/usr/bin/chromium")) === "/usr/bin/chromium", "chrome: Linux chromium on PATH");
+  assert(
+    findChrome(linEnv, "linux", (f) => f === "/usr/bin/google-chrome-stable" || f === "/usr/local/bin/chromium") === "/usr/bin/google-chrome-stable",
+    "chrome: Linux prefers google-chrome over chromium"
+  );
+  const winEnv = { PROGRAMFILES: "C:\\Program Files", "PROGRAMFILES(X86)": "C:\\Program Files (x86)", LOCALAPPDATA: "C:\\Users\\t\\AppData\\Local" };
+  const winLocal = "C:\\Users\\t\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe";
+  assert(findChrome(winEnv, "win32", only(winLocal)) === winLocal, "chrome: Windows %LOCALAPPDATA% chrome.exe");
+  assert(findChrome({ ...linEnv, CHROME_PATH: "/opt/edge" }, "linux", (f) => f === "/opt/edge" || f === "/usr/bin/chromium") === "/opt/edge", "chrome: CHROME_PATH wins");
+  assert(findChrome({ CHROME_PATH: "/missing" }, "linux", only("/usr/bin/chromium")) === null, "chrome: a missing CHROME_PATH falls through; nothing on PATH is null");
+  for (const p of ["darwin", "linux", "win32"] as const) {
+    assert(findChrome({ ...homeEnv, ...linEnv, ...winEnv }, p, none) === null, `chrome: none found on ${p} is null`);
+  }
+  const off = [
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-sync",
+    "--disable-default-apps",
+    "--disable-extensions",
+    "--disable-domain-reliability",
+    "--disable-client-side-phishing-detection",
+    "--metrics-recording-only",
+    "--disable-breakpad",
+    "--no-pings",
+  ];
+  assert(off.every((f) => CHROME_FLAGS.includes(f)), "chrome: CHROME_FLAGS hold every background-off flag");
+  assert(
+    CHROME_FLAGS.includes("--headless=new") && CHROME_FLAGS.includes("--remote-debugging-pipe") && !CHROME_FLAGS.some((f) => f.startsWith("--remote-debugging-port")),
+    "chrome: headless over the pipe, never a port"
+  );
+}
+
 async function main(): Promise<void> {
   listCases();
   secretsCases();
+  chromeCases();
   console.log("\nAll capture assertions passed.");
 }
 
