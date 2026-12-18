@@ -2573,6 +2573,10 @@ const INVARIANTS: PromptInvariant[] = [
     ["a refused carry or a missing `look` follows the one-retry rule (R13, R19)", "a carried cell core refuses, a looked-at cell with no `look`), re-dispatch"],
     ["the report counts the cells looked at and carried (R11)", "say how many cells the reviewer looked at (cells with `look`) and how many it carried (`carried`)"],
   ]),
+  ...polishRows("INV-128", "agents/planner.md", [
+    ["the planner flags `; zoom` on states with text or figures read exactly (R17)", "Add `; zoom` when the screen carries small text or figures that must be read exactly, such as amounts, fees, legal lines or dense tables; leave it off otherwise."],
+    ["the UI check example shows the `zoom` flag inside the parentheses (R17)", "`ready` (mockup 1; zoom)"],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
