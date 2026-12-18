@@ -3008,6 +3008,64 @@ button.sc-prod:focus-visible { outline: 2px solid var(--primary); outline-offset
   .sc-head { flex-basis: 3.4rem; }
   .sc-chips { margin-left: 0.2rem; }
 }
+/* Data sources row under an audited product's tiles (mockups 14, 15 and 17). Desktop only. */
+.sc-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 8px 11.5rem;
+  padding: 0.45rem 0 0.1rem;
+  border-top: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
+  max-width: 58rem;
+}
+.sc-sources__label { font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.02em; color: var(--on-surface-variant); margin-right: 4px; }
+.src-chip {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--outline-variant));
+  border-radius: var(--radius-sm);
+  padding: 0.12rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--on-surface);
+  white-space: nowrap;
+}
+.src-chip:hover { color: var(--on-surface); }
+.src-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.src-chip--missing { border-style: dashed; border-color: var(--outline-variant); color: var(--on-surface-variant); }
+.sc-sources .src-chip--missing .ring { border-color: var(--outline); }
+.src-chip--noaccess { border-color: var(--outline-variant); color: var(--on-surface-variant); }
+.src-chip--unchecked { border-style: dotted; border-color: var(--outline-variant); color: var(--on-surface-variant); }
+.src-chip--open { color: var(--primary); border-color: var(--primary); background: var(--tb-active-bg); }
+.src-none { font-family: var(--font-mono); font-size: 0.66rem; color: var(--on-surface-variant); opacity: 0.75; margin-left: 4px; }
+.sc-sources .ring,
+.srcs .ring {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  flex-shrink: 0;
+}
+.sc-sources .ring--full { background: var(--primary); }
+.sc-sources .ring--slash,
+.srcs .ring--slash { position: relative; border-color: var(--outline); }
+.sc-sources .ring--slash::after,
+.srcs .ring--slash::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -25%;
+  width: 1.5px;
+  height: 150%;
+  background: var(--outline);
+  transform: translateX(-50%) rotate(45deg);
+}
+.srcs .ring--dotted { border-style: dotted; border-color: var(--outline); }
 @media (max-width: 700px) {
   .sc-head { flex-basis: 100%; flex-direction: row; align-items: center; }
   .sc-head .sc-prod { align-self: auto; }

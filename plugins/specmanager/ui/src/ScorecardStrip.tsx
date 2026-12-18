@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { postGapHandoff } from "./api";
-import { ChannelState, ChannelSummary, GapSummary, GrowthArea, ProductSummary } from "./types";
+import { ChannelState, ChannelSummary, DataSourceSummary, GapSummary, GrowthArea, ProductSummary } from "./types";
 import { CHANNEL_STATES, channelLabel, daysSince, DOC_KIND_LABEL, presetRank, shortDate } from "./growthLabels";
 import Portfolio from "./Portfolio";
 
@@ -9,6 +9,8 @@ type OpenDetail = { productId: string; key: string } | null;
 const MORE = "+more";
 const NOTES = "+notes";
 const GAPS = "+gaps";
+/** Sources detail key prefix; the pressed chip's source id follows it. */
+const SOURCES = "+sources:";
 
 /** Three 7×4px pips; count and colour both carry the state. */
 export function Pips({ state }: { state: ChannelState }) {
@@ -339,6 +341,95 @@ function GapsDetail({ product, onShowFeature }: { product: ProductSummary; onSho
   );
 }
 
+/** What a no-access source cannot see: the app for app surfaces, else the site. */
+function seenThing(product: ProductSummary, source: DataSourceSummary): string {
+  return source.surface === "app" || source.surface === "mobile-app" ? "the app" : bareUrl(product.site);
+}
+
+/** A source chip's native tooltip and accessible name (mockup 15). */
+export function sourceTitle(product: ProductSummary, source: DataSourceSummary): string {
+  if (source.state === "connected") return `${source.label}: connected through ${source.tool}`;
+  if (source.state === "connected-no-access") return `${source.label}: connected, no access to ${seenThing(product, source)}`;
+  return `${source.label}: not connected — ${source.where}`;
+}
+
+const CHIP_CLASS: Partial<Record<DataSourceSummary["state"], string>> = {
+  connected: "src-chip",
+  "connected-no-access": "src-chip src-chip--noaccess",
+  missing: "src-chip src-chip--missing",
+};
+
+const RING_CLASS: Partial<Record<DataSourceSummary["state"], string>> = {
+  connected: "ring ring--full",
+  "connected-no-access": "ring ring--slash",
+  missing: "ring",
+};
+
+/** "7 not needed · 2 unknown", each part only when its count is above zero. */
+export function sourcesTail(sources: DataSourceSummary[]): string {
+  const notNeeded = sources.filter((s) => s.state === "not-needed").length;
+  const unknown = sources.filter((s) => s.state === "unknown").length;
+  return [notNeeded > 0 && `${notNeeded} not needed`, unknown > 0 && `${unknown} unknown`].filter(Boolean).join(" · ");
+}
+
+/** The muted chip of a product audited before data sources existed; pressing it copies init (mockup 17). */
+function UncheckedSources({ product }: { product: ProductSummary }) {
+  const cmd = `/specmanager-growth init ${product.slug}`;
+  return (
+    <div className="sc-sources">
+      <button
+        type="button"
+        className="src-chip src-chip--unchecked"
+        title={cmd}
+        aria-label={`Data sources not checked. Copy ${cmd}`}
+        onClick={() => void navigator.clipboard?.writeText(cmd)}
+      >
+        Data sources not checked
+      </button>
+    </div>
+  );
+}
+
+/** One quiet line under an audited product's tiles (mockup 14): due sources as chips, the rest as a count. */
+function SourcesRow({
+  product,
+  openId,
+  onToggle,
+}: {
+  product: ProductSummary;
+  /** The pressed chip's source id while the sources detail is open. */
+  openId: string | null;
+  onToggle: (id: string) => void;
+}) {
+  if (product.dataSources.length === 0) return <UncheckedSources product={product} />;
+  const chips = product.dataSources.filter((s) => CHIP_CLASS[s.state]);
+  const tail = sourcesTail(product.dataSources);
+  return (
+    <div className="sc-sources">
+      <span className="sc-sources__label">Data sources</span>
+      {chips.map((s) => {
+        const title = sourceTitle(product, s);
+        const open = openId === s.id;
+        return (
+          <button
+            key={s.id}
+            type="button"
+            className={`${CHIP_CLASS[s.state]}${open ? " src-chip--open" : ""}`}
+            title={title}
+            aria-label={title}
+            aria-expanded={openId !== null}
+            onClick={() => onToggle(s.id)}
+          >
+            <i className={RING_CLASS[s.state]} aria-hidden="true" />
+            {s.label}
+          </button>
+        );
+      })}
+      {tail && <span className="src-none">{tail}</span>}
+    </div>
+  );
+}
+
 function UnauditedTile({ product }: { product: ProductSummary }) {
   const cmd = `/specmanager-growth init ${product.slug}`;
   return (
@@ -419,6 +510,13 @@ function ProductRow({
         )}
       </div>
     </div>
+    {product.auditedAt !== null && (
+      <SourcesRow
+        product={product}
+        openId={openKey?.startsWith(SOURCES) ? openKey.slice(SOURCES.length) : null}
+        onToggle={(id) => onToggle(SOURCES + id)}
+      />
+    )}
     {openChannel && <ChannelDetail product={product} channel={openChannel} />}
     {openKey === MORE && folded.length > 0 && <MissingDetail folded={folded} />}
     {openKey === NOTES && product.docs.length > 0 && <NotesDetail product={product} onOpenDoc={onOpenDoc} />}
