@@ -2547,6 +2547,15 @@ const INVARIANTS: PromptInvariant[] = [
     ["the manifest example shows `look` on a looked-at cell (R16)", '"mockupScreen": 1, "look": "sheet",'],
     ["the manifest example shows a carried stub (R11)", '"screenshot": "<state>--<theme>--<width>.png", "carriedFrom": "r1"'],
   ]),
+  ...polishRows("INV-125", "agents/reviewer.md", [
+    ["fallback 1: the helper comes first (R5)", "**Fallbacks, in order.** First the helper."],
+    ["fallback 2: a `byHand` state by the session's tools, then `--assemble` (R5)", "then run the command again with `--assemble` (and the same `--previous`)"],
+    ["fallback 3: after exit code 3, the whole matrix through the session's browser tools, named in `tools` (R5)", "After exit code 3, or when the shell command is denied, capture the whole matrix and the mockups through the session's browser tools, say so in `tools`"],
+    ["fallback 4: with neither, the cells are uncaptured (R5)", "With neither, the cells are uncaptured."],
+    ["on web the env file goes to the helper by path (R6)", "On web, pass the env file by path as the list's `envFile`"],
+    ["on web the reviewer never reads the env file (R6)", "never `Read` it, since the helper reads it and scrubs its values from its output"],
+    ["env values never appear in reasons, the list or a command (R6)", "Never repeat its values in `reasons`, the list or a command."],
+  ]),
 ];
 
 /** Part M single-file rows: one `min:1, max:1` row per deletable clause,
